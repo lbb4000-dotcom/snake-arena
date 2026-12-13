@@ -303,6 +303,52 @@ describe('Сундук', () => {
     expect(player.score).toBe(score);
     expect(loot.activeCount).toBe(lootCount);
   });
+
+  it('авто-закрытие через 20 с без награды, затем стартует следующее событие', () => {
+    const { director, player, loot } = makeFixture(109, 'classic', 2);
+    director.startEvent('chest', 0);
+    const chest = director.chestState;
+    player.snake.reset({
+      x: chest.x + 500,
+      y: chest.y,
+      angle: 0,
+      speed: 160,
+      turnRate: 3.2,
+      thickness: 22,
+      startLength: 240,
+    });
+    const score = player.score;
+    const lootCount = loot.activeCount;
+    let time = 0;
+    const dt = 0.1;
+
+    for (let i = 0; i < 199; i++) {
+      time += dt;
+      director.step(dt, time);
+      director.updateChest(dt, time);
+    }
+    expect(director.chestState.active).toBe(true);
+    expect(director.chestState.progress).toBe(0);
+
+    time += dt;
+    director.step(dt, time);
+    director.updateChest(dt, time);
+    expect(director.chestState.active).toBe(false);
+    expect(director.activeKind).toBeNull();
+    expect(player.score).toBe(score);
+    expect(loot.activeCount).toBe(lootCount);
+
+    let steps = 0;
+    while (director.activeKind === null && steps < 400) {
+      time += dt;
+      director.step(dt, time);
+      director.updateChest(dt, time);
+      steps++;
+    }
+    expect(director.activeKind).not.toBeNull();
+    expect(director.activeKind).not.toBe('chest');
+    expect(steps).toBeGreaterThan(0);
+  });
 });
 
 describe('Охота за головой', () => {

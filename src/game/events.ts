@@ -68,6 +68,8 @@ export const CHEST_REWARD_SCORE = 300;
 export const CHEST_COINS = 30;
 export const CHEST_POTION_KINDS = 6;
 export const CHEST_SPAWN_FRACTION = 0.6;
+/** Авто-закрытие неоткрытого сундука: событие завершается без награды, секунды. */
+export const CHEST_TIMEOUT = 20;
 
 export const BOUNTY_DURATION = 20;
 export const BOUNTY_MULTIPLIER = 3;
@@ -130,6 +132,7 @@ export class EventDirector {
   private chestXValue = 0;
   private chestYValue = 0;
   private chestProgressValue = 0;
+  private chestTimerValue = 0;
   private chestActiveValue = false;
   private chestWrappedValue = false;
 
@@ -248,10 +251,18 @@ export class EventDirector {
   /**
    * Удержание сундука игроком: 2.5 с в радиусе 60 px, вне радиуса прогресс
    * убывает 0.15/с, обвивание телом (покрытие ≥ 270° в радиусе 90 px) даёт ×2.
-   * Награда выдаётся ровно один раз и завершает событие.
+   * Награда выдаётся ровно один раз и завершает событие. Неоткрытый сундук
+   * исчезает через CHEST_TIMEOUT = 20 с, освобождая расписание событий.
    */
   updateChest(dt: number, time: number): void {
     if (!Number.isFinite(dt) || dt <= 0 || !this.chestActiveValue) return;
+
+    this.chestTimerValue += dt;
+    if (this.chestTimerValue >= CHEST_TIMEOUT) {
+      // Авто-закрытие: сундук пропадает без награды, событие завершается.
+      this.finishEvent();
+      return;
+    }
 
     const player = this.player;
     let held = false;
@@ -576,6 +587,7 @@ export class EventDirector {
     this.chestXValue = Math.cos(angle) * dist;
     this.chestYValue = Math.sin(angle) * dist;
     this.chestProgressValue = 0;
+    this.chestTimerValue = 0;
     this.chestActiveValue = true;
     this.chestWrappedValue = false;
     this.markerXValue = this.chestXValue;
@@ -809,6 +821,8 @@ export class EventDirector {
     this.eventTimer = 0;
     this.chestActiveValue = false;
     this.chestWrappedValue = false;
+    this.chestProgressValue = 0;
+    this.chestTimerValue = 0;
     this.bountyActiveValue = false;
     this.bountyTargetIdValue = -1;
     this.frenzyActiveValue = false;
