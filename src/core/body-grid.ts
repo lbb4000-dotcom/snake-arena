@@ -101,6 +101,38 @@ export class BodyGrid {
   }
 
   /**
+   * Все уникальные владельцы, чьи точки пересекают круг (x, y, radius).
+   * Возвращает число записанных id (не больше out.length), без дублей.
+   * Значения за пределами возвращённого количества не изменяются.
+   */
+  hitTestAll(x: number, y: number, radius: number, excludeOwner: number, out: Int32Array): number {
+    if (this.pointCount === 0 || out.length === 0) return 0;
+    const searchRadius = radius + this.maxThickness;
+    const found = this.grid.queryCircle(x, y, searchRadius, this.scratch);
+    let written = 0;
+    for (let i = 0; i < found; i++) {
+      const point = this.scratch[i] as number;
+      const ownerId = this.owner[point] as number;
+      if (ownerId === excludeOwner) continue;
+      const sum = radius + (this.pointRadius[point] as number);
+      const dx = (this.px[point] as number) - x;
+      const dy = (this.py[point] as number) - y;
+      if (dx * dx + dy * dy > sum * sum) continue;
+      let seen = false;
+      for (let k = 0; k < written; k++) {
+        if (out[k] === ownerId) {
+          seen = true;
+          break;
+        }
+      }
+      if (seen) continue;
+      if (written >= out.length) break;
+      out[written++] = ownerId;
+    }
+    return written;
+  }
+
+  /**
    * Проверка попадания головы (x, y, radius) в тело.
    * Возвращает id первого владельца или -1; в out (если задан) пишет
    * уникальные id владельцев без повторов.

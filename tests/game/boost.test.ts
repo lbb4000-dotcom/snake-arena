@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { World } from '../../src/game/world';
+import type { BoostState } from '../../src/game/boost';
+import {
+  updateBoostState,
+  BOOST_MAX_ENERGY,
+  BOOST_MIN_LENGTH,
+} from '../../src/game/boost';
+
+const DT = 0.05;
+
+function freshState(energy: number, wanted: boolean): BoostState {
+  return {
+    energy,
+    boostActive: false,
+    boostWanted: wanted,
+    overloadTimer: 0,
+    pendingOverload: 0,
+  };
+}
+
+describe('Буст: энергия, гистерезис и перегрузка', () => {
+  it('расход 40/с и восстановление 15/с', () => {
+    const world = new World({ seed: 21, botCount: 0, lootTarget: 0, arenaRadius: 20000 });
+    const player = world.player;
+    world.setPlayerBoost(true);
+    for (let i = 0; i < 20; i++) world.step(DT);
+    expect(player.energy).toBeCloseTo(60, 5);
+    expect(player.boostActive).toBe(true);
+    expect(player.snake.speed).toBeCloseTo(280, 5);
+
+    world.setPlayerBoost(false);
+    for (let i = 0; i < 20; i++) world.step(DT);
+    expect(player.energy).toBeCloseTo(75, 5);
+    expect(player.boostActive).toBe(false);
+    expect(player.snake.speed).toBeCloseTo(160, 5);
+  });
+
+  it('гистерезис: не включается при энергии < 5', () => {
+    const state = freshState(4.9, true);
+    updateBoostState(state, 1 / 60, false);
+    expect(state.boostActive).toBe(false);
+    state.energy = 5;
+    updateBoostState(state, 1 / 60, false);
+    expect(state.boostActive).toBe(true);
+  });
+
+  it('перегрузка сбрасывает кристаллы и длину, не ниже 120 px', () => {
+    const world = new World({ seed: 22, botCount: 0, lootTarget: 0, arenaRadius: 20000 });
+    const player = world.player;
+    player.snake.shrink(player.snake.length - 122);
+    player.energy = 0;
+    world.setPlayerBoost(true);
+    for (let i = 0; i < 13; i++) world.step(DT);
+    expect(player.snake.length).toBe(120);
+    expect(player.energy).toBe(0);
+
+    let crystals = 0;
+    world.loot.forEachActive((item) => {
+      if (item.kind === 'crystal') crystals++;
+    });
+    expect(crystals).toBe(1);
+  });
+
+  it('перегрузка накапливает pendingOverload каждые 0.6 с', () => {
+    const state = freshState(0, true);
+    for (let i = 0; i < 12; i += 1) updateBoostState(state, 0.05, false);
+    expect(state.pendingOverload).toBe(1);
+    for (let i = 0; i < 13; i += 1) updateBoostState(state, 0.05, false);
+    expect(state.pendingOverload).toBe(2);
+  });
+
+  it('энергия не превышает максимум при восстановлении', () => {
+    const state = freshState(98, false);
+    for (let i = 0; i < 100; i += 1) updateBoostState(state, 0.05, false);
+    expect(state.energy).toBe(BOOST_MAX_ENERGY);
+    expect(state.energy).toBeLessThanOrEqual(100);
+    expect(state.energy).toBeGreaterThanOrEqual(99.99);
+  });
+
+  it('включение при energy > 0 и отключение на нуле', () => {
+    const state = freshState(1, true);
+    state.energy = 5;
+    updateBoostState(state, 0.05, false);
+    expect(state.boostActive).toBe(true);
+    state.energy = 0.01;
+    updateBoostState(state, 0.005, false);
+    expect(state.boostActive).toBe(false);
+    expect(state.energy).toBe(0);
+    expect(BOOST_MIN_LENGTH).toBe(120);
+  });
+});

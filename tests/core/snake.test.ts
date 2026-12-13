@@ -230,6 +230,31 @@ describe('Snake: движение, поворот и тело', () => {
     expect(snake.headRadius).toBe(15);
   });
 
+  it('reset отклоняет NaN и Infinity в x, y, angle', () => {
+    expect(() => new Snake(1, { x: Number.NaN, y: 0, angle: 0 })).toThrow(RangeError);
+    expect(() => new Snake(1, { x: 0, y: Number.POSITIVE_INFINITY, angle: 0 })).toThrow(RangeError);
+    expect(() => new Snake(1, { x: 0, y: 0, angle: Number.NEGATIVE_INFINITY })).toThrow(RangeError);
+    expect(() => new Snake(1, { x: 0, y: 0, angle: Number.NaN })).toThrow(/angle/);
+
+    const snake = makeSnake();
+    expect(() => snake.reset({ x: Number.NaN, y: 0, angle: 0 })).toThrow(/x/);
+    expect(() => snake.reset({ x: 0, y: Number.NEGATIVE_INFINITY, angle: 0 })).toThrow(/y/);
+    expect(() => snake.reset({ x: 0, y: 0, angle: Number.POSITIVE_INFINITY })).toThrow(/angle/);
+    expect(snake.x).toBe(0);
+    expect(snake.y).toBe(0);
+  });
+
+  it('getBodyPointAtDistance отдаёт точки вдоль истории', () => {
+    const snake = makeSnake({ angle: 0 });
+    const out = { x: 0, y: 0 };
+    expect(snake.getBodyPointAtDistance(0, out)).toBe(true);
+    expect(out.x).toBeCloseTo(0, 5);
+    expect(snake.getBodyPointAtDistance(120, out)).toBe(true);
+    expect(out.x).toBeCloseTo(-120, 3);
+    expect(snake.getBodyPointAtDistance(snake.length + 1, out)).toBe(false);
+    expect(snake.getBodyPointAtDistance(Number.NaN, out)).toBe(false);
+  });
+
   it('reset возвращает змейку в новое состояние без изменения id', () => {
     const snake = makeSnake();
     for (let i = 0; i < 100; i++) snake.update(1 / 60);

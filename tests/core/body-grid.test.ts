@@ -68,6 +68,46 @@ describe('BodyGrid: точки тела и коллизии', () => {
     expect(out[0]).not.toBe(out[1]);
   });
 
+  it('hitTestAll возвращает всех уникальных владельцев без мусора', () => {
+    const grid = new BodyGrid();
+    grid.begin();
+    for (let id = 0; id < 3; id++) {
+      grid.addSnake(new Snake(id, { x: 0, y: 0, angle: 0, startLength: 60 }));
+    }
+    const out = new Int32Array(8).fill(999);
+    const count = grid.hitTestAll(0, 0, 5, -1, out);
+    expect(count).toBe(3);
+    const ids = new Set<number>();
+    for (let i = 0; i < count; i++) ids.add(out[i] as number);
+    expect([...ids].sort((a, b) => a - b)).toEqual([0, 1, 2]);
+    for (let i = 3; i < out.length; i++) expect(out[i]).toBe(999);
+
+    const excluded = new Int32Array(8);
+    expect(grid.hitTestAll(0, 0, 5, 1, excluded)).toBe(2);
+    expect(excluded[0]).not.toBe(1);
+    expect(excluded[1]).not.toBe(1);
+  });
+
+  it('hitTestAll усекает вывод по out.length и не пишет лишнего', () => {
+    const grid = new BodyGrid();
+    grid.begin();
+    for (let id = 0; id < 4; id++) {
+      grid.addSnake(new Snake(id, { x: 0, y: 0, angle: 0, startLength: 60 }));
+    }
+    const out = new Int32Array(2).fill(-7);
+    expect(grid.hitTestAll(0, 0, 5, -1, out)).toBe(2);
+    expect(out[0]).toBeGreaterThanOrEqual(0);
+    expect(out[1]).toBeGreaterThanOrEqual(0);
+    expect(out[0]).not.toBe(out[1]);
+
+    const empty = new Int32Array(0);
+    expect(grid.hitTestAll(0, 0, 5, -1, empty)).toBe(0);
+
+    const miss = new Int32Array(4).fill(123);
+    expect(grid.hitTestAll(5000, 5000, 5, -1, miss)).toBe(0);
+    for (let i = 0; i < miss.length; i++) expect(miss[i]).toBe(123);
+  });
+
   it('точки на границе ячеек находятся', () => {
     const snake = new Snake(5, { x: 128, y: 0, angle: 0, startLength: 0 });
     const grid = new BodyGrid(128, 1024, 8);

@@ -139,6 +139,12 @@ export class Snake {
     this.lengthValue += amount;
   }
 
+  /** Уменьшает длину (перегрузка буста), не ниже нуля. */
+  shrink(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    this.lengthValue = Math.max(0, this.lengthValue - amount);
+  }
+
   /**
    * Точка тела: 0 — голова, шаг thickness * 0.6.
    * false, если точка выходит за длину или историю.
@@ -155,8 +161,32 @@ export class Snake {
     return this.path.pointAt(distanceBack, out);
   }
 
+  /**
+   * Точка тела на расстоянии distanceBack от головы вдоль истории пути.
+   * 0 — голова; false, если расстояние больше длины или истории.
+   */
+  getBodyPointAtDistance(distanceBack: number, out: { x: number; y: number }): boolean {
+    if (!Number.isFinite(distanceBack) || distanceBack < 0) return false;
+    if (distanceBack > this.lengthValue) return false;
+    if (distanceBack === 0) {
+      out.x = this.posX;
+      out.y = this.posY;
+      return true;
+    }
+    return this.path.pointAt(distanceBack, out);
+  }
+
   /** Респавн без аллокаций: переиспользует историю и буферы. */
   reset(config: SnakeConfig): void {
+    if (!Number.isFinite(config.x)) {
+      throw new RangeError(`Snake.reset: x должен быть конечным числом, получено ${String(config.x)}`);
+    }
+    if (!Number.isFinite(config.y)) {
+      throw new RangeError(`Snake.reset: y должен быть конечным числом, получено ${String(config.y)}`);
+    }
+    if (!Number.isFinite(config.angle)) {
+      throw new RangeError(`Snake.reset: angle должен быть конечным числом, получено ${String(config.angle)}`);
+    }
     this.posX = config.x;
     this.posY = config.y;
     this.heading = wrapAngle(config.angle);

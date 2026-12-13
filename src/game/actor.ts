@@ -1,0 +1,122 @@
+/**
+ * Actor — геймплейная обёртка над Snake: очки, энергия, эффекты,
+ * щит, неуязвимость и состояние респавна.
+ */
+import { Snake } from '../core/snake';
+import { PotionState } from './potions';
+import { BOOST_SPEED_MULTIPLIER, BOOST_START_ENERGY, BOOST_TURBO_MULTIPLIER, updateBoostState } from './boost';
+import type { BotBrain } from './bot';
+
+export const ACTOR_START_LENGTH = 240;
+export const ACTOR_DEFAULT_SPEED = 160;
+export const ACTOR_DEFAULT_TURN_RATE = 3.2;
+export const ACTOR_DEFAULT_THICKNESS = 22;
+export const RESPAWN_DELAY = 2.5;
+
+export interface ActorConfig {
+  id: number;
+  isPlayer: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  speed?: number;
+  turnRate?: number;
+  thickness?: number;
+  startLength?: number;
+  skinId?: number;
+}
+
+export class Actor {
+  readonly snake: Snake;
+  readonly isPlayer: boolean;
+  readonly skinId: number;
+  readonly baseSpeed: number;
+  readonly baseTurnRate: number;
+
+  score = 0;
+  kills = 0;
+  energy = BOOST_START_ENERGY;
+  alive = true;
+  respawnIn = 0;
+  shieldCharges = 0;
+  boostActive = false;
+  boostWanted = false;
+  overloadTimer = 0;
+  pendingOverload = 0;
+  invulnUntil = 0;
+  slowUntil = 0;
+  dropDone = false;
+  effects: PotionState;
+  brain: BotBrain | null = null;
+
+  constructor(config: ActorConfig) {
+    this.snake = new Snake(config.id, {
+      x: config.x,
+      y: config.y,
+      angle: config.angle,
+      speed: config.speed ?? ACTOR_DEFAULT_SPEED,
+      turnRate: config.turnRate ?? ACTOR_DEFAULT_TURN_RATE,
+      thickness: config.thickness ?? ACTOR_DEFAULT_THICKNESS,
+      startLength: config.startLength ?? ACTOR_START_LENGTH,
+    });
+    this.isPlayer = config.isPlayer;
+    this.skinId = config.skinId ?? 0;
+    this.baseSpeed = this.snake.speed;
+    this.baseTurnRate = this.snake.turnRate;
+    this.effects = new PotionState();
+  }
+
+  get mass(): number {
+    return this.snake.length;
+  }
+
+  get headRadius(): number {
+    return this.snake.headRadius;
+  }
+
+  /** Эффекты, энергия, скорость и движение змеи за шаг. */
+  update(dt: number, time: number): void {
+    if (!this.alive) {
+      if (this.respawnIn > 0) {
+        this.respawnIn = Math.max(0, this.respawnIn - dt);
+      }
+      return;
+    }
+    this.effects.update(dt);
+    updateBoostState(this, dt, this.effects.turbo);
+
+    const slow = time < this.slowUntil ? 0.5 : 1;
+    const boost = this.boostActive ? BOOST_SPEED_MULTIPLIER : 1;
+    const turbo = this.effects.turbo ? BOOST_TURBO_MULTIPLIER : 1;
+    this.snake.speed = this.baseSpeed * boost * turbo * slow;
+    this.snake.turnRate = this.baseTurnRate * (this.effects.maneuver ? 2 : 1);
+    this.snake.update(dt);
+  }
+
+  /** Полный респавн: очки, эффекты и таймеры сбрасываются. */
+  respawnAt(x: number, y: number, angle: number): void {
+    this.snake.reset({
+      x,
+      y,
+      angle,
+      speed: this.baseSpeed,
+      turnRate: this.baseTurnRate,
+      thickness: this.snake.thickness,
+      startLength: ACTOR_START_LENGTH,
+    });
+    this.score = 0;
+    this.kills = 0;
+    this.energy = BOOST_START_ENERGY;
+    this.alive = true;
+    this.respawnIn = 0;
+    this.shieldCharges = 0;
+    this.boostActive = false;
+    this.boostWanted = false;
+    this.overloadTimer = 0;
+    this.pendingOverload = 0;
+    this.invulnUntil = 0;
+    this.slowUntil = 0;
+    this.dropDone = false;
+    this.effects.clear();
+  }
+}
