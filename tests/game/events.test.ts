@@ -143,9 +143,8 @@ describe('События: расписание, баннер и метки', () 
     expect(director.eventState.timeLeft).toBe(0);
   });
 
-  it('campaign бросает понятный RangeError', () => {
-    expect(() => new World({ seed: 1, mode: 'campaign' })).toThrow(RangeError);
-    expect(() => new World({ seed: 1, mode: 'campaign' })).toThrow(/этапе 3Б/);
+  it('campaign создаётся без RangeError (детали — campaign.test.ts)', () => {
+    expect(() => new World({ seed: 1, mode: 'campaign' })).not.toThrow();
   });
 });
 

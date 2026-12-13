@@ -28,6 +28,11 @@
 временные точки и буферы созданы в конструкторах; в горячем пути нет `new`,
 литералов `{x, y}`, `map/filter/slice` и замыканий.
 
+В режиме `campaign` шаг начинается с обновления фазы кампании (3Б-2). События
+вызываются только в фазе `collect`; в `siren`/`boss`/`victory`/`defeat`/`complete`
+`EventDirector.step` и `updateChest` не выполняются. Неоткрытый сундук
+автоматически закрывается через `CHEST_TIMEOUT = 20` с.
+
 ## Расписание и веса
 
 | Константа | Значение | Смысл |
@@ -150,7 +155,9 @@
 | --- | --- |
 | `classic` | Бесконечная арена; `timeLeft = 0`, `finished` всегда `false`, `result` — нули. |
 | `treasure` | `TREASURE_DURATION = 180` с; `lootTarget × 2` с потолком 900; пополнение ×2; вес сундука 50; сжатие в последние 30 с. |
-| `campaign` | Не реализован в 3А: конструктор бросает `RangeError` с текстом про этап 3Б (боссы/кампания). |
+| `campaign` | Шесть уровней (3Б-2): события работают только в фазе `collect`; в `siren`/`boss`/`victory`/`defeat`/`complete` планировщик стоит. Перед боссом `EventDirector.reset(time)` сбрасывает активное событие и начинает расписание заново (+45 с). Подробности — `docs/campaign-api.md`. |
+
+В кампании `lootTarget` равен данным уровня (350…550), а не глобальной цели 520.
 
 `treasure`: по нулю таймера `finished = true`, `step()` сразу возвращает
 управление (мир не двигается), `result = { score, mass, rank, kills }` —
@@ -179,7 +186,8 @@
 - `bannerKind`, `bannerTitle`, `bannerSubtitle`, `bannerTimer`;
 - `markerX`, `markerY`, `markerKind`;
 - `timeLeft` (остаток метеорита/охоты/лихорадки/сжатия; 0 для сундука и без события);
-- `chestX`, `chestY`, `chestProgress`, `isChestActive()`, `isChestWrapped()`;
+- `chestX`, `chestY`, `chestProgress`, `chestTimer`, `isChestActive()`,
+  `isChestWrapped()`;
 - `isFrenzyActive()`, `frenzyTimer`;
 - `isCompressionActive()`, `compressionTimer`, `compressionStartRadiusValue`,
   `compressionTargetRadiusValue`;
@@ -197,17 +205,18 @@
 время, таймер и `finished` режима, `mode`, `result` (score/mass/rank/kills),
 ранг игрока, а также состояние событий: активный/последний/баннерный тип,
 таймеры баннера и события, время следующего события, маркер, сундук
-(active/x/y/progress/wrapped), охота (active/target), лихорадка (active/timer),
+(active/x/y/progress/timer/wrapped), охота (active/target), лихорадка (active/timer),
 сжатие (active/timer/start/target). Два мира с одинаковым сидом и сценарием
 дают одинаковый хэш на каждом шаге.
 
 ## Тесты этапа 3А
 
 - `tests/game/events.test.ts` — расписание/баннер/без повтора, метеорит,
-  сундук (радиус, 2.5 с, убывание, обвивание, награда один раз), охота
+  сундук (радиус, 2.5 с, убывание, обвивание, награда один раз, авто-закрытие
+  через 20 с и старт следующего события), охота
   (жирный бот, ×3, 20 с, смерть цели), лихорадка (10 с, буст, ×2 лута),
   сжатие (монотонность, цель, удержание, фиксация, запрет в classic),
-  `treasure`/`classic`, детерминизм 900 шагов, стабильность 1800 шагов.
+  `treasure`/`classic`/`campaign`, детерминизм 900 шагов, стабильность 1800 шагов.
 - `tests/core/body-grid.test.ts` — BodyGrid по расстоянию: 10 000 px,
   8000 px, ширина 21/30 px, середина между точками, хвост, `maxPoints`.
 - `tests/game/boost.test.ts` — граничный m2: голова у стены, fallback-кристалл
@@ -215,8 +224,9 @@
 - `tests/game/world-perf.test.ts` и `tests/game/game.bench.ts` — стабильность и
   замер `world.step` (замеры только в bench, без wall-clock порогов в тестах).
 
-## Отложено на этап 3Б и далее
+## Отложено на этап 4 и далее
 
-- Кампания и боссы (6 этапов, HP-фазы, сирена) — 3Б.
+- Кампания реализована на 3Б-2 (`docs/campaign-api.md`); боссы — 3Б-1.
 - Рендер/UI событий, радар, звук, Capacitor — этапы 4–6; для них готовы
-  `eventState`, `chestState`, `markerX/Y/Kind`, `banner*`, `timeLeft`.
+  `eventState`, `chestState`, `markerX/Y/Kind`, `banner*`, `timeLeft` и
+  `World.campaignState`.

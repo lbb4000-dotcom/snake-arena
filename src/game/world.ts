@@ -1,6 +1,7 @@
 /**
  * World — игровой слой поверх ядра: шаг симуляции, коллизии,
- * поедание лута, смерти, респавн, крио, события, режимы и пополнение запасов.
+ * поедание лута, смерти, респавн, крио, события, режимы (classic/treasure/
+ * campaign), боссы, мины и пополнение запасов.
  * step() и stateHash() детерминированы; step() без аллокаций.
  */
 import { Rng } from '../core/rng';
@@ -9,7 +10,7 @@ import { BodyGrid } from '../core/body-grid';
 import { wrapAngle } from '../core/math';
 import { circleArenaOverlap } from '../core/collision';
 import type { SnakeConfig } from '../core/snake';
-import { Actor, RESPAWN_DELAY } from './actor';
+import { Actor, ACTOR_START_LENGTH, RESPAWN_DELAY } from './actor';
 import { LootPool, LOOT_CAPACITY, crystalRadius } from './loot';
 import type { FoodSet, LootItem } from './loot';
 import { DropSystem } from './drop';
@@ -18,7 +19,11 @@ import { Leaderboard } from './leaderboard';
 import { BotBrain } from './bot';
 import type { BotContext } from './bot';
 import { POTION_COUNT, potionKindAt } from './potions';
-import { BOOST_MIN_LENGTH, BOOST_OVERLOAD_LENGTH_COST } from './boost';
+import {
+  BOOST_MIN_LENGTH,
+  BOOST_OVERLOAD_LENGTH_COST,
+  BOOST_START_ENERGY,
+} from './boost';
 import { EventDirector, TREASURE_DURATION } from './events';
 import type { ChestState, EventKind, EventState } from './events';
 import { BOUNTY_MULTIPLIER } from './events';
@@ -35,9 +40,27 @@ import {
   createBossState,
 } from './boss';
 import type { Boss, BossContext, BossState } from './boss';
-import { BossEffects, PUDDLE_SLOW_FACTOR, spawnBoss as createBoss } from './bosses';
+import { BOSS_COUNT, BossEffects, PUDDLE_SLOW_FACTOR, spawnBoss as createBoss } from './bosses';
 import { MineSystem } from './mines';
 import type { MinesState } from './mines';
+import {
+  CAMPAIGN_BOSS_ENTRY_INVULN,
+  CAMPAIGN_BOSS_SPAWN_DISTANCE,
+  CAMPAIGN_LEVEL_COUNT,
+  CAMPAIGN_LEVEL_START_INVULN,
+  CAMPAIGN_MAX_BOTS,
+  CAMPAIGN_RESPAWN_INVULN,
+  CAMPAIGN_SCORE_REWARD,
+  CAMPAIGN_SIREN_DURATION,
+  CAMPAIGN_TRANSITION_BOSS,
+  CAMPAIGN_TRANSITION_SIREN,
+  CAMPAIGN_TRANSITION_VICTORY_END,
+  Campaign,
+  campaignLevelData,
+  campaignPhaseCode,
+  createCampaignState,
+} from './campaign';
+import type { CampaignPhase, CampaignState } from './campaign';
 
 export type GameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -48,6 +71,8 @@ export interface WorldOptions {
   lootTarget?: number;
   foodSet?: FoodSet;
   mode?: GameMode;
+  /** Стартовый уровень кампании 1..6; по умолчанию 1. */
+  campaignLevel?: number;
 }
 
 export const DEFAULT_ARENA_RADIUS = 2800;
@@ -80,14 +105,12 @@ export interface TreasureResult {
 export class World {
   readonly arena: Arena;
   readonly player: Actor;
-  readonly actors: readonly Actor[];
   readonly loot: LootPool;
   readonly leaderboard: Leaderboard;
   readonly rng: Rng;
   readonly bodies: BodyGrid;
   readonly mode: GameMode;
   readonly foodSet: FoodSet;
-  readonly lootTarget: number;
 
   private timeValue = 0;
   private playerSteer = 0;
@@ -97,7 +120,13 @@ export class World {
   private deadCount = 0;
   private finishedValue = false;
   private treasureTimeLeft = 0;
+  private lootTargetValue: number;
   private readonly treasureResult: TreasureResult = { score: 0, mass: 0, rank: 0, kills: 0 };
+
+  /** Предсозданные акторы: первые 1 + botCount видны, остальные ждут уровня. */
+  private readonly allActors: readonly Actor[];
+  /** Видимый срез allActors; длина меняется на фазах кампании (zero-GC). */
+  private readonly actorsValue: Actor[];
 
   private readonly dropSystem: DropSystem;
   private readonly magnetSystem: MagnetSystem;
@@ -107,6 +136,7 @@ export class World {
   private readonly bouncePoint: { x: number; y: number };
   private readonly tailPoint: { x: number; y: number };
   private readonly bounceConfig: SnakeConfig;
+  private readonly levelConfig: SnakeConfig;
   private readonly deadIndices: Int32Array;
   private readonly deadKillers: Int32Array;
   private readonly eatBuffer: Int32Array;
@@ -120,35 +150,43 @@ export class World {
   private bossDefeatedValue = false;
   /** Эффекты атак боссов; публично для UI/тестов и диагностики. */
   readonly bossEffects: BossEffects;
-  /** Пул энерго-мин; публично для UI/тестов и будущей кампании. */
+  /** Пул энерго-мин; публично для UI/тестов и кампании. */
   readonly mines: MineSystem;
   private readonly bossContext: BossContext;
   private readonly bossStateValue: BossState;
   private readonly bossDropPoint: { x: number; y: number };
 
+  /** Кампания 3Б-2; null в classic/treasure. */
+  private campaign: Campaign | null = null;
+  /** Шесть предсозданных боссов: без аллокаций в шаге кампании. */
+  private readonly campaignBosses: readonly Boss[];
+  private readonly emptyCampaignState: CampaignState;
+  private levelStartScore = 0;
+  private levelStartKills = 0;
+
   constructor(options: WorldOptions) {
-    const botCount = options.botCount ?? DEFAULT_BOT_COUNT;
+    const mode = options.mode ?? 'classic';
+    if (mode !== 'classic' && mode !== 'treasure' && mode !== 'campaign') {
+      throw new RangeError(`World: режим "${String(mode)}" не поддерживается`);
+    }
+    const campaignData =
+      mode === 'campaign' ? campaignLevelData(options.campaignLevel ?? 1) : null;
+    const botCount =
+      campaignData === null ? options.botCount ?? DEFAULT_BOT_COUNT : campaignData.botCount;
     if (!Number.isInteger(botCount) || botCount < 0) {
       throw new RangeError(`World: botCount должен быть целым >= 0, получено ${botCount}`);
     }
-    const lootTarget = options.lootTarget ?? DEFAULT_LOOT_TARGET;
+    const lootTarget =
+      campaignData === null ? options.lootTarget ?? DEFAULT_LOOT_TARGET : campaignData.lootTarget;
     if (!Number.isInteger(lootTarget) || lootTarget < 0) {
       throw new RangeError(`World: lootTarget должен быть целым >= 0, получено ${lootTarget}`);
     }
-    const arenaRadius = options.arenaRadius ?? DEFAULT_ARENA_RADIUS;
-    const mode = options.mode ?? 'classic';
-    if (mode === 'campaign') {
-      throw new RangeError(
-        'World: режим "campaign" (боссы и кампания) будет реализован на этапе 3Б',
-      );
-    }
-    if (mode !== 'classic' && mode !== 'treasure') {
-      throw new RangeError(`World: режим "${String(mode)}" не поддерживается`);
-    }
+    const arenaRadius =
+      campaignData === null ? options.arenaRadius ?? DEFAULT_ARENA_RADIUS : campaignData.arenaRadius;
 
     this.mode = mode;
     this.foodSet = options.foodSet ?? 'crystals';
-    this.lootTarget =
+    this.lootTargetValue =
       mode === 'treasure'
         ? Math.min(LOOT_CAPACITY, lootTarget * TREASURE_LOOT_MULTIPLIER)
         : lootTarget;
@@ -172,26 +210,39 @@ export class World {
       thickness: 0,
       startLength: 0,
     };
+    this.levelConfig = {
+      x: 0,
+      y: 0,
+      angle: 0,
+      speed: 0,
+      turnRate: 0,
+      thickness: 0,
+      startLength: 0,
+    };
 
-    const count = botCount + 1;
-    const actors = new Array<Actor>(count);
-    this.actors = actors;
-    this.deadIndices = new Int32Array(count);
-    this.deadKillers = new Int32Array(count);
+    const maxBotCount = mode === 'campaign' ? Math.max(CAMPAIGN_MAX_BOTS, botCount) : botCount;
+    const actorCount = maxBotCount + 1;
+    const visibleCount = botCount + 1;
+    const visible = new Array<Actor>(visibleCount);
+    this.actorsValue = visible;
+    this.deadIndices = new Int32Array(actorCount);
+    this.deadKillers = new Int32Array(actorCount);
     this.eatBuffer = new Int32Array(64);
     this.ownerBuffer = new Int32Array(64);
     this.hashFloat = new Float64Array(1);
     this.hashBits = new Uint32Array(this.hashFloat.buffer);
 
-    const player = this.createActor(0, true);
-    actors[0] = player;
+    const allActors = new Array<Actor>(actorCount);
+    this.allActors = allActors;
+    for (let id = 0; id < actorCount; id++) {
+      const actor = this.createActor(id, id === 0);
+      if (id > 0) actor.brain = new BotBrain(id, options.seed);
+      allActors[id] = actor;
+      if (id < visibleCount) visible[id] = actor;
+    }
+    const player = allActors[0] as Actor;
     this.player = player;
     this.playerSteer = player.snake.angle;
-    for (let id = 1; id < count; id++) {
-      const bot = this.createActor(id, false);
-      bot.brain = new BotBrain(id, options.seed);
-      actors[id] = bot;
-    }
 
     this.dropSystem = new DropSystem();
     this.magnetSystem = new MagnetSystem();
@@ -199,17 +250,17 @@ export class World {
       arena: this.arena,
       bodies: this.bodies,
       loot: this.loot,
-      actors,
+      actors: visible,
       time: 0,
     };
 
     this.eventDirector = new EventDirector(
       this.rng,
       this.arena,
-      this.actors,
+      visible,
       this.player,
       this.loot,
-      mode,
+      mode === 'treasure' ? 'treasure' : 'classic',
     );
 
     this.bossEffects = new BossEffects();
@@ -224,9 +275,32 @@ export class World {
     };
     this.bossStateValue = createBossState();
     this.bossDropPoint = { x: 0, y: 0 };
+    this.emptyCampaignState = createCampaignState();
 
-    this.spawnLoot(this.lootTarget);
-    this.leaderboard.update(actors, player);
+    const bosses = new Array<Boss>(mode === 'campaign' ? BOSS_COUNT : 0);
+    if (mode === 'campaign') {
+      for (let index = 0; index < BOSS_COUNT; index++) {
+        bosses[index] = createBoss(index, 0, 0, 0, 0);
+      }
+    }
+    this.campaignBosses = bosses;
+
+    if (mode === 'campaign') {
+      this.startCampaign(campaignData === null ? 1 : campaignData.index);
+    } else {
+      this.spawnLoot(this.lootTargetValue);
+      this.leaderboard.update(this.actorsValue, player);
+    }
+  }
+
+  /** Видимые акторы текущего уровня (геттер вместо изменяемого массива). */
+  get actors(): readonly Actor[] {
+    return this.actorsValue;
+  }
+
+  /** Цель живого лута; в кампании меняется вместе с уровнем. */
+  get lootTarget(): number {
+    return this.lootTargetValue;
   }
 
   get time(): number {
@@ -291,27 +365,375 @@ export class World {
 
   get aliveCount(): number {
     let count = 0;
-    for (let i = 0; i < this.actors.length; i++) {
-      const actor = this.actors[i] as Actor;
+    for (let i = 0; i < this.actorsValue.length; i++) {
+      const actor = this.actorsValue[i] as Actor;
       if (actor.alive) count++;
     }
     return count;
   }
 
+  /** Снимок кампании для UI; в classic/treasure — пустой объект. */
+  get campaignState(): CampaignState {
+    const campaign = this.campaign;
+    return campaign === null ? this.emptyCampaignState : campaign.state;
+  }
+
+  /** Номер уровня 1..6; 0 вне кампании. */
+  get campaignLevel(): number {
+    return this.campaign === null ? 0 : this.campaign.level;
+  }
+
+  get campaignPhase(): CampaignPhase {
+    return this.campaign === null ? 'collect' : this.campaign.phase;
+  }
+
+  /** Прогресс набора массы 0..1; вне collect равен 1. */
+  get massProgress(): number {
+    return this.campaign === null ? 0 : this.campaign.massProgress;
+  }
+
+  get lives(): number {
+    return this.campaign === null ? 0 : this.campaign.lives;
+  }
+
+  get sirenTimer(): number {
+    return this.campaign === null ? 0 : this.campaign.sirenTimer;
+  }
+
+  get victoryTimer(): number {
+    return this.campaign === null ? 0 : this.campaign.victoryTimer;
+  }
+
+  get levelCoins(): number {
+    return this.campaign === null ? 0 : this.campaign.levelCoins;
+  }
+
+  get campaignCoins(): number {
+    return this.campaign === null ? 0 : this.campaign.campaignCoins;
+  }
+
+  get campaignComplete(): boolean {
+    return this.campaign === null ? false : this.campaign.campaignComplete;
+  }
+
+  get campaignLevelComplete(): boolean {
+    return this.campaign === null ? false : this.campaign.levelComplete;
+  }
+
+  get campaignFanfare(): boolean {
+    return this.campaign === null ? false : this.campaign.fanfare;
+  }
+
+  /** Индекс босса текущего уровня (0..5); -1 вне кампании. */
+  get bossIndex(): number {
+    return this.campaign === null ? -1 : this.campaign.bossIndex;
+  }
+
+  /** Название босса текущего уровня; пустая строка вне кампании. */
+  get campaignBossTitle(): string {
+    return this.campaign === null ? '' : this.campaign.levelData.bossTitle;
+  }
+
   /**
-   * Немедленный запуск события (тесты, отладка, будущие триггеры кампании).
-   * Штатное расписание по-прежнему идёт через взвешенный выбор в rng.
+   * Немедленный запуск события (тесты, отладка). В кампании доступен только
+   * в фазе collect; штатное расписание по-прежнему идёт через взвешенный
+   * выбор в rng.
    */
   startEvent(kind: EventKind): void {
     if (this.finishedValue) return;
+    if (this.mode === 'campaign' && this.campaignPhase !== 'collect') return;
     this.eventDirector.startEvent(kind, this.timeValue);
+  }
+
+  /**
+   * Старт кампании с указанного уровня 1..6: сбрасывает монеты кампании,
+   * очки игрока и загружает уровень (арена, лут, боты, события).
+   */
+  startCampaign(level = 1): void {
+    if (this.mode !== 'campaign') {
+      throw new RangeError(
+        'World.startCampaign: метод доступен только в режиме "campaign"',
+      );
+    }
+    const data = campaignLevelData(level);
+    if (this.campaign === null) this.campaign = new Campaign(data.index);
+    else this.campaign.startCampaign(data.index);
+    this.player.score = 0;
+    this.player.kills = 0;
+    this.applyCampaignLevel();
+  }
+
+  /**
+   * Полный сброс текущего уровня после поражения (или по кнопке «Заново»):
+   * collect, 3 жизни, акторы/лут/события/босс заново, счёт уровня — как в его начале.
+   */
+  restartLevel(): void {
+    if (this.mode !== 'campaign' || this.campaign === null) {
+      throw new RangeError(
+        'World.restartLevel: метод доступен только в режиме "campaign"',
+      );
+    }
+    this.campaign.restartLevel();
+    this.player.score = this.levelStartScore;
+    this.player.kills = this.levelStartKills;
+    this.applyCampaignLevel();
+  }
+
+  /**
+   * Загрузка уровня кампании на уже существующих объектах: радиус арены,
+   * цель лута, видимые акторы, босс, события и лидерборд. Вызывается из
+   * конструктора, startCampaign, restartLevel и перехода victory → уровень.
+   */
+  private applyCampaignLevel(): void {
+    const campaign = this.campaign;
+    if (campaign === null) return;
+    const data = campaign.levelData;
+    this.arena.radius = data.arenaRadius;
+    this.lootTargetValue = data.lootTarget;
+
+    const count = data.botCount + 1;
+    const actors = this.actorsValue;
+    if (actors.length !== count) actors.length = count;
+    for (let i = 0; i < count; i++) {
+      const actor = this.allActors[i];
+      if (actor === undefined) {
+        throw new RangeError(
+          `World.applyCampaignLevel: нет предсозданного актора ${i} для уровня ${data.index}`,
+        );
+      }
+      actors[i] = actor;
+    }
+    for (let i = count; i < this.allActors.length; i++) {
+      const hidden = this.allActors[i];
+      if (hidden === undefined || hidden.isPlayer) continue;
+      hidden.alive = false;
+      hidden.respawnIn = 0;
+      hidden.freeBoost = false;
+      hidden.boostActive = false;
+      hidden.boostWanted = false;
+    }
+
+    this.resetCampaignPlayer();
+    for (let i = 1; i < count; i++) {
+      const bot = actors[i] as Actor;
+      const angle = this.findSpawnPoint(i);
+      this.resetCampaignBot(bot, this.spawnPoint.x, this.spawnPoint.y, angle);
+    }
+
+    this.bossValue = null;
+    this.bossDefeatedValue = false;
+    this.bossEffects.clear();
+    this.mines.clear();
+
+    this.loot.clear();
+    this.spawnLoot(data.lootTarget);
+
+    this.eventDirector.reset(this.timeValue);
+    this.leaderboard.update(actors, this.player);
+    this.playerSteer = this.player.snake.angle;
+    this.playerBoost = false;
+    campaign.updateMass(this.player.snake.length);
+    this.levelStartScore = this.player.score;
+    this.levelStartKills = this.player.kills;
+  }
+
+  /** Игрок на старте уровня: центр, стартовая длина, 1.5 с неуязвимости. */
+  private resetCampaignPlayer(): void {
+    const player = this.player;
+    const config = this.levelConfig;
+    config.x = 0;
+    config.y = 0;
+    config.angle = 0;
+    config.speed = player.baseSpeed;
+    config.turnRate = player.baseTurnRate;
+    config.thickness = player.snake.thickness;
+    config.startLength = ACTOR_START_LENGTH;
+    player.snake.reset(config);
+    player.alive = true;
+    player.respawnIn = 0;
+    player.shieldCharges = 0;
+    player.freeBoost = false;
+    player.boostActive = false;
+    player.boostWanted = false;
+    player.overloadTimer = 0;
+    player.pendingOverload = 0;
+    player.invulnUntil = this.timeValue + CAMPAIGN_LEVEL_START_INVULN;
+    player.slowUntil = 0;
+    player.terrainSlow = 1;
+    player.dropDone = false;
+    player.energy = BOOST_START_ENERGY;
+    player.effects.clear();
+  }
+
+  /** Бот на старте уровня: без аллокаций, очки и эффекты сброшены. */
+  private resetCampaignBot(bot: Actor, x: number, y: number, angle: number): void {
+    const config = this.levelConfig;
+    config.x = x;
+    config.y = y;
+    config.angle = angle;
+    config.speed = bot.baseSpeed;
+    config.turnRate = bot.baseTurnRate;
+    config.thickness = bot.snake.thickness;
+    config.startLength = ACTOR_START_LENGTH;
+    bot.snake.reset(config);
+    bot.score = 0;
+    bot.kills = 0;
+    bot.alive = true;
+    bot.respawnIn = 0;
+    bot.shieldCharges = 0;
+    bot.freeBoost = false;
+    bot.boostActive = false;
+    bot.boostWanted = false;
+    bot.overloadTimer = 0;
+    bot.pendingOverload = 0;
+    bot.invulnUntil = this.timeValue + CAMPAIGN_LEVEL_START_INVULN;
+    bot.slowUntil = 0;
+    bot.terrainSlow = 1;
+    bot.dropDone = false;
+    bot.energy = BOOST_START_ENERGY;
+    bot.effects.clear();
+    if (bot.brain !== null) bot.brain.reset();
+  }
+
+  /** Обновление фаз кампании до событий и босса.
+   * Возвращает true, если шаг нужно завершить: вход босса замирает на один
+   * кадр, чтобы точка появления оставалась ровно в 1800 px от игрока.
+   */
+  private updateCampaign(dt: number): boolean {
+    const campaign = this.campaign;
+    if (campaign === null) return false;
+    const transition = campaign.tick(dt, this.player.snake.length, this.player.alive);
+    if (transition === CAMPAIGN_TRANSITION_SIREN) {
+      this.hideCampaignBots();
+      this.eventDirector.reset(this.timeValue);
+      const until = this.timeValue + CAMPAIGN_SIREN_DURATION;
+      if (until > this.player.invulnUntil) this.player.invulnUntil = until;
+      return false;
+    }
+    if (transition === CAMPAIGN_TRANSITION_BOSS) {
+      this.spawnCampaignBoss();
+      return true;
+    }
+    if (transition === CAMPAIGN_TRANSITION_VICTORY_END) {
+      if (campaign.level < CAMPAIGN_LEVEL_COUNT) {
+        campaign.startLevel(campaign.level + 1);
+        this.applyCampaignLevel();
+      } else {
+        campaign.beginComplete();
+      }
+    }
+    return false;
+  }
+
+  /** Боты «рассеиваются» на сирене: видимый срез сокращается до игрока. */
+  private hideCampaignBots(): void {
+    const actors = this.actorsValue;
+    for (let i = 1; i < actors.length; i++) {
+      const bot = actors[i] as Actor;
+      bot.alive = false;
+      bot.respawnIn = 0;
+      bot.freeBoost = false;
+      bot.boostActive = false;
+      bot.boostWanted = false;
+    }
+    actors.length = 1;
+  }
+
+  /**
+   * Босс уровня в 1800 px от игрока по направлению к центру арены.
+   * Использует предсозданный объект Boss — в шаге нет аллокаций.
+   */
+  private spawnCampaignBoss(): void {
+    const campaign = this.campaign;
+    if (campaign === null) return;
+    const player = this.player;
+    const px = player.snake.x;
+    const py = player.snake.y;
+    let dirX = -px;
+    let dirY = -py;
+    let distance = Math.sqrt(dirX * dirX + dirY * dirY);
+    if (distance < 1e-6) {
+      const angle = player.snake.angle + Math.PI;
+      dirX = Math.cos(angle);
+      dirY = Math.sin(angle);
+      distance = 1;
+    }
+    const spawnX = px + (dirX / distance) * CAMPAIGN_BOSS_SPAWN_DISTANCE;
+    const spawnY = py + (dirY / distance) * CAMPAIGN_BOSS_SPAWN_DISTANCE;
+    const spawnAngle = Math.atan2(py - spawnY, px - spawnX);
+    const boss = this.campaignBosses[campaign.bossIndex];
+    if (boss === undefined) {
+      throw new RangeError(
+        `World.spawnCampaignBoss: нет босса с индексом ${campaign.bossIndex}`,
+      );
+    }
+    boss.resetForSpawn(spawnX, spawnY, spawnAngle, this.timeValue);
+    this.bossValue = boss;
+    this.bossDefeatedValue = false;
+    this.bossEffects.clear();
+    this.mines.clear();
+    this.bossContext.time = this.timeValue;
+    const until = this.timeValue + CAMPAIGN_BOSS_ENTRY_INVULN;
+    if (until > player.invulnUntil) player.invulnUntil = until;
+  }
+
+  /** Победа над боссом → victory, награда и фанфара в том же шаге. */
+  private updateCampaignVictory(): void {
+    const campaign = this.campaign;
+    if (campaign === null || campaign.phase !== 'boss') return;
+    if (!this.bossDefeatedValue) return;
+    this.player.score += CAMPAIGN_SCORE_REWARD;
+    campaign.beginVictory();
+  }
+
+  /** Смерть игрока в кампании: в бою теряется жизнь, в collect — нет. */
+  private handleCampaignPlayerDeath(): void {
+    const campaign = this.campaign;
+    if (campaign === null) return;
+    if (campaign.phase !== 'boss') return;
+    const lives = campaign.loseLife();
+    if (lives <= 0) {
+      this.player.respawnIn = 0;
+      return;
+    }
+    this.respawnCampaignPlayer(CAMPAIGN_RESPAWN_INVULN);
+  }
+
+  /** Немедленный респавн в центре: очки/убийства сохраняются, броня босса тоже. */
+  private respawnCampaignPlayer(invuln: number): void {
+    const player = this.player;
+    const boss = this.bossValue;
+    const config = this.levelConfig;
+    config.x = 0;
+    config.y = 0;
+    config.angle = boss === null ? 0 : Math.atan2(-boss.snake.y, -boss.snake.x);
+    config.speed = player.baseSpeed;
+    config.turnRate = player.baseTurnRate;
+    config.thickness = player.snake.thickness;
+    config.startLength = ACTOR_START_LENGTH;
+    player.snake.reset(config);
+    player.alive = true;
+    player.respawnIn = 0;
+    player.shieldCharges = 0;
+    player.freeBoost = false;
+    player.boostActive = false;
+    player.boostWanted = false;
+    player.overloadTimer = 0;
+    player.pendingOverload = 0;
+    player.invulnUntil = this.timeValue + invuln;
+    player.slowUntil = 0;
+    player.terrainSlow = 1;
+    player.dropDone = false;
+    player.energy = BOOST_START_ENERGY;
+    player.effects.clear();
+    this.playerSteer = config.angle;
   }
 
   /**
    * Призыв босса по индексу определения (0..5). Без координат босс появляется
    * с противоположной от игрока стороны арены лицом к нему. Явные x/y/angle
-   * нужны тестам и будущим уровням кампании. Предыдущие эффекты и мины
-   * очищаются, чтобы новый босс стартовал с чистого поля.
+   * нужны тестам и отладке; кампания использует предсозданных боссов и
+   * `resetForSpawn`. Предыдущие эффекты и мины очищаются.
    */
   spawnBoss(index: number, x?: number, y?: number, angle?: number): Boss {
     const player = this.player;
@@ -364,7 +786,16 @@ export class World {
     const h = dt > MAX_STEP_DT ? MAX_STEP_DT : dt;
     this.timeValue += h;
 
-    // 1. Таймер режима treasure: по нулю мир замирает и доступен result.
+    // 1. Кампания: таймеры фаз и переходы до событий и босса.
+    if (this.mode === 'campaign') {
+      const frozen = this.updateCampaign(h);
+      const phase = this.campaign === null ? 'collect' : this.campaign.phase;
+      if (frozen || phase === 'victory' || phase === 'defeat' || phase === 'complete') {
+        return;
+      }
+    }
+
+    // 2. Таймер режима treasure: по нулю мир замирает и доступен result.
     if (this.mode === 'treasure') {
       this.treasureTimeLeft = Math.max(0, this.treasureTimeLeft - h);
       if (this.treasureTimeLeft <= 0) {
@@ -373,24 +804,25 @@ export class World {
       }
     }
 
-    // 2. События: планировщик, метеорит, охота, лихорадка, сжатие.
-    this.eventDirector.step(h, this.timeValue);
+    // 3. События: в кампании работают только в фазе collect.
+    const campaignCollect = this.mode !== 'campaign' || this.campaignPhase === 'collect';
+    if (campaignCollect) this.eventDirector.step(h, this.timeValue);
 
-    // 3. Ввод игрока (стир и буст применяются до мозгов ботов).
+    // 4. Ввод игрока (стир и буст применяются до мозгов ботов).
     const player = this.player;
     if (player.alive) {
       player.snake.steerTo(this.playerSteer);
       player.boostWanted = this.playerBoost;
     }
 
-    // 4. Мозги ботов.
+    // 5. Мозги ботов.
     this.botContext.time = this.timeValue;
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
       if (actor.brain !== null) actor.brain.think(actor, this.botContext, h);
     }
 
-    // 5. Акторы: лихорадка включает бесплатный буст без траты энергии.
+    // 6. Акторы: лихорадка включает бесплатный буст без траты энергии.
     const frenzy = this.eventDirector.isFrenzyActive();
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
@@ -401,10 +833,10 @@ export class World {
       this.applyOverload(this.actors[i] as Actor);
     }
 
-    // 6. Босс: атаки, пулы эффектов, мины и замедление игрока лужей.
+    // 7. Босс: атаки, пулы эффектов, мины и замедление игрока лужей.
     this.updateBoss(h);
 
-    // 7. Тела: сетка точек для коллизий (акторы и живой босс).
+    // 8. Тела: сетка точек для коллизий (акторы и живой босс).
     this.bodies.begin();
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
@@ -413,7 +845,7 @@ export class World {
     const boss = this.bossValue;
     if (boss !== null && boss.alive) this.bodies.addSnake(boss.snake);
 
-    // 8. Поедание и магнит.
+    // 9. Поедание и магнит.
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
       if (actor.alive) this.eatLoot(actor);
@@ -423,23 +855,23 @@ export class World {
       if (actor.alive) this.magnetSystem.apply(actor, this.loot, h);
     }
 
-    // 9. Сундуки: удержание и награда после магнита.
-    this.eventDirector.updateChest(h, this.timeValue);
+    // 10. Сундуки: удержание и награда после магнита (в кампании — только collect).
+    if (campaignCollect) this.eventDirector.updateChest(h, this.timeValue);
 
-    // 10. Коллизии игроков и ботов с телами (включая тело босса).
+    // 11. Коллизии игроков и ботов с телами (включая тело босса).
     this.deadCount = 0;
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
       if (actor.alive) this.checkCollisions(actor, i);
     }
 
-    // 11. Голова босса против тела игрока: броня, отскок и дроп.
+    // 12. Голова босса против тела игрока: броня, отскок и дроп.
     this.checkBossContact();
 
-    // 12. Энерго-мины против головы босса (отдельный кулдаун 1 с).
+    // 13. Энерго-мины против головы босса (отдельный кулдаун 1 с).
     this.checkBossMines();
 
-    // 13. Смерти, дроп и респавн.
+    // 14. Смерти, дроп и респавн.
     for (let d = 0; d < this.deadCount; d++) {
       const victim = this.actors[this.deadIndices[d] as number] as Actor;
       const killerIndex = this.deadKillers[d] as number;
@@ -452,17 +884,29 @@ export class World {
 
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
-      if (!actor.alive && actor.respawnIn <= 0) this.respawnActor(actor, i);
+      if (actor.alive || actor.respawnIn > 0) continue;
+      const phase = this.campaignPhase;
+      if (
+        this.mode === 'campaign' &&
+        actor.isPlayer &&
+        (phase === 'defeat' || phase === 'complete')
+      ) {
+        continue;
+      }
+      this.respawnActor(actor, i);
     }
 
-    // 14. Лидерборд раз в 0.25 с.
+    // 14.5. Победа над боссом кампании: victory, награда и фанфара.
+    this.updateCampaignVictory();
+
+    // 15. Лидерборд раз в 0.25 с.
     this.leaderboardTimer += h;
     if (this.leaderboardTimer >= LEADERBOARD_INTERVAL) {
       this.leaderboardTimer %= LEADERBOARD_INTERVAL;
       this.leaderboard.update(this.actors, this.player);
     }
 
-    // 15. Пополнение лута (×2 в treasure и во время лихорадки).
+    // 16. Пополнение лута (×2 в treasure и во время лихорадки).
     this.refillLoot(h);
   }
 
@@ -491,7 +935,7 @@ export class World {
 
   /**
    * Детерминированный хэш позиций, длин, эффектов, буста, убийств, лута,
-   * Rng, событий, сундука, режима и итога блица.
+   * Rng, событий, сундука, режима, кампании, босса и итога блица.
    */
   stateHash(): number {
     let hash = 0x811c9dc5;
@@ -538,7 +982,7 @@ export class World {
     hash = this.mix(hash, this.timeValue);
     hash = this.mix(hash, this.treasureTimeLeft);
     hash = this.mix(hash, this.finishedValue ? 1 : 0);
-    hash = this.mix(hash, this.mode === 'treasure' ? 2 : 1);
+    hash = this.mix(hash, this.mode === 'treasure' ? 2 : this.mode === 'campaign' ? 3 : 1);
     hash = this.mix(hash, this.treasureResult.score);
     hash = this.mix(hash, this.treasureResult.mass);
     hash = this.mix(hash, this.treasureResult.rank);
@@ -559,6 +1003,7 @@ export class World {
     hash = this.mix(hash, events.chestX);
     hash = this.mix(hash, events.chestY);
     hash = this.mix(hash, events.chestProgress);
+    hash = this.mix(hash, events.chestTimer);
     hash = this.mix(hash, events.isChestWrapped() ? 1 : 0);
     hash = this.mix(hash, events.isBountyActive() ? 1 : 0);
     hash = this.mix(hash, events.getBountyTargetId());
@@ -568,6 +1013,29 @@ export class World {
     hash = this.mix(hash, events.compressionTimer);
     hash = this.mix(hash, events.compressionStartRadiusValue);
     hash = this.mix(hash, events.compressionTargetRadiusValue);
+
+    const campaign = this.campaign;
+    if (campaign === null) {
+      hash = this.mix(hash, 0);
+    } else {
+      hash = this.mix(hash, 1);
+      hash = this.mix(hash, campaign.level);
+      hash = this.mix(hash, campaignPhaseCode(campaign.phase));
+      hash = this.mix(hash, campaign.lives);
+      hash = this.mix(hash, campaign.massProgress);
+      hash = this.mix(hash, campaign.sirenTimer);
+      hash = this.mix(hash, campaign.victoryTimer);
+      hash = this.mix(hash, campaign.levelCoins);
+      hash = this.mix(hash, campaign.campaignCoins);
+      hash = this.mix(hash, campaign.levelComplete ? 1 : 0);
+      hash = this.mix(hash, campaign.campaignComplete ? 1 : 0);
+      hash = this.mix(hash, campaign.fanfare ? 1 : 0);
+      hash = this.mix(hash, campaign.bossIndex);
+      hash = this.mix(hash, campaign.botCount);
+      hash = this.mix(hash, campaign.bannerTimer);
+      hash = this.mix(hash, this.levelStartScore);
+      hash = this.mix(hash, this.levelStartKills);
+    }
 
     hash = this.mix(hash, this.bossDefeatedValue ? 1 : 0);
     const boss = this.bossValue;
@@ -693,6 +1161,7 @@ export class World {
       killer.kills++;
     }
     if (bountyTarget) this.eventDirector.cancelBounty();
+    if (this.mode === 'campaign' && actor.isPlayer) this.handleCampaignPlayerDeath();
   }
 
   private finishTreasure(): void {
@@ -1033,7 +1502,16 @@ export class World {
 
   private respawnActor(actor: Actor, index: number): void {
     const angle = this.findSpawnPoint(index);
-    actor.respawnAt(this.spawnPoint.x, this.spawnPoint.y, angle, this.timeValue);
+    if (this.mode === 'campaign' && actor.isPlayer) {
+      // Обычный респавн без потери жизни, но очки кампании сохраняются.
+      const score = actor.score;
+      const kills = actor.kills;
+      actor.respawnAt(this.spawnPoint.x, this.spawnPoint.y, angle, this.timeValue);
+      actor.score = score;
+      actor.kills = kills;
+    } else {
+      actor.respawnAt(this.spawnPoint.x, this.spawnPoint.y, angle, this.timeValue);
+    }
     if (actor.isPlayer) this.playerSteer = angle;
   }
 

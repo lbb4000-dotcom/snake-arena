@@ -1,0 +1,216 @@
+# Campaign API — кампания из шести этапов (этап 3Б-2)
+
+Файлы: `src/game/campaign.ts` (данные шести уровней и состояние фаз),
+`src/game/world.ts` (интеграция, `startCampaign`, `restartLevel`, шаг и хэш),
+`src/game/boss.ts` (`Boss.resetForSpawn`), `src/game/events.ts`
+(`EventDirector.reset`).
+
+Слой `src/game/**` не использует DOM, `window`, таймеры и `Math.random()`;
+случайность кампании идёт через `World.rng` (`Rng`), поэтому прохождение
+детерминировано по сиду. Кампания не трогает `activeSeason`, скины, гараж и
+рендер — это этапы 4–6.
+
+## Быстрый старт
+
+```ts
+const world = new World({ seed: 20261213, mode: 'campaign' });
+world.campaignLevel;   // 1
+world.campaignPhase;   // 'collect'
+world.actors.length;   // 7 — игрок + 6 ботов
+world.arena.radius;    // 2800
+world.lootTarget;      // 350
+
+// Игрок набирает массу до targetMass = 400, затем 2 с сирены и бой.
+world.campaignState;   // снимок: level, phase, lives, massProgress, ...
+world.startCampaign(3); // старт кампании с третьего уровня
+world.restartLevel();   // полный сброс текущего уровня
+```
+
+`WorldOptions.campaignLevel` (1..6, по умолчанию 1) выбирает стартовый уровень;
+`botCount`, `lootTarget` и `arenaRadius` в режиме `campaign` игнорируются —
+они берутся из данных уровня.
+
+## Шесть уровней
+
+| Уровень | `bossIndex` / `kind` | Целевая масса | Ботов | Радиус арены | Лут |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0 `iron-ram` (Железный Таран) | 400 px | 6 | 2800 | 350 |
+| 2 | 1 `toxic-hydra` (Токсичная Гидра) | 600 px | 7 | 2700 | 380 |
+| 3 | 2 `swarm-queen` (Королева Роя) | 850 px | 8 | 2600 | 420 |
+| 4 | 3 `mirage-phantom` (Мираж-Фантом) | 1100 px | 9 | 2500 | 460 |
+| 5 | 4 `ice-emperor` (Ледяной Император) | 1400 px | 10 | 2400 | 500 |
+| 6 | 5 `neon-titan` (Неоновый Титан) | 1800 px | 12 | 2300 | 550 |
+
+`CAMPAIGN_LEVELS` — `readonly CampaignLevelData[]`; поля уровня:
+`index`, `bossIndex`, `kind`, `bossTitle`, `targetMass`, `botCount`,
+`arenaRadius`, `lootTarget`. Вид и название босса выводятся из
+`BOSS_DEFINITIONS`, поэтому данные не расходятся с этапом 3Б-1.
+
+## Фазы
+
+| Фаза | Длительность | Поведение |
+| --- | --- | --- |
+| `collect` | до набора массы | Боты, лут и события работают как в `classic`; `massProgress = length / targetMass`. |
+| `siren` | 2.0 с | Баннер «ВНИМАНИЕ: БОСС!», игрок неуязвим, боты убираются из симуляции, активное событие сбрасывается. |
+| `boss` | до победы/поражения | Босс уровня появляется ровно в 1800 px от игрока; работают только босс-механики и мины, события не запускаются. |
+| `victory` | 2.0 с | Фанфара (`fanfare = true`), награда уже начислена, бой заморожен. |
+| `defeat` | до `restartLevel()` | Жизни кончились, бой заморожен; доступен `restartLevel()`. |
+| `complete` | бесконечно | Победа над шестым боссом; бой заморожен, `campaignComplete = true`. |
+
+Переходы:
+
+1. `collect → siren`: `player.alive && snake.length >= targetMass` в начале шага.
+2. `siren → boss`: по истечении 2.0 с; в шаге появления босс не двигается,
+   поэтому расстояние до игрока остаётся ровно 1800 px.
+3. `boss → victory`: в шаге, где `bossDefeated == true`; награда и фанфара
+   выдаются сразу.
+4. `victory → collect` следующего уровня: через 2.0 с, с полным сбросом
+   акторов, лута, босса и событий и новым радиусом арены из данных уровня.
+5. `victory → complete`: после победы на шестом уровне.
+
+В фазах `victory`, `defeat` и `complete` `World.step()` двигает только время,
+таймеры и баннеры; ввод, боты, босс, лут, коллизии и лидерборд не обновляются.
+
+## Жизни и смерти
+
+- `CAMPAIGN_LIVES = 3` на уровень; счётчик сбрасывается при старте/перезапуске.
+- Смерть игрока в фазе `boss`: `lives--`, немедленный респавн в центре арены
+  `(0, 0)` с `CAMPAIGN_RESPAWN_INVULN = 2.5` с неуязвимости; очки и убийства
+  кампании сохраняются, броня босса и его фаза — тоже. Игрок смотрит в сторону
+  босса.
+- `lives == 0`: фаза `defeat`; игрок остаётся мёртвым, шаг заморожен.
+  `restartLevel()` возвращает `collect`, 3 жизни, счёт уровня как в его начале,
+  заново создаёт ботов/лут/события и убирает босса. Монеты кампании сохраняются.
+- Смерть в `collect` (и `siren`): обычный респавн через `RESPAWN_DELAY = 2.5` с
+  и 1.5 с неуязвимости, жизни не теряются; очки кампании сохраняются.
+- Неуязвимость: на время сирены 2.0 с и ещё `CAMPAIGN_BOSS_ENTRY_INVULN = 2.5` с
+  после выхода босса; при старте уровня — `CAMPAIGN_LEVEL_START_INVULN = 1.5` с.
+
+## Награды и монеты
+
+- Победа над боссом: `+CAMPAIGN_SCORE_REWARD = 500` очков игроку,
+  `+CAMPAIGN_COIN_REWARD = 100` к `campaignCoins`, `levelComplete = true`,
+  `fanfare = true`.
+- `levelCoins` — монеты, начисленные за текущий уровень (0 до победы, 100 после
+  победы); при переходе на следующий уровень сбрасывается в 0.
+- `campaignCoins` — суммарные монеты кампании (по 100 за уровень, до 600).
+  Монеты, подобранные из лута, в `campaignCoins` не входят — это отдельная
+  экономика будущего гаража (этап 4).
+- После шестого уровня `campaignComplete = true` уже в фазе `victory` (фанфара),
+  затем через 2 с фиксируется фаза `complete`; `activeSeason` не меняется.
+
+## Публичный API `World`
+
+| Член | Тип | Назначение |
+| --- | --- | --- |
+| `mode` | `'campaign'` | Кампания больше не бросает `RangeError`. |
+| `campaignState` | `CampaignState` | Снимок для UI; объект переиспользуется. |
+| `campaignLevel` | `number` | Уровень 1..6; 0 вне кампании. |
+| `campaignPhase` | `CampaignPhase` | Текущая фаза; вне кампании `'collect'`. |
+| `massProgress` | `number` | Прогресс массы 0..1; вне `collect` равен 1. |
+| `lives` | `number` | Остаток жизней уровня. |
+| `sirenTimer` | `number` | Остаток сирены, секунды (0 вне `siren`). |
+| `victoryTimer` | `number` | Остаток фанфары, секунды (0 вне `victory`). |
+| `levelCoins` | `number` | Монеты текущего уровня (0/100). |
+| `campaignCoins` | `number` | Суммарные монеты кампании. |
+| `campaignComplete` | `boolean` | Кампания пройдена полностью. |
+| `campaignLevelComplete` | `boolean` | Текущий уровень пройден. |
+| `campaignFanfare` | `boolean` | Флаг фанфары (victory/complete). |
+| `bossIndex` | `number` | Индекс босса уровня 0..5; -1 вне кампании. |
+| `campaignBossTitle` | `string` | Название босса уровня. |
+| `startCampaign(level?)` | `void` | Новый заход с уровня 1..6: сброс очков игрока, монет и завершения. |
+| `restartLevel()` | `void` | Полный сброс текущего уровня (жизни, акторы, лут, события, босс). |
+| `arena.radius` | `number` | Радиус арены текущего уровня (2800…2300). |
+| `lootTarget` | `number` | Цель лута текущего уровня (350…550). |
+| `actors.length` | `number` | `1 + botCount` текущего уровня; на сирене/в бою — только игрок. |
+
+`CampaignState`:
+
+```ts
+{
+  active, level, phase, lives, massProgress, sirenTimer, victoryTimer,
+  levelCoins, campaignCoins, campaignComplete, levelComplete, fanfare,
+  bossIndex, botCount, targetMass,
+  bannerTitle, bannerSubtitle, bannerTimer
+}
+```
+
+`Campaign` (`src/game/campaign.ts`): `level`, `phase`, `lives`, `massProgress`,
+`sirenTimer`, `victoryTimer`, `levelCoins`, `campaignCoins`, `campaignComplete`,
+`levelComplete`, `fanfare`, `bossIndex`, `botCount`, `targetMass`,
+`bannerTitle`, `bannerSubtitle`, `bannerTimer`, `levelData`, `state`;
+методы `startCampaign(level)`, `startLevel(level)`, `restartLevel()`,
+`updateMass(mass)`, `tick(dt, mass, playerAlive)`, `beginSiren()`, `beginBoss()`,
+`beginVictory()`, `loseLife()`, `beginComplete()`. `tick` возвращает код
+перехода (`CAMPAIGN_TRANSITION_*`), побочные эффекты выполняет `World`.
+
+## Константы
+
+| Константа | Значение | Смысл |
+| --- | --- | --- |
+| `CAMPAIGN_LEVEL_COUNT` | 6 | Число уровней |
+| `CAMPAIGN_LIVES` | 3 | Жизни на уровень |
+| `CAMPAIGN_MAX_BOTS` | 12 | Максимум ботов (уровень 6) |
+| `CAMPAIGN_SIREN_DURATION` | 2 с | Сирена |
+| `CAMPAIGN_VICTORY_DURATION` | 2 с | Фанфара |
+| `CAMPAIGN_BOSS_SPAWN_DISTANCE` | 1800 px | Дистанция спавна босса |
+| `CAMPAIGN_SCORE_REWARD` | 500 | Очки за уровень |
+| `CAMPAIGN_COIN_REWARD` | 100 | Монеты кампании за уровень |
+| `CAMPAIGN_RESPAWN_INVULN` | 2.5 с | Неуязвимость после смерти в бою |
+| `CAMPAIGN_BOSS_ENTRY_INVULN` | 2.5 с | Неуязвимость при выходе босса |
+| `CAMPAIGN_LEVEL_START_INVULN` | 1.5 с | Неуязвимость на старте уровня |
+| `CAMPAIGN_BANNER_DURATION` | 2 с | Баннеры сирены/победы |
+| `CAMPAIGN_TIMER_EPSILON` | 1e-9 | Допуск таймеров, чтобы 2.0 с не длились 2.0167 с |
+
+Баннеры: «ВНИМАНИЕ: БОСС!», «УРОВЕНЬ ПРОЙДЕН!» (+500 очков и +100 монет),
+«ПОРАЖЕНИЕ», «КАМПАНИЯ ПРОЙДЕНА!».
+
+## Порядок шага и zero-GC
+
+1. `time += min(dt, 0.05)`.
+2. **Кампания**: `Campaign.tick` (баннер, масса, сирена, фанфара), затем
+   `siren → boss` (спавн босса и заморозка шага), `collect → siren`
+   (снятие ботов и сброс событий) или `victory → следующий уровень`.
+   В `victory`/`defeat`/`complete` шаг сразу завершается.
+3. `treasure`-таймер (в кампании не действует).
+4. События: только в `collect`; в `siren`/`boss` планировщик и механики стоят.
+5. Ввод, мозги ботов, акторы, босс, тела, поедание, магнит, сундуки
+   (последние — только в `collect`), коллизии, босс-контакт, мины, смерти,
+   респавн, лидерборд, пополнение лута.
+6. В конце боевого шага `bossDefeated → victory` с наградой.
+
+Акторы и шесть боссов предсозданы: сирена лишь сокращает видимый срез
+`actors` до игрока, переход уровня переиспользует `Actor`/`Snake`/`Boss`
+(`Boss.resetForSpawn`, `Actor.snake.reset`), `EventDirector.reset` сбрасывает
+события без `new`. Переходы уровня не создают объектов в горячем пути;
+единственные аллокации — конструкторы `World`, `Campaign` и предсозданных
+боссов.
+
+## `stateHash`
+
+Хэш дополнительно включает: уровень, код фазы, жизни, `massProgress`,
+`sirenTimer`, `victoryTimer`, `levelCoins`, `campaignCoins`, `levelComplete`,
+`campaignComplete`, `fanfare`, `bossIndex`, `botCount`, `bannerTimer` и
+стартовый счёт уровня (для `restartLevel`).
+Два мира с одинаковым сидом и одинаковым сценарием дают одинаковый хэш на
+каждом шаге (проверено 300 шагов); разные уровни дают разный хэш.
+
+## Тесты
+
+- `tests/game/campaign.test.ts` — инициализация уровня 1 (collect, 7 акторов,
+  2800, 350), данные шести уровней и соответствие `BOSS_DEFINITIONS`, сирена
+  (баннер 2 с, исчезновение ботов, неуязвимость), появление правильного босса
+  в 1800 px, победа и награды (+500/+100), цепочка 1→6 и `complete`, три смерти
+  → `defeat` → `restartLevel()`, смерть в `collect` без потери жизни,
+  детерминизм 300 шагов и стабильность 1800 шагов с прохождением кампании.
+- `tests/game/events.test.ts` — авто-закрытие сундука через 20 с и запуск
+  следующего события; `campaign` больше не бросает `RangeError`.
+- `tests/game/bosses.test.ts`, `boss-combat.test.ts` — боссы, урон, мины,
+  детерминизм с Титаном (не изменялись).
+
+## Отложено на этап 4
+
+- Рендер и UI кампании: экран выбора уровня, полоса массы, сердца жизней,
+  баннеры, фанфары, полосы брони, лучи телеграфа, миникарта.
+- Звук сирены/фанфар, вибрация, пауза, скины, гараж, апгрейды, `activeSeason`.
+- Capacitor и сборка APK.

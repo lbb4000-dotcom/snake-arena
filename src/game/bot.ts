@@ -57,6 +57,7 @@ export class BotBrain {
   lastTargetId = -1;
 
   private cooldown: number;
+  private readonly initialCooldown: number;
   private decisionCount = 0;
   private boostTimer = 0;
   private readonly lootBuffer = new Int32Array(LOOT_BUFFER_SIZE);
@@ -66,7 +67,17 @@ export class BotBrain {
     this.archetype = archetype ?? archetypeFor(id, seed);
     const offset = ((Math.imul(id + 1, 37) + (seed >>> 0)) % 5) * DECISION_STEP;
     this.decisionInterval = DECISION_MIN + offset;
-    this.cooldown = ((Math.imul(id + 3, 13) + (seed >>> 0)) % 7) * 0.015;
+    this.initialCooldown = ((Math.imul(id + 3, 13) + (seed >>> 0)) % 7) * 0.015;
+    this.cooldown = this.initialCooldown;
+  }
+
+  /** Сброс памяти бота на старте уровня кампании; без аллокаций. */
+  reset(): void {
+    this.lastSteerAngle = 0;
+    this.lastTargetId = -1;
+    this.decisionCount = 0;
+    this.boostTimer = 0;
+    this.cooldown = this.initialCooldown;
   }
 
   think(actor: Actor, ctx: BotContext, dt: number): void {

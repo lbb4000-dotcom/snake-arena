@@ -196,6 +196,42 @@ export class EventDirector {
   }
 
   /**
+   * Полный сброс событий (новый уровень кампании): активное событие, сундук,
+   * охота, лихорадка, сжатие, баннер и маркер снимаются, расписание начинается
+   * заново — первое событие через EVENT_FIRST_DELAY секунд от time.
+   */
+  reset(time: number): void {
+    const now = Number.isFinite(time) && time > 0 ? time : 0;
+    this.currentEvent = null;
+    this.lastEventKind = null;
+    this.eventTimer = 0;
+    this.nextEventAtValue = now + EVENT_FIRST_DELAY;
+    this.bannerTimerValue = 0;
+    this.bannerTitleValue = '';
+    this.bannerSubtitleValue = '';
+    this.bannerKindValue = null;
+    this.markerXValue = 0;
+    this.markerYValue = 0;
+    this.markerKindValue = '';
+    this.chestXValue = 0;
+    this.chestYValue = 0;
+    this.chestProgressValue = 0;
+    this.chestTimerValue = 0;
+    this.chestActiveValue = false;
+    this.chestWrappedValue = false;
+    this.bountyTargetIdValue = -1;
+    this.bountyActiveValue = false;
+    this.frenzyActiveValue = false;
+    this.frenzyTimerValue = 0;
+    this.compressionActiveValue = false;
+    this.compressionTimerValue = 0;
+    this.compressionStartRadius = 0;
+    this.compressionTargetRadius = 0;
+    this.meteorBaseAngle = 0;
+    this.meteorSpawned = 0;
+  }
+
+  /**
    * Немедленный запуск конкретного события (тесты, отладка, будущие триггеры
    * кампании). Штатный планировщик использует взвешенный выбор в step().
    */
@@ -373,6 +409,11 @@ export class EventDirector {
 
   get chestProgress(): number {
     return this.chestProgressValue;
+  }
+
+  /** Время с момента появления сундука, секунды (для таймаута 20 с и хэша). */
+  get chestTimer(): number {
+    return this.chestTimerValue;
   }
 
   isChestActive(): boolean {

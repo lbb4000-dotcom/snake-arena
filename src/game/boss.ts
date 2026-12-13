@@ -4,7 +4,8 @@
  *
  * Модуль не использует DOM, таймеры и Math.random: вся случайность приходит
  * через BossContext.rng. tick/move/bounceBack/teleportTo не выполняют аллокаций.
- * Кампания, уровни и сирена появления — этап 3Б-2; здесь только каркас и атаки.
+ * Кампания, уровни, сирена и жизни реализованы на этапе 3Б-2 в campaign.ts;
+ * resetForSpawn переиспользует предсозданного босса на новом уровне.
  */
 import { Snake } from '../core/snake';
 import type { SnakeConfig } from '../core/snake';
@@ -242,6 +243,44 @@ export class Boss {
 
   get id(): number {
     return this.snake.id;
+  }
+
+  /**
+   * Повторная инициализация предсозданного босса для нового уровня кампании:
+   * броня, фаза, таймеры, поведение и тело возвращаются к стартовым значениям.
+   * Рендер/анимации сбрасываются, объект и буферы Snake переиспользуются.
+   */
+  resetForSpawn(x: number, y: number, angle: number, spawnedAt = 0): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle)) {
+      throw new RangeError(
+        `Boss.resetForSpawn: координаты и угол должны быть конечными, получено (${x}, ${y}, ${angle})`,
+      );
+    }
+    this.armor = this.maxArmor;
+    this.phase = 1;
+    this.alive = true;
+    this.defeated = false;
+    this.attackKind = 'idle';
+    this.telegraph = 0;
+    this.aimAngle = 0;
+    this.spawnedAt = Number.isFinite(spawnedAt) && spawnedAt > 0 ? spawnedAt : 0;
+    this.contactCooldown = 0;
+    this.mineCooldown = 0;
+    this.invulnUntil = 0;
+    this.afterimageTimer = 0;
+    this.victoryBurst = false;
+    this.salute = false;
+
+    const config = this.resetConfig;
+    config.x = x;
+    config.y = y;
+    config.angle = angle;
+    config.speed = this.definition.speed;
+    config.turnRate = this.definition.turnRate;
+    config.thickness = this.definition.thickness;
+    config.startLength = this.definition.startLength;
+    this.snake.reset(config);
+    this.behavior.reset(this);
   }
 
   get kind(): BossKind {

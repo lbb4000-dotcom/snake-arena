@@ -345,3 +345,20 @@ export function squaredDistanceToSegment(px, py, ax, ay, bx, by): number;
   пополнение лута.
 - `World.stateHash()` дополнительно включает босса, мины, лужи, снаряды,
   змеёнышей, `bossDefeated` и `Actor.terrainSlow`.
+
+## Примечания этапа 3Б-2
+
+- Кампания описана в `docs/campaign-api.md`: `World` в режиме `campaign`
+  создаёт 13 акторов и шесть `Boss` один раз; сирена сокращает видимый срез
+  `actors` до игрока, переход уровня переиспользует объекты через
+  `Boss.resetForSpawn`, `Actor.snake.reset` и `EventDirector.reset`.
+- Шаг кампании начинается с `Campaign.tick`: в `victory`/`defeat`/`complete`
+  бой не двигается (только время/таймеры/баннеры), в `siren`/`boss` события не
+  вызываются. Спавн босса замораживает один шаг, чтобы дистанция 1800 px была
+  точной.
+- `World.stateHash()` дополнительно включает уровень, фазу, жизни,
+  `massProgress`, `sirenTimer`, `victoryTimer`, `levelCoins`, `campaignCoins`,
+  `levelComplete`, `campaignComplete`, фанфару, `bossIndex`, `botCount` и
+  `bannerTimer`.
+- Неоткрытый сундук закрывается через `CHEST_TIMEOUT = 20` с; прогресс и маркер
+  сбрасываются, следующее событие может стартовать.
