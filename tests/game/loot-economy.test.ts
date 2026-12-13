@@ -86,4 +86,15 @@ describe('LootPool: распределение, лимиты и экономик
     expect(player.snake.length).toBe(length);
     expect(player.score).toBe(25);
   });
+
+  it('монета под зельем массы даёт ×5: +125 очков', () => {
+    const world = new World({ seed: 4, botCount: 0, lootTarget: 0 });
+    const player = world.player;
+    player.effects.apply('mass');
+    const item = world.loot.spawnCoin(player.snake.x, player.snake.y, world.time);
+    expect(item).not.toBeNull();
+    if (item === null) return;
+    world.consumeLoot(player, item);
+    expect(player.score).toBe(125);
+  });
 });

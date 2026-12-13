@@ -261,6 +261,8 @@ export class World {
       hash = this.mix(hash, actor.slowUntil);
       hash = this.mix(hash, actor.boostActive ? 1 : 0);
       hash = this.mix(hash, actor.boostWanted ? 1 : 0);
+      hash = this.mix(hash, actor.overloadTimer);
+      hash = this.mix(hash, actor.pendingOverload);
       for (let k = 0; k < POTION_COUNT; k++) {
         hash = this.mix(hash, actor.effects.timers[k] as number);
       }
@@ -275,6 +277,7 @@ export class World {
       hash = this.mix(hash, item.y);
       hash = this.mix(hash, item.mass);
       hash = this.mix(hash, item.score);
+      hash = this.mix(hash, item.variant);
     }
     hash = this.mix(hash, this.rng.state);
     return hash >>> 0;
@@ -365,7 +368,10 @@ export class World {
       const cost = Math.min(BOOST_OVERLOAD_LENGTH_COST, actor.snake.length - BOOST_MIN_LENGTH);
       actor.snake.shrink(cost);
       if (!actor.snake.getBodyPointAtDistance(actor.snake.length, this.tailPoint)) {
-        actor.snake.getBodyPoint(Math.max(0, actor.snake.segmentCount - 1), this.tailPoint);
+        if (!actor.snake.getBodyPoint(Math.max(0, actor.snake.segmentCount - 1), this.tailPoint)) {
+          this.tailPoint.x = actor.snake.x - Math.cos(actor.snake.angle) * 12;
+          this.tailPoint.y = actor.snake.y - Math.sin(actor.snake.angle) * 12;
+        }
       }
       this.arena.clampInto(this.tailPoint.x, this.tailPoint.y, 8, this.clampPoint);
       this.loot.spawnCrystal(this.clampPoint.x, this.clampPoint.y, 1, 10, this.timeValue);

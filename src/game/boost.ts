@@ -23,7 +23,8 @@ export interface BoostState {
 
 /**
  * Обновляет энергию и флаг активного буста.
- * Турбо-зелье не тратит энергию и не запускает перегрузку.
+ * Турбо-зелье не тратит энергию и не запускает перегрузку; при нём
+ * восстановление энергии 15/с работает, только если игрок не удерживает буст.
  * При удержании буста на нуле каждые 0.6 с копится pendingOverload,
  * который World превращает в сброс кристалла с хвоста.
  */
@@ -32,6 +33,9 @@ export function updateBoostState(state: BoostState, dt: number, turboActive: boo
   if (turboActive) {
     state.boostActive = false;
     state.overloadTimer = 0;
+    if (!state.boostWanted && state.energy < BOOST_MAX_ENERGY) {
+      state.energy = Math.min(BOOST_MAX_ENERGY, state.energy + BOOST_REGEN_PER_SEC * dt);
+    }
     return;
   }
 

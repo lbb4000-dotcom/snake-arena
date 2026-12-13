@@ -7,6 +7,8 @@
 
 - Мобильный хит в духе *Worms Zone.io* + *Snake Clash*; целевое устройство — **не новый Android**.
 - Обязательно: плавно (без фризов) в жёстких замесах 16 ботов + 500+ объектов лута, при этом «дорогой» вид.
+- Лут: **цель 520** живых предметов (пополнение ≤ 40 шт/с), жёсткий максимум **900** (`LOOT_CAPACITY`).
+  В SPEC ниже «до 700» в стресс-проверке — это верхняя граница тестовой нагрузки, не цель игрового баланса.
 - Новый проект: `/home/krot/Загрузки/DSH_Work/projects/snake-arena/`. Старый `snake-neon/` **не трогать**.
 - Стек: TypeScript (strict), Vite 6, Vitest, Canvas 2D, Capacitor (APK на этапе 6).
 - Окружение на 2026-12-13: Node v22.11.0, npm 10.9.0, **JDK 11** (для Capacitor нужен 17+), Android SDK не найден.
@@ -21,12 +23,12 @@
 3. **Dynamic Resolution Scale + Auto-FPS Governor**: пресеты `Auto` (по умолчанию) / `Эконом` / `Ультра`;
    DPR ≤ 1.5 (Auto/Эконом), ≤ 2 (Ультра); при среднем кадре > ~19 мс дольше 1.5 с —
    плавное снижение `renderScale` 1.0 → 0.85 → 0.72 + урезание частиц/шлейфа буста.
-4. **Zero-GC Loop**: фиксированные пулы — еда/лут до 700, частицы до 150, всплывающие цифры, эффекты.
+4. **Zero-GC Loop**: фиксированные пулы — еда/лут до 900 (цель 520), частицы до 150, всплывающие цифры, эффекты.
    В `update()`/`render()` запрещены `.map/.filter/.slice` и аллокации `{x,y}`; история сегментов —
    `Float32Array`; переиспользуемые буферы.
 5. **SpatialHashGrid + LOD**: все коллизии (голова-тело, магнит, сундуки, зрение ботов) — через сетку.
    Длинная змея рисует сегменты с шагом пропорционально толщине + frustum culling.
-6. **Стресс-проверка**: Chrome CDP `Emulation.setCPUThrottlingRate: 4`, 16 ботов + 500 лута + эффекты;
+6. **Стресс-проверка**: Chrome CDP `Emulation.setCPUThrottlingRate: 4`, 16 ботов + 500…700 лута + эффекты;
    играбельное время кадра, отсутствие утечек памяти.
 
 ## 2. Геймплей
@@ -109,6 +111,9 @@
 ### 6.3 OTA-обновления через GitHub (`src/updater/`)
 - `@capgo/capacitor-updater`, полностью self-hosted, `autoUpdate: false`, `CapacitorUpdater.notifyAppReady()` на старте (нативный авто-откат при сбое).
 - `src/updater/config.ts`: `GITHUB_PAGES_BASE_URL = 'https://lbb4000-dotcom.github.io/snake-arena/'`.
+- `manifest.json` содержит: `version` (SemVer), `currentVersion`, `minNativeVersion`,
+  `ios`, `android`, список `assets` (zip/тарочка) — а также обязательные поля
+  **`date`** (дата релиза, ISO 8601) и **`changelog`** (краткий changelog релиза).
 - На старте и по кнопке «Проверить обновления»: неблокирующий `fetch` `manifest.json` с таймаутом 3.5 с; оффлайн/ошибка сети — запуск без задержек.
 - SemVer-сравнение `currentVersion` vs `manifest.version`, проверка `minNativeVersion`; плашка «Доступна версия X.Y.Z» с «Обновить»/«Позже».
 - «Обновить»: `download(dist.zip)` с прогрессом → `set(...)` → перезапуск веб-слоя с сохранением `localStorage`.

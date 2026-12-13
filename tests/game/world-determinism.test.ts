@@ -60,4 +60,35 @@ describe('World: детерминизм симуляции', () => {
     c.rng.next();
     expect(c.stateHash()).not.toBe(d.stateHash());
   });
+
+  it('stateHash учитывает overloadTimer и pendingOverload', () => {
+    const a = new World({ seed: 557, botCount: 0, lootTarget: 0 });
+    const b = new World({ seed: 557, botCount: 0, lootTarget: 0 });
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    a.player.overloadTimer = 0.5;
+    expect(a.stateHash()).not.toBe(b.stateHash());
+    b.player.overloadTimer = 0.5;
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    b.player.pendingOverload = 2;
+    expect(a.stateHash()).not.toBe(b.stateHash());
+    a.player.pendingOverload = 2;
+    expect(a.stateHash()).toBe(b.stateHash());
+  });
+
+  it('stateHash учитывает вариант зелья в луте', () => {
+    function worldWithPotionVariant(variant: number): World {
+      const world = new World({ seed: 558, botCount: 0, lootTarget: 0 });
+      const item = world.loot.spawnPotion(world.player.snake.x + 10, world.player.snake.y, variant, world.time);
+      expect(item).not.toBeNull();
+      return world;
+    }
+    const a = worldWithPotionVariant(0);
+    const b = worldWithPotionVariant(0);
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    const c = worldWithPotionVariant(1);
+    expect(c.stateHash()).not.toBe(a.stateHash());
+  });
 });

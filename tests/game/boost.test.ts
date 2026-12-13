@@ -70,12 +70,59 @@ describe('Буст: энергия, гистерезис и перегрузка
     expect(state.pendingOverload).toBe(2);
   });
 
+  it('перегрузка на молодой змее не оставляет stale-точки и роняет кристалл', () => {
+    const world = new World({ seed: 24, botCount: 0, lootTarget: 0, arenaRadius: 20000 });
+    const player = world.player;
+    player.snake.reset({
+      x: 0,
+      y: 0,
+      angle: 0,
+      speed: player.snake.speed,
+      turnRate: player.snake.turnRate,
+      thickness: player.snake.thickness,
+      startLength: 126,
+    });
+    world.rng.next();
+    const before = world.loot.activeCount;
+    player.pendingOverload = 5;
+    for (let i = 0; i < 5; i++) world.step(DT);
+    expect(player.snake.length).toBe(120);
+    expect(world.loot.activeCount).toBeGreaterThan(before);
+
+    let crystals = 0;
+    world.loot.forEachActive((item) => {
+      if (item.kind === 'crystal') crystals++;
+      expect(Number.isFinite(item.x)).toBe(true);
+      expect(Number.isFinite(item.y)).toBe(true);
+    });
+    expect(crystals).toBeGreaterThan(0);
+  });
+
   it('энергия не превышает максимум при восстановлении', () => {
     const state = freshState(98, false);
     for (let i = 0; i < 100; i += 1) updateBoostState(state, 0.05, false);
     expect(state.energy).toBe(BOOST_MAX_ENERGY);
     expect(state.energy).toBeLessThanOrEqual(100);
     expect(state.energy).toBeGreaterThanOrEqual(99.99);
+  });
+
+  it('turbo: энергия восстанавливается 15/с, пока буст не удерживается', () => {
+    const world = new World({ seed: 23, botCount: 0, lootTarget: 0, arenaRadius: 20000 });
+    const player = world.player;
+    player.energy = 50;
+    player.effects.apply('turbo');
+    for (let i = 0; i < 20; i++) world.step(DT);
+    expect(player.energy).toBeCloseTo(65, 5);
+    expect(player.boostActive).toBe(false);
+    expect(player.pendingOverload).toBe(0);
+  });
+
+  it('turbo: удержание буста не тратит энергию и не запускает перегрузку', () => {
+    const state = freshState(50, true);
+    for (let i = 0; i < 100; i += 1) updateBoostState(state, 0.05, true);
+    expect(state.energy).toBe(50);
+    expect(state.boostActive).toBe(false);
+    expect(state.pendingOverload).toBe(0);
   });
 
   it('включение при energy > 0 и отключение на нуле', () => {
