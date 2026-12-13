@@ -9,7 +9,7 @@ import { BodyGrid } from '../core/body-grid';
 import { wrapAngle } from '../core/math';
 import { circleArenaOverlap } from '../core/collision';
 import { Actor, RESPAWN_DELAY } from './actor';
-import { LootPool } from './loot';
+import { LootPool, crystalRadius } from './loot';
 import type { FoodSet } from './loot';
 import { DropSystem } from './drop';
 import { MagnetSystem } from './magnet';
@@ -361,19 +361,60 @@ export class World {
     return Math.atan2(-this.spawnPoint.y, -this.spawnPoint.x) + rng.range(-0.5, 0.5);
   }
 
+  /**
+   * Перегрузка буста: −4 px длины (не ниже 120) и кристалл вне радиуса подбора.
+   * Точка сброса берётся с хвоста; при короткой или оборванной истории пути —
+   * позади головы с боковым смещением. Координаты конечные, точка внутри арены.
+   * Без аллокаций.
+   */
   private applyOverload(actor: Actor): void {
     while (actor.pendingOverload > 0 && actor.alive) {
       actor.pendingOverload--;
       if (actor.snake.length <= BOOST_MIN_LENGTH) continue;
       const cost = Math.min(BOOST_OVERLOAD_LENGTH_COST, actor.snake.length - BOOST_MIN_LENGTH);
       actor.snake.shrink(cost);
-      if (!actor.snake.getBodyPointAtDistance(actor.snake.length, this.tailPoint)) {
-        if (!actor.snake.getBodyPoint(Math.max(0, actor.snake.segmentCount - 1), this.tailPoint)) {
-          this.tailPoint.x = actor.snake.x - Math.cos(actor.snake.angle) * 12;
-          this.tailPoint.y = actor.snake.y - Math.sin(actor.snake.angle) * 12;
-        }
+
+      const snake = actor.snake;
+      const radius = crystalRadius(1);
+      const pickup = snake.headRadius + radius;
+      let dropX: number;
+      let dropY: number;
+      if (snake.getBodyPointAtDistance(snake.length, this.tailPoint)) {
+        dropX = this.tailPoint.x;
+        dropY = this.tailPoint.y;
+      } else {
+        // Хвост вне истории пути: точка заведомо дальше радиуса подбора,
+        // боковое смещение уводит её с оси тела.
+        const cos = Math.cos(snake.angle);
+        const sin = Math.sin(snake.angle);
+        const side = this.rng.chance(0.5) ? 1 : -1;
+        const back = pickup + 8;
+        const lateral = radius + 2;
+        dropX = snake.x - cos * back - sin * side * lateral;
+        dropY = snake.y - sin * back + cos * side * lateral;
       }
-      this.arena.clampInto(this.tailPoint.x, this.tailPoint.y, 8, this.clampPoint);
+
+      this.arena.clampInto(dropX, dropY, radius + 2, this.clampPoint);
+
+      // Прижатие к границе могло приблизить точку к голове: выносим её
+      // к центру арены на безопасное расстояние, не создавая аллокаций.
+      const dx = this.clampPoint.x - snake.x;
+      const dy = this.clampPoint.y - snake.y;
+      if (dx * dx + dy * dy <= pickup * pickup) {
+        let dirX = -snake.x;
+        let dirY = -snake.y;
+        let dirLength = Math.sqrt(dirX * dirX + dirY * dirY);
+        if (dirLength < 1e-6) {
+          dirX = -Math.cos(snake.angle);
+          dirY = -Math.sin(snake.angle);
+          dirLength = 1;
+        }
+        const safe = pickup + 2;
+        this.clampPoint.x = snake.x + (dirX / dirLength) * safe;
+        this.clampPoint.y = snake.y + (dirY / dirLength) * safe;
+        this.arena.clampInto(this.clampPoint.x, this.clampPoint.y, radius + 2, this.clampPoint);
+      }
+
       this.loot.spawnCrystal(this.clampPoint.x, this.clampPoint.y, 1, 10, this.timeValue);
     }
   }

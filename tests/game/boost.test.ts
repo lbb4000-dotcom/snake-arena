@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { World } from '../../src/game/world';
+import { BOOST_OVERLOAD_LENGTH_COST } from '../../src/game/boost';
 import type { BoostState } from '../../src/game/boost';
 import {
   updateBoostState,
   BOOST_MAX_ENERGY,
   BOOST_MIN_LENGTH,
+  BOOST_OVERLOAD_INTERVAL,
 } from '../../src/game/boost';
 
 const DT = 0.05;
@@ -96,6 +98,95 @@ describe('Буст: энергия, гистерезис и перегрузка
       expect(Number.isFinite(item.y)).toBe(true);
     });
     expect(crystals).toBeGreaterThan(0);
+  });
+
+  it('кристалл перегрузки падает вне радиуса подбора и не съедается в том же шаге', () => {
+    const world = new World({ seed: 55, botCount: 0, lootTarget: 0, arenaRadius: 20000 });
+    const player = world.player;
+    player.snake.reset({
+      x: 0,
+      y: 0,
+      angle: 0,
+      speed: 0,
+      turnRate: 0,
+      thickness: player.snake.thickness,
+      startLength: 0,
+    });
+    player.snake.grow(400);
+    const startLength = player.snake.length;
+    const startScore = player.score;
+    player.energy = 0;
+    world.setPlayerBoost(true);
+    // Перегрузка копится раз в 0.6 с: шагов с запасом на срабатывание сброса.
+    const steps = Math.ceil(BOOST_OVERLOAD_INTERVAL / DT) + 2;
+    for (let i = 0; i < steps; i += 1) world.step(DT);
+    expect(player.pendingOverload).toBe(0);
+
+    let crystalCount = 0;
+    let crystalX = 0;
+    let crystalY = 0;
+    let crystalRadiusValue = 0;
+    world.loot.forEachActive((item) => {
+      if (item.kind !== 'crystal') return;
+      crystalCount++;
+      crystalX = item.x;
+      crystalY = item.y;
+      crystalRadiusValue = item.radius;
+    });
+    expect(crystalCount).toBe(1);
+    expect(Number.isFinite(crystalX)).toBe(true);
+    expect(Number.isFinite(crystalY)).toBe(true);
+    const dx = crystalX - player.snake.x;
+    const dy = crystalY - player.snake.y;
+    const distanceToCrystal = Math.sqrt(dx * dx + dy * dy);
+    expect(distanceToCrystal).toBeGreaterThan(player.snake.headRadius + crystalRadiusValue);
+    expect(player.snake.length).toBe(startLength - BOOST_OVERLOAD_LENGTH_COST);
+    expect(player.snake.length).toBeGreaterThanOrEqual(BOOST_MIN_LENGTH);
+    expect(player.score).toBe(startScore);
+  });
+
+  it('перегрузка при короткой истории пути: кристалл не съедается сразу', () => {
+    const world = new World({ seed: 56, botCount: 0, lootTarget: 0, arenaRadius: 20000 });
+    const player = world.player;
+    player.snake.reset({
+      x: 0,
+      y: 0,
+      angle: 0,
+      speed: 0,
+      turnRate: 0,
+      thickness: player.snake.thickness,
+      startLength: 0,
+    });
+    player.snake.grow(300);
+    const startLength = player.snake.length;
+    const startScore = player.score;
+    player.energy = 0;
+    world.setPlayerBoost(true);
+    const steps = Math.ceil(BOOST_OVERLOAD_INTERVAL / DT) + 2;
+    for (let i = 0; i < steps; i += 1) world.step(DT);
+    expect(player.pendingOverload).toBe(0);
+
+    let crystalCount = 0;
+    let crystalX = 0;
+    let crystalY = 0;
+    let crystalRadiusValue = 0;
+    world.loot.forEachActive((item) => {
+      if (item.kind !== 'crystal') return;
+      crystalCount++;
+      crystalX = item.x;
+      crystalY = item.y;
+      crystalRadiusValue = item.radius;
+    });
+    expect(crystalCount).toBe(1);
+    expect(Number.isFinite(crystalX)).toBe(true);
+    expect(Number.isFinite(crystalY)).toBe(true);
+    const dx = crystalX - player.snake.x;
+    const dy = crystalY - player.snake.y;
+    const distanceToCrystal = Math.sqrt(dx * dx + dy * dy);
+    expect(distanceToCrystal).toBeGreaterThan(player.snake.headRadius + crystalRadiusValue);
+    expect(player.snake.length).toBe(startLength - BOOST_OVERLOAD_LENGTH_COST);
+    expect(player.snake.length).toBeGreaterThanOrEqual(BOOST_MIN_LENGTH);
+    expect(player.score).toBe(startScore);
   });
 
   it('энергия не превышает максимум при восстановлении', () => {
