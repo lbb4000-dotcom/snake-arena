@@ -46,6 +46,7 @@ export class Actor {
   invulnUntil = 0;
   slowUntil = 0;
   dropDone = false;
+  freeBoost = false;
   effects: PotionState;
   brain: BotBrain | null = null;
 
@@ -83,9 +84,19 @@ export class Actor {
       return;
     }
     this.effects.update(dt);
+    const slow = time < this.slowUntil ? 0.5 : 1;
+    if (this.freeBoost) {
+      // Безумная лихорадка: буст бесплатный, энергия не тратится, перегрузка не копится.
+      this.boostActive = true;
+      this.overloadTimer = 0;
+      const turbo = this.effects.turbo ? BOOST_TURBO_MULTIPLIER : 1;
+      this.snake.speed = this.baseSpeed * BOOST_SPEED_MULTIPLIER * turbo * slow;
+      this.snake.turnRate = this.baseTurnRate * (this.effects.maneuver ? 2 : 1);
+      this.snake.update(dt);
+      return;
+    }
     updateBoostState(this, dt, this.effects.turbo);
 
-    const slow = time < this.slowUntil ? 0.5 : 1;
     const boost = this.boostActive ? BOOST_SPEED_MULTIPLIER : 1;
     const turbo = this.effects.turbo ? BOOST_TURBO_MULTIPLIER : 1;
     this.snake.speed = this.baseSpeed * boost * turbo * slow;
@@ -110,6 +121,7 @@ export class Actor {
     this.alive = true;
     this.respawnIn = 0;
     this.shieldCharges = 0;
+    this.freeBoost = false;
     this.boostActive = false;
     this.boostWanted = false;
     this.overloadTimer = 0;

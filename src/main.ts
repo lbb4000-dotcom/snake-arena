@@ -5,7 +5,7 @@
 import { Arena, Rng, Snake } from './core/index';
 import { World } from './game/index';
 
-const CORE_VERSION = '0.2.0';
+const CORE_VERSION = '0.3.0';
 
 const root = document.querySelector<HTMLDivElement>('#app');
 if (root !== null) {
@@ -14,7 +14,7 @@ if (root !== null) {
   const title = document.createElement('h1');
   title.textContent = 'Snake Arena — игровой слой готов';
   const subtitle = document.createElement('p');
-  subtitle.textContent = `core+game v${CORE_VERSION} · этап 2 · детерминированная симуляция`;
+  subtitle.textContent = `core+game v${CORE_VERSION} · этап 3А · события и блиц-режим`;
   box.append(title, subtitle);
   root.append(box);
 }

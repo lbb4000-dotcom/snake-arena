@@ -145,6 +145,53 @@ describe('Буст: энергия, гистерезис и перегрузка
     expect(player.score).toBe(startScore);
   });
 
+  it('граница m2: голова у стены арены, fallback-кристалл после клампа вне радиуса подбора', () => {
+    const world = new World({ seed: 57, botCount: 0, lootTarget: 0, arenaRadius: 2800 });
+    const player = world.player;
+    const arenaRadius = world.arena.radius;
+    // Голова в 5 px от правой стены, носом внутрь: сброс «позади» уходит наружу
+    // и после клампа оказывается рядом с головой — срабатывает защитный отвод.
+    player.snake.reset({
+      x: arenaRadius - 5,
+      y: 0,
+      angle: Math.PI,
+      speed: player.snake.speed,
+      turnRate: player.snake.turnRate,
+      thickness: player.snake.thickness,
+      startLength: 0,
+    });
+    player.snake.grow(400);
+    const startLength = player.snake.length;
+    const startScore = player.score;
+    player.energy = 0;
+    player.pendingOverload = 1;
+    world.step(0.05);
+
+    expect(player.pendingOverload).toBe(0);
+    expect(player.snake.length).toBe(startLength - BOOST_OVERLOAD_LENGTH_COST);
+    expect(player.score).toBe(startScore);
+
+    let crystalCount = 0;
+    let crystalX = 0;
+    let crystalY = 0;
+    let crystalRadiusValue = 0;
+    world.loot.forEachActive((item) => {
+      if (item.kind !== 'crystal') return;
+      crystalCount++;
+      crystalX = item.x;
+      crystalY = item.y;
+      crystalRadiusValue = item.radius;
+    });
+    expect(crystalCount).toBe(1);
+    expect(Number.isFinite(crystalX)).toBe(true);
+    expect(Number.isFinite(crystalY)).toBe(true);
+    expect(world.arena.isInside(crystalX, crystalY, crystalRadiusValue)).toBe(true);
+    const dx = crystalX - player.snake.x;
+    const dy = crystalY - player.snake.y;
+    const distanceToCrystal = Math.sqrt(dx * dx + dy * dy);
+    expect(distanceToCrystal).toBeGreaterThan(player.snake.headRadius + crystalRadiusValue);
+  });
+
   it('перегрузка при короткой истории пути: кристалл не съедается сразу', () => {
     const world = new World({ seed: 56, botCount: 0, lootTarget: 0, arenaRadius: 20000 });
     const player = world.player;

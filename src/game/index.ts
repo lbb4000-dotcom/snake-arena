@@ -6,6 +6,7 @@ export {
   LOOT_CAPACITY,
   LOOT_GRID_CELL_SIZE,
   LOOT_GRID_CAPACITY,
+  crystalRadius,
 } from './loot';
 export type { LootKind, FoodSet } from './loot';
 export {
@@ -43,5 +44,44 @@ export { MagnetSystem, MAGNET_RADIUS, MAGNET_MAX_SPEED } from './magnet';
 export { Leaderboard, LEADERBOARD_SIZE } from './leaderboard';
 export { BotBrain, BOT_ARCHETYPES, archetypeFor } from './bot';
 export type { BotArchetype, BotContext } from './bot';
+export {
+  EventDirector,
+  TREASURE_DURATION,
+  EVENT_FIRST_DELAY,
+  EVENT_INTERVAL_MIN,
+  EVENT_INTERVAL_MAX,
+  BANNER_DURATION,
+  METEOR_COUNT,
+  METEOR_DURATION,
+  METEOR_ANGLE_HALF,
+  METEOR_R_MIN,
+  METEOR_R_MAX,
+  METEOR_MASS_MIN,
+  METEOR_MASS_MAX,
+  METEOR_SCORE_PER_MASS,
+  CHEST_RADIUS,
+  CHEST_WRAP_RADIUS,
+  CHEST_WRAP_ANGLE,
+  CHEST_HOLD_TIME,
+  CHEST_DECAY_RATE,
+  CHEST_REWARD_SCORE,
+  CHEST_COINS,
+  CHEST_POTION_KINDS,
+  CHEST_SPAWN_FRACTION,
+  BOUNTY_DURATION,
+  BOUNTY_MULTIPLIER,
+  FRENZY_DURATION,
+  COMPRESSION_DURATION,
+  COMPRESSION_TARGET_FRACTION,
+  COMPRESSION_MIN_RADIUS,
+  COMPRESSION_LAST_SECONDS,
+  EVENT_WEIGHT_METEOR,
+  EVENT_WEIGHT_CHEST,
+  EVENT_WEIGHT_BOUNTY,
+  EVENT_WEIGHT_FRENZY,
+  EVENT_WEIGHT_COMPRESSION,
+  EVENT_WEIGHT_CHEST_TREASURE,
+} from './events';
+export type { EventKind, EventMode, EventState, ChestState } from './events';
 export { World, DEFAULT_ARENA_RADIUS, DEFAULT_BOT_COUNT, DEFAULT_LOOT_TARGET } from './world';
-export type { WorldOptions, GameMode } from './world';
+export type { WorldOptions, GameMode, TreasureResult } from './world';
