@@ -85,13 +85,9 @@ export class DropSystem {
 
   private bodyPoint(actor: Actor, distance: number, rng: Rng, jitter: number): void {
     const snake = actor.snake;
-    let ok = snake.getBodyPointAtDistance(distance, this.point);
-    if (!ok) {
-      ok = snake.getBodyPoint(Math.max(0, snake.segmentCount - 1), this.point);
-    }
-    if (!ok) {
-      this.point.x = snake.x;
-      this.point.y = snake.y;
+    if (!snake.getBodyPointAtDistance(distance, this.point)) {
+      this.point.x = snake.x - Math.cos(snake.angle) * distance;
+      this.point.y = snake.y - Math.sin(snake.angle) * distance;
     }
     this.point.x += rng.range(-jitter, jitter);
     this.point.y += rng.range(-jitter, jitter);
