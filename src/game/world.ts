@@ -449,8 +449,8 @@ export class World {
       x: this.clampPoint.x,
       y: this.clampPoint.y,
       angle,
-      speed: actor.baseSpeed,
-      turnRate: actor.baseTurnRate,
+      speed: snake.speed,
+      turnRate: snake.turnRate,
       thickness: snake.thickness,
       startLength: snake.length,
     });
