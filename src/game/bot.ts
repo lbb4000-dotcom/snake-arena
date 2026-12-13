@@ -183,14 +183,11 @@ export class BotBrain {
       targetPointY = largestY + Math.sin(largestAngle) * 120;
     }
 
+    // Hunter без более слабой цели ведёт себя как survivor.
+    const role: BotArchetype =
+      this.archetype === 'hunter' && targetId < 0 ? 'survivor' : this.archetype;
     const lootWeight =
-      this.archetype === 'collector'
-        ? 2.2
-        : this.archetype === 'survivor'
-          ? 0.9
-          : this.archetype === 'ambusher'
-            ? 0.7
-            : 0.5;
+      role === 'collector' ? 2.2 : role === 'survivor' ? 0.9 : role === 'ambusher' ? 0.7 : 0.5;
 
     const probeRadius = snake.headRadius * 1.3;
     const currentAngle = snake.angle;
@@ -241,7 +238,7 @@ export class BotBrain {
       if (hasThreat) {
         const awayAngle = Math.atan2(y - threatY, x - threatX);
         const flee = Math.cos(wrapDelta(desired, awayAngle));
-        if (this.archetype === 'survivor' || this.archetype === 'hunter') {
+        if (role === 'survivor') {
           score += flee * 70 * Math.max(0, 1 - threatDist / 450);
         }
         if (threatDist < 220) {

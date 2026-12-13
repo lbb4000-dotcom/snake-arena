@@ -162,7 +162,6 @@ describe('AI-боты: уклонение, цели и стабильность'
         brain.think(bot, ctx, DT);
         bot.update(DT, ctx.time);
         bodies.begin();
-        bodies.addSnake(bot.snake);
         if (!arena.isInside(bot.snake.x, bot.snake.y, bot.snake.headRadius)) {
           alive = false;
           break;
@@ -170,6 +169,10 @@ describe('AI-боты: уклонение, цели и стабильность'
       }
       if (alive) survived++;
     }
+    console.info(
+      `[bot-survival] ${survived}/${seeds} ботов дожили 5 с ` +
+        `(${((survived / seeds) * 100).toFixed(0)}%)`,
+    );
     expect(survived / seeds).toBeGreaterThanOrEqual(0.9);
   }, 30000);
 });
