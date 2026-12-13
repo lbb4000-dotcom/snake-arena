@@ -115,6 +115,11 @@
 - `manifest.json` содержит: `version` (SemVer), `currentVersion`, `minNativeVersion`,
   `ios`, `android`, список `assets` (zip/тарочка) — а также обязательные поля
   **`date`** (дата релиза, ISO 8601) и **`changelog`** (краткий changelog релиза).
+- **Обязательное поле `url`**: прямая абсолютная ссылка на архив `dist.zip`
+  (`https://lbb4000-dotcom.github.io/snake-arena/dist.zip`), чтобы
+  `CapacitorUpdater.download(url, version)` не зависел от парсинга `assets`
+  и точно знал, откуда качать. Поле валидируется unit-тестом (абсолютный URL, https).
+
 - На старте и по кнопке «Проверить обновления»: неблокирующий `fetch` `manifest.json` с таймаутом 3.5 с; оффлайн/ошибка сети — запуск без задержек.
 - SemVer-сравнение `currentVersion` vs `manifest.version`, проверка `minNativeVersion`; плашка «Доступна версия X.Y.Z» с «Обновить»/«Позже».
 - «Обновить»: `download(dist.zip)` с прогрессом → `set(...)` → перезапуск веб-слоя с сохранением `localStorage`.
@@ -123,7 +128,9 @@
 
 ### 6.4 CI/CD и GitHub
 - Репозиторий: `lbb4000-dotcom/snake-arena`, remote `https://github.com/lbb4000-dotcom/snake-arena.git`.
-- `.github/workflows/release.yml` на тег `v*` и `workflow_dispatch`: `npm ci`, `typecheck`, `test:run`, `build`; формирование `manifest.json` + `dist.zip`; публикация на GitHub Pages (`upload-pages-artifact` + `deploy-pages`); сборка `app-debug.apk` и прикрепление к Release/артефактам.
+- `.github/workflows/release.yml` на тег `v*` и `workflow_dispatch`: `npm ci`, `typecheck`, `test:run`, `build`; формирование `manifest.json` (с полем `url`) + `dist.zip`; публикация на GitHub Pages (`upload-pages-artifact` + `deploy-pages`).
+- **Облачная сборка APK обязательна**: отдельная job на `ubuntu-latest`, где JDK 17 и Android SDK доступны из коробки — `actions/setup-java` (Temurin 17) + `android-actions/setup-android` (или предустановленный SDK), `npm ci`, `npm run build`, `npx cap sync android`, `cd android && ./gradlew assembleDebug`; готовый `app-debug.apk` загружается артефактом (`actions/upload-artifact`) и прикрепляется к GitHub Release при пуше тега. Это даёт `.apk` даже без локального Android SDK; локальная сборка на JDK 11 — только с явной диагностикой.
+
 - Локальный git: ветка `main`, `origin` на URL выше; **никаких паролей/токенов в чате и в файлах проекта**; пуш — только при подтверждённой авторизации, иначе чистый локальный коммит и команда владельцу.
 
 ### 6.5 Сезонные ивенты (`src/seasons/`)
