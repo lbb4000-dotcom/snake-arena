@@ -10,7 +10,7 @@ describe('BodyGrid: точки тела и коллизии', () => {
     const grid = new BodyGrid();
     grid.begin();
     const added = grid.addSnake(snake);
-    expect(added).toBe(snake.segmentCount);
+    expect(added).toBe(snake.segmentCount + 1);
     expect(grid.getPointX(0)).toBeCloseTo(snake.x, 4);
     expect(grid.getPointY(0)).toBeCloseTo(snake.y, 4);
     expect(grid.getPointOwner(0)).toBe(0);
@@ -131,35 +131,53 @@ describe('BodyGrid: точки тела и коллизии', () => {
     expect(() => grid.getPointX(0)).toThrow(RangeError);
   });
 
-  it('LOD увеличивает шаг точек для длинной змеи', () => {
+  it('длинная змея вставляет все точки без LOD с точным радиусом', () => {
     const snake = new Snake(9, { x: 0, y: 0, angle: 0, startLength: 5000 });
     expect(snake.segmentCount).toBe(379);
     const grid = new BodyGrid();
     grid.begin();
     const added = grid.addSnake(snake);
-    expect(added).toBeLessThan(snake.segmentCount);
-    expect(added).toBe(95);
+    expect(added).toBe(snake.segmentCount + 1);
     const step = distance(grid.getPointX(0), grid.getPointY(0), grid.getPointX(1), grid.getPointY(1));
-    expect(step).toBeCloseTo(13.2 * 4, 2);
+    expect(step).toBeCloseTo(13.2, 2);
   });
 
-  it('LOD-точка перекрывает шаг: голова между точками попадает в hitTest/hitTestAll', () => {
+  it('точная геометрия: голова в 30 px от осевой линии НЕ попадает в тело', () => {
     const snake = new Snake(9, { x: 0, y: 0, angle: 0, startLength: 5000 });
     const grid = new BodyGrid();
     grid.begin();
     grid.addSnake(snake);
-    const x0 = grid.getPointX(0);
-    const y0 = grid.getPointY(0);
-    const x1 = grid.getPointX(1);
-    const y1 = grid.getPointY(1);
-    const midX = (x0 + x1) / 2;
-    const midY = (y0 + y1) / 2;
-    expect(distance(x0, y0, x1, y1)).toBeCloseTo(52.8, 2);
-    expect(distance(midX, midY, x0, y0)).toBeCloseTo(26.4, 2);
-    expect(grid.hitTest(midX, midY, snake.headRadius)).toBe(9);
+    expect(grid.hitTest(0, 30, snake.headRadius)).toBe(-1);
     const out = new Int32Array(4).fill(-1);
-    expect(grid.hitTestAll(midX, midY, snake.headRadius, -1, out)).toBe(1);
+    expect(grid.hitTestAll(0, 30, snake.headRadius, -1, out)).toBe(0);
+  });
+
+  it('точная геометрия: голова в 21–22 px от осевой линии попадает в тело', () => {
+    const snake = new Snake(9, { x: 0, y: 0, angle: 0, startLength: 5000 });
+    const grid = new BodyGrid();
+    grid.begin();
+    grid.addSnake(snake);
+    const out = new Int32Array(4).fill(-1);
+    expect(grid.hitTest(0, 21, snake.headRadius)).toBe(9);
+    expect(grid.hitTest(0, 21.99, snake.headRadius)).toBe(9);
+    expect(grid.hitTestAll(0, 22, snake.headRadius, -1, out)).toBe(1);
     expect(out[0]).toBe(9);
+  });
+
+  it('хвост: точка на расстоянии length даёт попадание', () => {
+    const snake = new Snake(9, { x: 0, y: 0, angle: 0, startLength: 5000 });
+    const grid = new BodyGrid();
+    grid.begin();
+    const added = grid.addSnake(snake);
+    const tailX = grid.getPointX(added - 1);
+    const tailY = grid.getPointY(added - 1);
+    expect(tailX).toBeCloseTo(-5000, 2);
+    expect(grid.hitTest(tailX, tailY, snake.headRadius)).toBe(9);
+    const out = new Int32Array(4).fill(-1);
+    expect(grid.hitTestAll(tailX, tailY, snake.headRadius, -1, out)).toBe(1);
+    const midX = (tailX + grid.getPointX(added - 2)) / 2;
+    const midY = (tailY + grid.getPointY(added - 2)) / 2;
+    expect(grid.hitTest(midX, midY, snake.headRadius)).toBe(9);
   });
 
   it('getPointX/Y/Owner проверяют диапазон', () => {

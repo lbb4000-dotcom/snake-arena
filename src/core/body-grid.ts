@@ -1,6 +1,7 @@
 /**
  * Сетка точек тела змей для коллизий этапа 2.
- * Точки вставляются в SpatialHashGrid с LOD-шагом, владелец хранится рядом.
+ * Точки вставляются в SpatialHashGrid без прореживания, владелец хранится рядом.
+ * Радиус точки всегда толщина / 2, чтобы коллизия повторяла точную геометрию тела.
  */
 import { SpatialHashGrid } from './spatial-hash-grid';
 import type { Snake } from './snake';
@@ -8,7 +9,7 @@ import type { Snake } from './snake';
 const DEFAULT_CELL_SIZE = 128;
 const DEFAULT_MAX_POINTS = 32768;
 const DEFAULT_MAX_OWNERS = 64;
-const LOD_DISTANCE = 1500;
+const EPSILON = 1e-6;
 
 export class BodyGrid {
   private readonly grid: SpatialHashGrid;
@@ -56,31 +57,47 @@ export class BodyGrid {
   }
 
   /**
-   * Вставляет точки тела с LOD-шагом. Для длинных змей шаг увеличивается,
-   * чтобы ограничить число точек; радиус точки растёт вместе с шагом,
-   * чтобы между соседними точками не оставалось «дыр» для коллизий.
+   * Вставляет все точки тела с точной геометрией: без LOD-прореживания.
+   * Радиус каждой точки — толщина / 2. После цикла добавляется финальная
+   * точка хвоста на расстоянии length от головы, если она не дублирует
+   * последний сегмент (покрывает хвостовой зазор).
    * Возвращает число вставленных точек.
    */
   addSnake(snake: Snake): number {
-    const total = snake.segmentCount;
-    const lodStep = snake.length <= LOD_DISTANCE ? 1 : Math.ceil(snake.length / LOD_DISTANCE);
-    const spacing = lodStep * snake.thickness * 0.6;
-    const radius = Math.max(snake.thickness * 0.5, spacing * 0.5);
     let added = 0;
-    for (let i = 0; i < total; i += lodStep) {
-      if (this.pointCount >= this.maxPoints) break;
-      if (!snake.getBodyPoint(i, this.tempPoint)) break;
-      const index = this.pointCount;
-      this.px[index] = this.tempPoint.x;
-      this.py[index] = this.tempPoint.y;
-      this.owner[index] = snake.id;
-      this.pointRadius[index] = radius;
-      this.grid.insert(index, this.tempPoint.x, this.tempPoint.y);
-      this.pointCount++;
+    if (this.pointCount < this.maxPoints) {
+      this.insertPoint(snake, snake.x, snake.y, snake.id);
       added++;
     }
-    if (radius > this.maxThickness) this.maxThickness = radius;
+    const total = snake.segmentCount;
+    for (let i = 1; i < total; i++) {
+      if (this.pointCount >= this.maxPoints) break;
+      if (!snake.getBodyPoint(i, this.tempPoint)) break;
+      this.insertPoint(snake, this.tempPoint.x, this.tempPoint.y, snake.id);
+      added++;
+    }
+    if (this.pointCount < this.maxPoints && snake.getBodyPointAtDistance(snake.length, this.tempPoint)) {
+      const lastX = this.px[this.pointCount - 1] as number;
+      const lastY = this.py[this.pointCount - 1] as number;
+      if (Math.abs(this.tempPoint.x - lastX) > EPSILON || Math.abs(this.tempPoint.y - lastY) > EPSILON) {
+        this.insertPoint(snake, this.tempPoint.x, this.tempPoint.y, snake.id);
+        added++;
+      }
+    }
     return added;
+  }
+
+  /** Вставляет одну точку с радиусом thickness / 2. */
+  private insertPoint(snake: Snake, x: number, y: number, ownerId: number): void {
+    const index = this.pointCount;
+    this.px[index] = x;
+    this.py[index] = y;
+    this.owner[index] = ownerId;
+    const radius = snake.thickness * 0.5;
+    this.pointRadius[index] = radius;
+    if (radius > this.maxThickness) this.maxThickness = radius;
+    this.grid.insert(index, x, y);
+    this.pointCount++;
   }
 
   /** Индексы точек в круге. */
