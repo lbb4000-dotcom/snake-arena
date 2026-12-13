@@ -10,11 +10,19 @@ describe('BodyGrid: точки тела и коллизии', () => {
     const grid = new BodyGrid();
     grid.begin();
     const added = grid.addSnake(snake);
-    expect(added).toBe(snake.segmentCount + 1);
+    // Голова + точки через каждые 11 px (step = thickness * 0.5) + хвост на 240 px.
+    expect(added).toBe(23);
     expect(grid.getPointX(0)).toBeCloseTo(snake.x, 4);
     expect(grid.getPointY(0)).toBeCloseTo(snake.y, 4);
     expect(grid.getPointOwner(0)).toBe(0);
     expect(grid.getPointOwner(added - 1)).toBe(0);
+    const firstStep = distance(
+      grid.getPointX(0),
+      grid.getPointY(0),
+      grid.getPointX(1),
+      grid.getPointY(1),
+    );
+    expect(firstStep).toBeCloseTo(11, 4);
   });
 
   it('query возвращает индексы точек в круге', () => {
@@ -131,15 +139,17 @@ describe('BodyGrid: точки тела и коллизии', () => {
     expect(() => grid.getPointX(0)).toThrow(RangeError);
   });
 
-  it('длинная змея вставляет все точки без LOD с точным радиусом', () => {
+  it('длинная змея вставляет все точки по расстоянию без LOD', () => {
     const snake = new Snake(9, { x: 0, y: 0, angle: 0, startLength: 5000 });
-    expect(snake.segmentCount).toBe(379);
+    // segmentCount — только для рендера; BodyGrid идёт по расстоянию.
     const grid = new BodyGrid();
     grid.begin();
     const added = grid.addSnake(snake);
-    expect(added).toBe(snake.segmentCount + 1);
+    // 5000 = 454 * 11 + 6: голова, 454 точки тела, отдельная точка хвоста.
+    expect(added).toBe(456);
+    expect(grid.getPointX(added - 1)).toBeCloseTo(-5000, 2);
     const step = distance(grid.getPointX(0), grid.getPointY(0), grid.getPointX(1), grid.getPointY(1));
-    expect(step).toBeCloseTo(13.2, 2);
+    expect(step).toBeCloseTo(11, 4);
   });
 
   it('точная геометрия: голова в 30 px от осевой линии НЕ попадает в тело', () => {
@@ -188,6 +198,35 @@ describe('BodyGrid: точки тела и коллизии', () => {
     expect(() => grid.getPointX(-1)).toThrow(RangeError);
     expect(() => grid.getPointY(10000)).toThrow(RangeError);
     expect(() => grid.getPointOwner(10000)).toThrow(RangeError);
+  });
+
+  it('10000 px: тело в 8000 px от головы находится', () => {
+    const snake = new Snake(0, { x: 0, y: 0, angle: 0, thickness: 22, startLength: 10000 });
+    const grid = new BodyGrid();
+    grid.begin();
+    expect(grid.addSnake(snake)).toBe(911);
+    // Точка на 8000 px вдоль тела: ближайшие сэмплы на 7997 и 8008 px.
+    expect(grid.hitTest(-8000, 0, 10)).toBe(0);
+  });
+
+  it('30 px от оси — нет, 21 px — да, 21.5 px — да', () => {
+    const snake = new Snake(0, { x: 0, y: 0, angle: 0, thickness: 22, startLength: 5000 });
+    const grid = new BodyGrid();
+    grid.begin();
+    grid.addSnake(snake);
+    expect(grid.hitTest(0, 30, 11)).toBe(-1);
+    expect(grid.hitTest(0, 21, 11)).toBe(0);
+    expect(grid.hitTest(0, 21.5, 11)).toBe(0);
+  });
+
+  it('середина между точками: на 21.2 px — да, на 21.4 px — уже нет', () => {
+    const snake = new Snake(0, { x: 0, y: 0, angle: 0, thickness: 22, startLength: 5000 });
+    const grid = new BodyGrid();
+    grid.begin();
+    grid.addSnake(snake);
+    // Половинный шаг 5.5: максимум перекрытия кругов sqrt(22^2 - 5.5^2) = 21.30.
+    expect(grid.hitTest(-5.5, 21.2, 11)).toBe(0);
+    expect(grid.hitTest(-5.5, 21.4, 11)).toBe(-1);
   });
 
   it('некорректные параметры конструктора отклоняются', () => {
