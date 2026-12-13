@@ -1,0 +1,278 @@
+# Core API — SNAKE ARENA: HYPER EVOLUTION (этап 1)
+
+Ядро `src/core/**` — чистый TypeScript без DOM, без внешних зависимостей и без
+недетерминированных источников случайности. Все углы — радианы, экранная система
+координат (Y вниз), положительное направление поворота — по часовой стрелке.
+
+## Сводная таблица модулей
+
+| Модуль | Экспорт | Назначение |
+| --- | --- | --- |
+| `math.ts` | `TAU`, `clamp`, `lerp`, `wrapAngle`, `angleDelta`, `approachAngle`, `distanceSq`, `distance` | Угловая математика и расстояния |
+| `rng.ts` | `Rng` | Детерминированный PRNG mulberry32 |
+| `pool.ts` | `Pool<T>`, `Poolable` | Пул предсозданных объектов |
+| `spatial-hash-grid.ts` | `SpatialHashGrid` | Пространственный хеш на типизированных массивах |
+| `arena.ts` | `Arena` | Круглая арена, сжатие, случайные точки |
+| `path-history.ts` | `PathHistory` | Кольцевая история пути головы |
+| `snake.ts` | `Snake`, `SnakeConfig` | Змейка фиксированного шага |
+| `body-grid.ts` | `BodyGrid` | Точки тела для коллизий |
+| `collision.ts` | `circleOverlap`, `circleArenaOverlap`, `squaredDistanceToSegment` | Чистые проверки пересечений |
+
+## Сигнатуры
+
+### math
+
+```ts
+export const TAU: number; // Math.PI * 2
+export function clamp(v: number, min: number, max: number): number;
+export function lerp(a: number, b: number, t: number): number;
+export function wrapAngle(a: number): number;                 // → (-PI, PI]
+export function angleDelta(from: number, to: number): number; // кратчайшая разница, (-PI, PI]
+export function approachAngle(current: number, target: number, maxDelta: number): number;
+export function distanceSq(ax: number, ay: number, bx: number, by: number): number;
+export function distance(ax: number, ay: number, bx: number, by: number): number;
+```
+
+Инварианты:
+
+- `wrapAngle` возвращает значение строго в `(-PI, PI]`: `PI` остаётся `PI`,
+  `-PI` превращается в `PI`, `3PI` и `-3PI` — в `PI`.
+- `angleDelta` — кратчайший поворот со знаком; на границе `±PI` результат
+  нормализуется в `(-PI, PI]`, поэтому `angleDelta(0, -PI) === PI`.
+- `approachAngle` не перескакивает цель: при `|delta| <= maxDelta` возвращает
+  ровно нормализованную цель, иначе двигает на `maxDelta` в сторону цели.
+  При `maxDelta <= 0` угол не меняется.
+
+### rng
+
+```ts
+export class Rng {
+  constructor(seed?: number);            // по умолчанию 0x9e3779b9
+  next(): number;                        // [0, 1)
+  range(min: number, max: number): number; // [min, max)
+  int(min: number, max: number): number; // включительно
+  chance(p: number): boolean;
+  pick<T>(items: readonly T[]): T;       // RangeError на пустом массиве
+  reset(seed: number): void;
+  get seed(): number;                    // беззнаковое исходное зерно
+}
+```
+
+- Алгоритм mulberry32, состояние 32 бита, последовательность воспроизводима.
+- `int` нормализует перевёрнутые границы (`int(9, 4)` эквивалентен `int(4, 9)`).
+- `chance(0)` всегда `false`, `chance(1)` всегда `true` (`next() < 1`).
+- Один `Rng` на систему; глобального состояния нет.
+
+### pool
+
+```ts
+export interface Poolable { active: boolean; id: number; }
+
+export class Pool<T extends Poolable> {
+  constructor(capacity: number, factory: (index: number) => T, reset?: (item: T) => void);
+  readonly capacity: number;
+  readonly activeCount: number;
+  readonly freeCount: number;
+  acquire(): T | null;
+  release(item: T): void;
+  releaseAll(): void;
+  getAt(index: number): T;
+  forEachActive(cb: (item: T) => void): void;
+}
+```
+
+- Все `capacity` объектов создаются в конструкторе; `acquire`/`release` не аллоцируют.
+- `release` идемпотентен: повторный вызов и чужой объект игнорируются.
+- `reset`-колбэк вызывается при возврате объекта в пул (`release`, `releaseAll`),
+  но не при `acquire`.
+- `getAt` принимает физический индекс `[0, capacity)`, а не порядок активности.
+- `forEachActive` обходит массив без временных коллекций и замыканий.
+
+### spatial-hash-grid
+
+```ts
+export class SpatialHashGrid {
+  constructor(cellSize?: number, maxItems?: number); // 128 и 4096
+  readonly cellSize: number;
+  readonly maxItems: number;
+  readonly size: number;
+  clear(): void;
+  insert(id: number, x: number, y: number): void;
+  remove(id: number): void;
+  queryCircle(x: number, y: number, radius: number, out: Int32Array): number;
+  queryAABB(minX: number, minY: number, maxX: number, maxY: number, out: Int32Array): number;
+}
+```
+
+Инварианты и правила:
+
+- Ячейка: `floor(x / cellSize)`, `floor(y / cellSize)`; отрицательные координаты
+  поддерживаются, границы ячеек включительно.
+- Один `id` хранится не более одного раза: повторный `insert` обновляет позицию.
+  Результаты запросов не содержат дубликатов.
+- `out` может быть меньше найденного: записывается только поместившееся,
+  возвращается число записанных id. Значения за пределами возвращённого количества
+  не считаются результатом.
+- При переполнении `maxItems` `insert` бросает `RangeError` (сигнатура `void`
+  сохранена). Некорректные координаты (`NaN`, `Infinity`) также дают `RangeError`.
+- `remove` отсутствующего id — no-op; `size` уменьшается только при реальном удалении.
+- `clear` полностью очищает таблицы без аллокаций.
+- Внутренние таблицы — открытая адресация с tombstone-метками; всё в типизированных
+  массивах. Границы занятых ячеек кешируются и лениво пересчитываются после удалений.
+
+### arena
+
+```ts
+export class Arena {
+  constructor(radius?: number);   // 2800
+  get radius(): number;
+  set radius(v: number);          // для «Королевского сжатия»
+  isInside(x: number, y: number, margin?: number): boolean;
+  distanceToEdge(x: number, y: number): number;
+  clampInto(x: number, y: number, margin: number, out: { x: number; y: number }): void;
+  randomPointInto(rng: Rng, out: { x: number; y: number }, minRadiusFraction?: number): void;
+}
+```
+
+- Центр арены — `(0, 0)`. Граница включается в `isInside` при `margin = 0`.
+- `distanceToEdge` положительна внутри, `0` на границе, отрицательна снаружи.
+- `margin >= radius` делает `isInside` ложным, а `clampInto` прижимает точку к центру.
+- `randomPointInto` даёт равномерное по площади распределение в диске;
+  `minRadiusFraction` ограничивает кольцом `[r * fraction, r]`. Результат зависит
+  только от состояния `Rng`.
+
+### path-history
+
+```ts
+export class PathHistory {
+  constructor(maxPoints?: number, minDistance?: number); // 4096 и 2
+  clear(x: number, y: number): void;
+  push(x: number, y: number): void;
+  readonly count: number;
+  readonly length: number;
+  pointAt(distanceBack: number, out: { x: number; y: number }): boolean;
+  getPoint(index: number, out: { x: number; y: number }): boolean;
+}
+```
+
+- Кольцевой буфер: физический индекс `(start + i) % maxPoints`.
+  Точки — `Float32Array`; кумулятивные дистанции — `Float32Array`;
+  длины сегментов и суммарная длина — `Float64`, поэтому `length` не накапливает
+  ошибку при вытеснении старых точек.
+- `push` добавляет точку только при сдвиге `>= minDistance` от последней записанной.
+- `pointAt(0)` — голова, `pointAt(length)` — самый старый конец; внутри сегмента
+  выполняется линейная интерполяция. За пределами истории возвращается `false`.
+- `getPoint(0)` — самая старая точка, `getPoint(count - 1)` — самая новая.
+- Поиск в `pointAt` — бинарный, O(log n). При переполнении старые точки вытесняются.
+- Редкий rebase кумулятивных длин (порог 1e6 px) сохраняет точность `Float32`
+  без аллокаций.
+
+### snake
+
+```ts
+export interface SnakeConfig {
+  x: number; y: number; angle: number;
+  speed?: number;         // 160 px/s
+  turnRate?: number;      // 3.2 rad/s
+  thickness?: number;     // 22 px
+  startLength?: number;   // 240 px
+  maxPathPoints?: number; // 4096, фиксируется в конструкторе
+}
+
+export class Snake {
+  constructor(id: number, config: SnakeConfig);
+  readonly id: number;
+  get x(): number; get y(): number; get angle(): number;
+  get speed(): number; set speed(v: number);
+  get turnRate(): number; set turnRate(v: number);
+  get thickness(): number; set thickness(v: number);
+  get length(): number;
+  get headRadius(): number;
+  get segmentCount(): number;             // ≤ 512
+  steerTo(targetAngle: number): void;
+  update(dt: number): void;
+  grow(amount: number): void;
+  getBodyPoint(index: number, out: { x: number; y: number }): boolean;
+  reset(config: SnakeConfig): void;
+}
+```
+
+- `update(dt)` — фиксированный шаг в секундах: поворот к `targetAngle` не более
+  `turnRate * dt`, затем движение `speed * dt` и запись точки в историю.
+  При `dt <= 0` или нечисловом `dt` шаг игнорируется.
+- Радиус установившегося круга ≈ `speed / turnRate`.
+- `grow` увеличивает только длину: голова не смещается, хвост вытягивается.
+- Шаг точек тела — `thickness * 0.6`; `getBodyPoint(0)` возвращает точную голову,
+  `false` — если индекс выходит за длину или историю.
+- На старте история заполняется отрезком длиной `startLength` позади головы,
+  поэтому тело видно сразу, до первых шагов.
+- `reset` не аллоцирует: переиспользует `PathHistory` и её буферы; `id` не меняется.
+  Размер `maxPathPoints` при `reset` не изменяется.
+- `segmentCount` ограничен 512 для рендера.
+
+### body-grid
+
+```ts
+export class BodyGrid {
+  constructor(cellSize?: number, maxPoints?: number, maxOwners?: number);
+  begin(): void;
+  addSnake(snake: Snake): number;
+  query(x: number, y: number, radius: number, out: Int32Array): number;
+  getPointX(index: number): number;
+  getPointY(index: number): number;
+  getPointOwner(index: number): number;
+  hitTest(x: number, y: number, radius: number, excludeOwner?: number, out?: Int32Array): number;
+}
+```
+
+- `begin()` очищает сетку и счётчики перед кадром.
+- `addSnake` вставляет точки тела с LOD-шагом:
+  `lodStep = length <= 1500 ? 1 : ceil(length / 1500)`,
+  фактический шаг = `lodStep * thickness * 0.6`. Возвращает число вставленных точек.
+  При достижении `maxPoints` вставка молча прекращается.
+- `query` отдаёт индексы точек (не id владельцев), попавших в круг.
+- `hitTest` учитывает радиус точки (`thickness / 2`): попадание при
+  `distance <= radius + pointRadius`. Возвращает id первого найденного владельца
+  или `-1`. `excludeOwner` исключает все точки указанной змеи.
+  Если передан `out`, в него пишутся уникальные id владельцев (без повторов).
+  Порядок владельцев — порядок обхода ячеек, не гарантируется «ближайший».
+- `getPointX/Y/Owner` бросают `RangeError` при индексе вне `[0, pointCount)`.
+
+### collision
+
+```ts
+export function circleOverlap(ax, ay, ar, bx, by, br): boolean;
+export function circleArenaOverlap(arena: Arena, x, y, radius): boolean;
+export function squaredDistanceToSegment(px, py, ax, ay, bx, by): number;
+```
+
+- `circleOverlap` считает касание пересечением (`<= (ar + br)^2`).
+- `circleArenaOverlap` возвращает `true`, если круг касается границы или выходит
+  за неё: `distance(center) + radius >= arena.radius`.
+- `squaredDistanceToSegment` проецирует точку на отрезок с клампом `t` в `[0, 1]`;
+  вырожденный отрезок (`a == b`) даёт расстояние до точки.
+
+## Zero-GC правила
+
+1. В горячих путях (`update`, `insert`, `query`, `hitTest`, `addSnake`, `push`)
+   запрещены `.map/.filter/.slice`, литералы `{ x, y }`, замыкания и `new`.
+2. Временные `{ x, y }` создаются один раз как поля классов (`Snake`, `BodyGrid`)
+   и передаются в `out`-параметры.
+3. `Pool` предсоздаёт весь запас объектов; `SpatialHashGrid` и `PathHistory`
+   выделяют типизированные массивы только в конструкторе (или при `reset`,
+   который переиспользует существующие буферы).
+4. `forEachActive` и обходы пула — обычные `for`-циклы без промежуточных массивов.
+5. «Горячий» рендер должен использовать `segmentCount` и `getBodyPoint`, а не
+   строить массивы точек.
+
+## Лимиты
+
+| Сущность | Значение по умолчанию | Поведение при переполнении |
+| --- | --- | --- |
+| `SpatialHashGrid.maxItems` | 4096 | `RangeError` в `insert` |
+| `PathHistory.maxPoints` | 4096 | вытеснение старых точек |
+| `Snake.maxPathPoints` | 4096 | фиксируется в конструкторе |
+| `Snake.segmentCount` | ≤ 512 | верхняя граница для рендера |
+| `BodyGrid.maxPoints` | 32768 | вставка прекращается |
+| `BodyGrid.maxOwners` | 64 | лишние владельцы не пишутся в `out` |
+| `Pool.capacity` | задаётся | `acquire` возвращает `null` |
