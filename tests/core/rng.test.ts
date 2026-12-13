@@ -96,6 +96,18 @@ describe('Rng: детерминированный генератор', () => {
     expect([rng.next(), rng.next(), rng.next()]).toEqual(first);
   });
 
+  it('state отражает текущее состояние и воспроизводится', () => {
+    const a = new Rng(4242);
+    const b = new Rng(4242);
+    expect(a.state).toBe(b.state);
+    a.next();
+    expect(a.state).not.toBe(b.state);
+    b.next();
+    expect(a.state).toBe(b.state);
+    a.reset(4242);
+    expect(a.state).toBe(new Rng(4242).state);
+  });
+
   it('конструктор без seed детерминирован', () => {
     const a = new Rng();
     const b = new Rng();

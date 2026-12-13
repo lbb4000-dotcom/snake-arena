@@ -187,6 +187,12 @@ export class Snake {
     if (!Number.isFinite(config.angle)) {
       throw new RangeError(`Snake.reset: angle должен быть конечным числом, получено ${String(config.angle)}`);
     }
+    const startLength = config.startLength ?? DEFAULT_START_LENGTH;
+    if (!Number.isFinite(startLength) || startLength < 0) {
+      throw new RangeError(
+        `Snake.reset: startLength должен быть конечным числом >= 0, получено ${String(startLength)}`,
+      );
+    }
     this.posX = config.x;
     this.posY = config.y;
     this.heading = wrapAngle(config.angle);
@@ -194,7 +200,7 @@ export class Snake {
     this.speedValue = config.speed ?? DEFAULT_SPEED;
     this.turnRateValue = config.turnRate ?? DEFAULT_TURN_RATE;
     this.thicknessValue = config.thickness ?? DEFAULT_THICKNESS;
-    this.lengthValue = Math.max(0, config.startLength ?? DEFAULT_START_LENGTH);
+    this.lengthValue = startLength;
     if (!Number.isFinite(this.speedValue) || this.speedValue < 0) this.speedValue = DEFAULT_SPEED;
     if (!Number.isFinite(this.turnRateValue) || this.turnRateValue < 0) {
       this.turnRateValue = DEFAULT_TURN_RATE;

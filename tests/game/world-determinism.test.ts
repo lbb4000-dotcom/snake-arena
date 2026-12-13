@@ -43,4 +43,21 @@ describe('World: детерминизм симуляции', () => {
     }
     expect(a.stateHash()).toBe(b.stateHash());
   });
+
+  it('stateHash учитывает таймеры зелий и состояние Rng', () => {
+    const a = new World({ seed: 555, botCount: 0, lootTarget: 0 });
+    const b = new World({ seed: 555, botCount: 0, lootTarget: 0 });
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    a.player.effects.apply('turbo');
+    expect(a.stateHash()).not.toBe(b.stateHash());
+    b.player.effects.apply('turbo');
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    const c = new World({ seed: 556, botCount: 0, lootTarget: 0 });
+    const d = new World({ seed: 556, botCount: 0, lootTarget: 0 });
+    expect(c.stateHash()).toBe(d.stateHash());
+    c.rng.next();
+    expect(c.stateHash()).not.toBe(d.stateHash());
+  });
 });

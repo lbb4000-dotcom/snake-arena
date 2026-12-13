@@ -4,6 +4,7 @@
  */
 import type { Actor } from './actor';
 import type { LootPool } from './loot';
+import { crystalRadius } from './loot';
 import type { Arena } from '../core/arena';
 import type { Rng } from '../core/rng';
 import { POTION_KINDS } from './potions';
@@ -51,7 +52,8 @@ export class DropSystem {
       remaining -= mass;
       const distance = Math.min(length, crystalIndex * step);
       this.bodyPoint(actor, distance, rng, 6);
-      arena.clampInto(this.point.x, this.point.y, mass >= 4 ? 17 : 12, this.clamped);
+      const itemRadius = crystalRadius(mass);
+      arena.clampInto(this.point.x, this.point.y, itemRadius + 4, this.clamped);
       const item = loot.spawnCrystal(
         this.clamped.x,
         this.clamped.y,

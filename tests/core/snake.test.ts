@@ -244,6 +244,22 @@ describe('Snake: движение, поворот и тело', () => {
     expect(snake.y).toBe(0);
   });
 
+  it('reset отклоняет NaN, Infinity и отрицательный startLength', () => {
+    expect(
+      () => new Snake(1, { x: 0, y: 0, angle: 0, startLength: Number.NaN }),
+    ).toThrow(/startLength/);
+    expect(
+      () => new Snake(1, { x: 0, y: 0, angle: 0, startLength: Number.POSITIVE_INFINITY }),
+    ).toThrow(/startLength/);
+    expect(() => new Snake(1, { x: 0, y: 0, angle: 0, startLength: -1 })).toThrow(/startLength/);
+
+    const snake = makeSnake();
+    expect(() =>
+      snake.reset({ x: 0, y: 0, angle: 0, startLength: Number.NEGATIVE_INFINITY }),
+    ).toThrow(/startLength/);
+    expect(snake.length).toBe(240);
+  });
+
   it('getBodyPointAtDistance отдаёт точки вдоль истории', () => {
     const snake = makeSnake({ angle: 0 });
     const out = { x: 0, y: 0 };

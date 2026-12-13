@@ -143,6 +143,25 @@ describe('BodyGrid: точки тела и коллизии', () => {
     expect(step).toBeCloseTo(13.2 * 4, 2);
   });
 
+  it('LOD-точка перекрывает шаг: голова между точками попадает в hitTest/hitTestAll', () => {
+    const snake = new Snake(9, { x: 0, y: 0, angle: 0, startLength: 5000 });
+    const grid = new BodyGrid();
+    grid.begin();
+    grid.addSnake(snake);
+    const x0 = grid.getPointX(0);
+    const y0 = grid.getPointY(0);
+    const x1 = grid.getPointX(1);
+    const y1 = grid.getPointY(1);
+    const midX = (x0 + x1) / 2;
+    const midY = (y0 + y1) / 2;
+    expect(distance(x0, y0, x1, y1)).toBeCloseTo(52.8, 2);
+    expect(distance(midX, midY, x0, y0)).toBeCloseTo(26.4, 2);
+    expect(grid.hitTest(midX, midY, snake.headRadius)).toBe(9);
+    const out = new Int32Array(4).fill(-1);
+    expect(grid.hitTestAll(midX, midY, snake.headRadius, -1, out)).toBe(1);
+    expect(out[0]).toBe(9);
+  });
+
   it('getPointX/Y/Owner проверяют диапазон', () => {
     const snake = new Snake(1, { x: 0, y: 0, angle: 0 });
     const grid = new BodyGrid();

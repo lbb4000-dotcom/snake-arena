@@ -62,7 +62,7 @@ export class LootItem implements Poolable {
 
 const CRYSTAL_RADII: readonly number[] = [6, 9, 13];
 
-function crystalRadius(mass: number): number {
+export function crystalRadius(mass: number): number {
   if (mass <= 1) return CRYSTAL_RADII[0] as number;
   if (mass <= 2) return CRYSTAL_RADII[1] as number;
   return CRYSTAL_RADII[2] as number;

@@ -57,12 +57,15 @@ export class BodyGrid {
 
   /**
    * Вставляет точки тела с LOD-шагом. Для длинных змей шаг увеличивается,
-   * чтобы ограничить число точек. Возвращает число вставленных точек.
+   * чтобы ограничить число точек; радиус точки растёт вместе с шагом,
+   * чтобы между соседними точками не оставалось «дыр» для коллизий.
+   * Возвращает число вставленных точек.
    */
   addSnake(snake: Snake): number {
     const total = snake.segmentCount;
     const lodStep = snake.length <= LOD_DISTANCE ? 1 : Math.ceil(snake.length / LOD_DISTANCE);
-    const radius = snake.thickness * 0.5;
+    const spacing = lodStep * snake.thickness * 0.6;
+    const radius = Math.max(snake.thickness * 0.5, spacing * 0.5);
     let added = 0;
     for (let i = 0; i < total; i += lodStep) {
       if (this.pointCount >= this.maxPoints) break;

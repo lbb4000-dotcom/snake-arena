@@ -93,8 +93,8 @@ export class Actor {
     this.snake.update(dt);
   }
 
-  /** Полный респавн: очки, эффекты и таймеры сбрасываются. */
-  respawnAt(x: number, y: number, angle: number): void {
+  /** Полный респавн: очки, эффекты и таймеры сбрасываются; 1.5 с неуязвимости. */
+  respawnAt(x: number, y: number, angle: number, time = 0): void {
     this.snake.reset({
       x,
       y,
@@ -114,7 +114,7 @@ export class Actor {
     this.boostWanted = false;
     this.overloadTimer = 0;
     this.pendingOverload = 0;
-    this.invulnUntil = 0;
+    this.invulnUntil = (Number.isFinite(time) ? time : 0) + 1.5;
     this.slowUntil = 0;
     this.dropDone = false;
     this.effects.clear();

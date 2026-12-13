@@ -85,6 +85,55 @@ describe('AI-боты: уклонение, цели и стабильность'
     expect(loneBrain.lastTargetId).toBe(-1);
   });
 
+  it('hunter без более слабой цели ведёт себя как survivor и уходит от угрозы', () => {
+    const arena = new Arena(2800);
+    const bodies = new BodyGrid(128, 32768, 64);
+    const loot = new LootPool('crystals');
+    const hunter = new Actor({ id: 0, isPlayer: false, x: 0, y: 0, angle: -Math.PI / 2 });
+    const threat = new Actor({
+      id: 1,
+      isPlayer: false,
+      x: 300,
+      y: 0,
+      angle: Math.PI / 2,
+      startLength: 600,
+      speed: 0,
+    });
+    const actors = [hunter, threat];
+    const brain = new BotBrain(0, 7, 'hunter');
+    const ctx = makeContext(arena, bodies, loot, actors);
+    const ownerBuffer = new Int32Array(16);
+
+    bodies.begin();
+    bodies.addSnake(hunter.snake);
+    bodies.addSnake(threat.snake);
+    brain.think(hunter, ctx, 0.3);
+    expect(brain.lastTargetId).toBe(-1);
+    expect(brain.lastSteerAngle).toBeCloseTo(-Math.PI, 7);
+
+    const startDist = Math.hypot(hunter.snake.x - threat.snake.x, hunter.snake.y - threat.snake.y);
+    for (let step = 0; step < 180; step++) {
+      ctx.time = step * DT;
+      brain.think(hunter, ctx, DT);
+      hunter.update(DT, ctx.time);
+      threat.update(DT, ctx.time);
+      bodies.begin();
+      bodies.addSnake(hunter.snake);
+      bodies.addSnake(threat.snake);
+      const hits = bodies.hitTestAll(
+        hunter.snake.x,
+        hunter.snake.y,
+        hunter.snake.headRadius,
+        hunter.snake.id,
+        ownerBuffer,
+      );
+      expect(hits, `шаг ${step}: hunter врезался в угрозу`).toBe(0);
+    }
+
+    const endDist = Math.hypot(hunter.snake.x - threat.snake.x, hunter.snake.y - threat.snake.y);
+    expect(endDist).toBeGreaterThan(startDist + 100);
+  });
+
   it('collector поворачивает к ближайшему луту', () => {
     const arena = new Arena(2800);
     const bodies = new BodyGrid(128, 32768, 64);

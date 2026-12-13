@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CORE_DIR = fileURLToPath(new URL('../../src/core/', import.meta.url));
+const GAME_DIR = fileURLToPath(new URL('../../src/game/', import.meta.url));
 
 const FORBIDDEN = [
   'window.',
@@ -12,21 +13,37 @@ const FORBIDDEN = [
   'require(',
   'Math.random(',
   'performance.now(',
+  'Date.now(',
+  'setTimeout(',
+  'setInterval(',
+  'requestAnimationFrame(',
+  'navigator.',
+  'localStorage.',
+  'eval(',
+  'new Function(',
 ] as const;
 
-describe('isolation: ядро не зависит от DOM и окружения', () => {
-  it('в src/core нет запрещённых обращений', () => {
-    const files = readdirSync(CORE_DIR)
-      .filter((file) => file.endsWith('.ts'))
-      .sort();
-    expect(files.length).toBeGreaterThanOrEqual(9);
-    for (const file of files) {
-      const text = readFileSync(join(CORE_DIR, file), 'utf8');
-      for (const pattern of FORBIDDEN) {
-        const index = text.indexOf(pattern);
-        expect(index, `файл ${file} содержит запрещённый фрагмент "${pattern}"`).toBe(-1);
-      }
+function assertClean(dir: string, minFiles: number): void {
+  const files = readdirSync(dir)
+    .filter((file) => file.endsWith('.ts'))
+    .sort();
+  expect(files.length).toBeGreaterThanOrEqual(minFiles);
+  for (const file of files) {
+    const text = readFileSync(join(dir, file), 'utf8');
+    for (const pattern of FORBIDDEN) {
+      const index = text.indexOf(pattern);
+      expect(index, `файл ${file} содержит запрещённый фрагмент "${pattern}"`).toBe(-1);
     }
+  }
+}
+
+describe('isolation: ядро и игровой слой не зависят от DOM и окружения', () => {
+  it('в src/core нет запрещённых обращений', () => {
+    assertClean(CORE_DIR, 9);
+  });
+
+  it('в src/game нет запрещённых обращений', () => {
+    assertClean(GAME_DIR, 10);
   });
 
   it('все core-модули импортируются в node без DOM', async () => {

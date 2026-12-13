@@ -8,7 +8,7 @@ import { Arena } from '../core/arena';
 import { BodyGrid } from '../core/body-grid';
 import { wrapAngle } from '../core/math';
 import { circleArenaOverlap } from '../core/collision';
-import { Actor } from './actor';
+import { Actor, RESPAWN_DELAY } from './actor';
 import { LootPool } from './loot';
 import type { FoodSet } from './loot';
 import { DropSystem } from './drop';
@@ -16,7 +16,7 @@ import { MagnetSystem } from './magnet';
 import { Leaderboard } from './leaderboard';
 import { BotBrain } from './bot';
 import type { BotContext } from './bot';
-import { potionKindAt } from './potions';
+import { POTION_COUNT, potionKindAt } from './potions';
 import type { LootItem } from './loot';
 import {
   BOOST_MIN_LENGTH,
@@ -239,7 +239,7 @@ export class World {
     }
   }
 
-  /** Детерминированный хэш позиций, длин и лута. */
+  /** Детерминированный хэш позиций, длин, эффектов, буста, убийств, лута и Rng. */
   stateHash(): number {
     let hash = 0x811c9dc5;
     const actors = this.actors;
@@ -250,10 +250,20 @@ export class World {
       hash = this.mix(hash, actor.snake.y);
       hash = this.mix(hash, actor.snake.angle);
       hash = this.mix(hash, actor.snake.length);
+      hash = this.mix(hash, actor.snake.speed);
+      hash = this.mix(hash, actor.snake.turnRate);
       hash = this.mix(hash, actor.score);
+      hash = this.mix(hash, actor.kills);
       hash = this.mix(hash, actor.energy);
       hash = this.mix(hash, actor.respawnIn);
       hash = this.mix(hash, actor.shieldCharges);
+      hash = this.mix(hash, actor.invulnUntil);
+      hash = this.mix(hash, actor.slowUntil);
+      hash = this.mix(hash, actor.boostActive ? 1 : 0);
+      hash = this.mix(hash, actor.boostWanted ? 1 : 0);
+      for (let k = 0; k < POTION_COUNT; k++) {
+        hash = this.mix(hash, actor.effects.timers[k] as number);
+      }
     }
     const loot = this.loot;
     for (let i = 0; i < loot.capacity; i++) {
@@ -266,6 +276,7 @@ export class World {
       hash = this.mix(hash, item.mass);
       hash = this.mix(hash, item.score);
     }
+    hash = this.mix(hash, this.rng.state);
     return hash >>> 0;
   }
 
@@ -283,7 +294,7 @@ export class World {
     } else if (item.kind === 'shield') {
       actor.shieldCharges = 1;
     } else if (item.kind === 'cryo') {
-      this.applyCryo();
+      if (actor.isPlayer) this.applyCryo();
     }
     this.loot.remove(item);
   }
@@ -293,7 +304,7 @@ export class World {
     if (!actor.alive) return;
     const mass = actor.mass;
     actor.alive = false;
-    actor.respawnIn = 2.5;
+    actor.respawnIn = RESPAWN_DELAY;
     actor.boostActive = false;
     actor.boostWanted = false;
     actor.energy = 0;
@@ -458,7 +469,7 @@ export class World {
 
   private respawnActor(actor: Actor, index: number): void {
     const angle = this.findSpawnPoint(index);
-    actor.respawnAt(this.spawnPoint.x, this.spawnPoint.y, angle);
+    actor.respawnAt(this.spawnPoint.x, this.spawnPoint.y, angle, this.timeValue);
     if (actor.isPlayer) this.playerSteer = angle;
   }
 

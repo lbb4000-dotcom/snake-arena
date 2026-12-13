@@ -80,4 +80,45 @@ describe('Щит и крио-волна', () => {
     expect(near.slowUntil).toBeCloseTo(world.time + 5, 5);
     expect(player.slowUntil).toBe(0);
   });
+
+  it('крио, подобранное ботом, не запускает волну вокруг игрока', () => {
+    const world = new World({ seed: 13, botCount: 2, lootTarget: 0 });
+    const player = world.player;
+    const bot = world.actors[1] as Actor;
+    const near = world.actors[2] as Actor;
+    player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
+    bot.snake.reset({ x: 100, y: 0, angle: 0, startLength: 240 });
+    near.snake.reset({ x: 200, y: 0, angle: 0, startLength: 240 });
+
+    const item = world.loot.spawnCryo(bot.snake.x, bot.snake.y, world.time);
+    expect(item).not.toBeNull();
+    if (item === null) return;
+    world.consumeLoot(bot, item);
+    expect(near.slowUntil).toBe(0);
+    expect(player.slowUntil).toBe(0);
+
+    const byPlayer = world.loot.spawnCryo(player.snake.x, player.snake.y, world.time);
+    expect(byPlayer).not.toBeNull();
+    if (byPlayer === null) return;
+    world.consumeLoot(player, byPlayer);
+    expect(near.slowUntil).toBeCloseTo(world.time + 5, 5);
+    expect(player.slowUntil).toBe(0);
+  });
+
+  it('отскок щита сохраняет текущие speed и turnRate при турбо и манёвре', () => {
+    const world = new World({ seed: 14, botCount: 0, lootTarget: 0 });
+    const player = world.player;
+    const radius = world.arena.radius;
+    player.effects.apply('turbo');
+    player.effects.apply('maneuver');
+    player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
+    player.shieldCharges = 1;
+    world.setPlayerSteer(0);
+    world.step(DT);
+
+    expect(player.alive).toBe(true);
+    expect(player.shieldCharges).toBe(0);
+    expect(player.snake.speed).toBeCloseTo(160 * 1.6, 4);
+    expect(player.snake.turnRate).toBeCloseTo(3.2 * 2, 4);
+  });
 });

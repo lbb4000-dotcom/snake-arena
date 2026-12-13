@@ -74,4 +74,80 @@ describe('Смерть и дроп тела', () => {
     expect(player.score).toBe(50 + Math.floor(mass / 10));
     expect(player.kills).toBe(1);
   });
+
+  it('при короткой истории дроп раскладывается назад по направлению, а не в голову', () => {
+    const arena = new Arena(2800);
+    const loot = new LootPool('crystals');
+    const rng = new Rng(20261213);
+    const drop = new DropSystem();
+    const actor = new Actor({
+      id: 0,
+      isPlayer: false,
+      x: 0,
+      y: 0,
+      angle: 0,
+      startLength: 0,
+    });
+    actor.snake.grow(400);
+    actor.alive = false;
+    drop.drop(actor, loot, arena, rng, 0);
+
+    const xs: number[] = [];
+    loot.forEachActive((item) => {
+      if (item.kind === 'crystal') xs.push(item.x);
+    });
+    expect(xs.length).toBeGreaterThan(10);
+    const minX = xs.reduce((min, x) => (x < min ? x : min), 0);
+    const behind = xs.filter((x) => x < -50).length;
+    expect(minX).toBeLessThan(-200);
+    expect(behind).toBeGreaterThanOrEqual(8);
+  });
+
+  it('после 1000 смертей каждый дроп-предмет внутри арены с учётом радиуса', () => {
+    const arena = new Arena(2800);
+    const loot = new LootPool('crystals');
+    const rng = new Rng(424242);
+    const drop = new DropSystem();
+    const actor = new Actor({ id: 0, isPlayer: false, x: 0, y: 0, angle: 0 });
+    actor.alive = false;
+    for (let i = 0; i < 1000; i++) {
+      actor.dropDone = false;
+      actor.snake.reset({ x: 0, y: 0, angle: 0, startLength: 280 + (i % 8) });
+      drop.drop(actor, loot, arena, rng, i);
+      loot.forEachActive((item) => {
+        expect(
+          arena.isInside(item.x, item.y, item.radius),
+          `смерть ${i}: ${item.kind} r=${item.radius} вне арены`,
+        ).toBe(true);
+      });
+      loot.clear();
+    }
+  });
+
+  it('после респавна 1.5 с неуязвимости: тело рядом не убивает на следующем шаге', () => {
+    const world = new World({ seed: 34, botCount: 1, lootTarget: 0 });
+    const player = world.player;
+    const bot = world.actors[1] as Actor;
+    bot.brain = null;
+    bot.snake.reset({ x: 0, y: 0, angle: 0, startLength: 120 });
+    world.killActor(player);
+    expect(player.alive).toBe(false);
+
+    let guard = 0;
+    while (!player.alive && guard < 100) {
+      world.step(0.05);
+      guard++;
+    }
+    expect(player.alive).toBe(true);
+    expect(player.invulnUntil).toBeCloseTo(world.time + 1.5, 5);
+
+    bot.snake.reset({
+      x: player.snake.x,
+      y: player.snake.y,
+      angle: 0,
+      startLength: 300,
+    });
+    world.step(0.02);
+    expect(player.alive).toBe(true);
+  });
 });
