@@ -1,19 +1,20 @@
 /**
- * Точка входа приложения. Этап 1: только заглушка статуса,
- * без игрового рендера. Ядро живёт в src/core и не зависит от DOM.
+ * Точка входа приложения. Этапы 1–2: заглушка статуса без игрового
+ * рендера. Ядро и игровой слой не зависят от DOM.
  */
 import { Arena, Rng, Snake } from './core/index';
+import { World } from './game/index';
 
-const CORE_VERSION = '0.1.0';
+const CORE_VERSION = '0.2.0';
 
 const root = document.querySelector<HTMLDivElement>('#app');
 if (root !== null) {
   const box = document.createElement('div');
   box.className = 'status';
   const title = document.createElement('h1');
-  title.textContent = 'Snake Arena — ядро готово';
+  title.textContent = 'Snake Arena — игровой слой готов';
   const subtitle = document.createElement('p');
-  subtitle.textContent = `core v${CORE_VERSION} · этап 1 · детерминированная симуляция`;
+  subtitle.textContent = `core+game v${CORE_VERSION} · этап 2 · детерминированная симуляция`;
   box.append(title, subtitle);
   root.append(box);
 }
@@ -24,6 +25,8 @@ const spawn = { x: 0, y: 0 };
 rng.next();
 arena.randomPointInto(rng, spawn);
 const snake = new Snake(0, { x: spawn.x, y: spawn.y, angle: 0 });
+const world = new World({ seed: 20261213 });
 console.info(
-  `Snake Arena core v${CORE_VERSION} — status: ready, arena r=${arena.radius}, snake #${snake.id}, length=${snake.length}px`,
+  `Snake Arena core+game v${CORE_VERSION} — status: ready, arena r=${arena.radius}, ` +
+    `snake #${snake.id}, length=${snake.length}px, actors=${world.actors.length}, loot=${world.loot.activeCount}`,
 );

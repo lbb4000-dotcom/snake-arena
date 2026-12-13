@@ -29,6 +29,7 @@ describe('Смерть и дроп тела', () => {
 
     world.loot.forEachActive((item) => {
       expect(world.arena.isInside(item.x, item.y, 0)).toBe(true);
+      if (item.kind === 'crystal') expect(item.score).toBe(item.mass * 12);
     });
   });
 

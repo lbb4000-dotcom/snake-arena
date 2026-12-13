@@ -192,7 +192,9 @@ export class Snake {
   steerTo(targetAngle: number): void;
   update(dt: number): void;
   grow(amount: number): void;
+  shrink(amount: number): void;
   getBodyPoint(index: number, out: { x: number; y: number }): boolean;
+  getBodyPointAtDistance(distanceBack: number, out: { x: number; y: number }): boolean;
   reset(config: SnakeConfig): void;
 }
 ```
@@ -202,12 +204,16 @@ export class Snake {
   При `dt <= 0` или нечисловом `dt` шаг игнорируется.
 - Радиус установившегося круга ≈ `speed / turnRate`.
 - `grow` увеличивает только длину: голова не смещается, хвост вытягивается.
+- `shrink` уменьшает длину не ниже нуля (используется перегрузкой буста).
+- `getBodyPointAtDistance` возвращает точку на расстоянии от головы вдоль истории пути;
+  `false`, если расстояние больше длины или истории.
 - Шаг точек тела — `thickness * 0.6`; `getBodyPoint(0)` возвращает точную голову,
   `false` — если индекс выходит за длину или историю.
 - На старте история заполняется отрезком длиной `startLength` позади головы,
   поэтому тело видно сразу, до первых шагов.
 - `reset` не аллоцирует: переиспользует `PathHistory` и её буферы; `id` не меняется.
-  Размер `maxPathPoints` при `reset` не изменяется.
+  Размер `maxPathPoints` при `reset` не изменяется. Нечисловые `x`, `y`, `angle`
+  (NaN/Infinity) дают `RangeError`.
 - `segmentCount` ограничен 512 для рендера.
 
 ### body-grid
@@ -222,6 +228,7 @@ export class BodyGrid {
   getPointY(index: number): number;
   getPointOwner(index: number): number;
   hitTest(x: number, y: number, radius: number, excludeOwner?: number, out?: Int32Array): number;
+  hitTestAll(x: number, y: number, radius: number, excludeOwner: number, out: Int32Array): number;
 }
 ```
 
@@ -237,6 +244,8 @@ export class BodyGrid {
   Если передан `out`, в него пишутся уникальные id владельцев (без повторов).
   Порядок владельцев — порядок обхода ячеек, не гарантируется «ближайший».
 - `getPointX/Y/Owner` бросают `RangeError` при индексе вне `[0, pointCount)`.
+- `hitTestAll` пишет в `out` только уникальные id владельцев (не больше `out.length`)
+  и возвращает число записанных; значения за пределами результата не меняются.
 
 ### collision
 
