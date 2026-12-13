@@ -45,6 +45,8 @@ export class Actor {
   pendingOverload = 0;
   invulnUntil = 0;
   slowUntil = 0;
+  /** Множитель скорости от среды (ядовитая лужа босса): 0.7 или 1. */
+  terrainSlow = 1;
   dropDone = false;
   freeBoost = false;
   effects: PotionState;
@@ -84,7 +86,7 @@ export class Actor {
       return;
     }
     this.effects.update(dt);
-    const slow = time < this.slowUntil ? 0.5 : 1;
+    const slow = (time < this.slowUntil ? 0.5 : 1) * this.terrainSlow;
     if (this.freeBoost) {
       // Безумная лихорадка: буст бесплатный, энергия не тратится, перегрузка не копится.
       this.boostActive = true;
@@ -128,6 +130,7 @@ export class Actor {
     this.pendingOverload = 0;
     this.invulnUntil = (Number.isFinite(time) ? time : 0) + 1.5;
     this.slowUntil = 0;
+    this.terrainSlow = 1;
     this.dropDone = false;
     this.effects.clear();
   }

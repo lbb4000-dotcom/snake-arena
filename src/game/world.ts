@@ -22,6 +22,22 @@ import { BOOST_MIN_LENGTH, BOOST_OVERLOAD_LENGTH_COST } from './boost';
 import { EventDirector, TREASURE_DURATION } from './events';
 import type { ChestState, EventKind, EventState } from './events';
 import { BOUNTY_MULTIPLIER } from './events';
+import {
+  BOSS_CONTACT_BOUNCE,
+  BOSS_CONTACT_COINS,
+  BOSS_CONTACT_CRYSTALS,
+  BOSS_CONTACT_CRYSTAL_MASS,
+  BOSS_EXPLOSION_COINS,
+  BOSS_EXPLOSION_CRYSTAL_MASS,
+  BOSS_EXPLOSION_MASS,
+  bossAttackCode,
+  bossKindCode,
+  createBossState,
+} from './boss';
+import type { Boss, BossContext, BossState } from './boss';
+import { BossEffects, PUDDLE_SLOW_FACTOR, spawnBoss as createBoss } from './bosses';
+import { MineSystem } from './mines';
+import type { MinesState } from './mines';
 
 export type GameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -37,6 +53,9 @@ export interface WorldOptions {
 export const DEFAULT_ARENA_RADIUS = 2800;
 export const DEFAULT_BOT_COUNT = 15;
 export const DEFAULT_LOOT_TARGET = 520;
+/** Запас BodyGrid в World: 16 акторов, босс и змеёныши без переполнения. */
+export const BODY_GRID_MAX_POINTS = 49152;
+export const BODY_GRID_MAX_OWNERS = 80;
 const MAX_STEP_DT = 0.05;
 const LOOT_REFILL_PER_SEC = 40;
 const LEADERBOARD_INTERVAL = 0.25;
@@ -44,6 +63,12 @@ const SPACING_MARGIN = 260;
 const EAT_RANGE = 16;
 const CRYO_RADIUS = 450;
 const TREASURE_LOOT_MULTIPLIER = 2;
+const BOSS_SPAWN_FRACTION = 0.72;
+const BOSS_DROP_JITTER = 24;
+const BOSS_COIN_JITTER = 18;
+const BOSS_EXPLOSION_JITTER = 240;
+const BOSS_EXPLOSION_COIN_JITTER = 280;
+const TAU = Math.PI * 2;
 
 export interface TreasureResult {
   score: number;
@@ -91,6 +116,16 @@ export class World {
 
   private readonly eventDirector: EventDirector;
 
+  private bossValue: Boss | null = null;
+  private bossDefeatedValue = false;
+  /** Эффекты атак боссов; публично для UI/тестов и диагностики. */
+  readonly bossEffects: BossEffects;
+  /** Пул энерго-мин; публично для UI/тестов и будущей кампании. */
+  readonly mines: MineSystem;
+  private readonly bossContext: BossContext;
+  private readonly bossStateValue: BossState;
+  private readonly bossDropPoint: { x: number; y: number };
+
   constructor(options: WorldOptions) {
     const botCount = options.botCount ?? DEFAULT_BOT_COUNT;
     if (!Number.isInteger(botCount) || botCount < 0) {
@@ -119,7 +154,7 @@ export class World {
         : lootTarget;
     this.rng = new Rng(options.seed);
     this.arena = new Arena(arenaRadius);
-    this.bodies = new BodyGrid(128, 32768, 64);
+    this.bodies = new BodyGrid(128, BODY_GRID_MAX_POINTS, BODY_GRID_MAX_OWNERS);
     this.loot = new LootPool(this.foodSet, LOOT_CAPACITY);
     this.leaderboard = new Leaderboard();
     if (mode === 'treasure') this.treasureTimeLeft = TREASURE_DURATION;
@@ -177,6 +212,19 @@ export class World {
       mode,
     );
 
+    this.bossEffects = new BossEffects();
+    this.mines = new MineSystem();
+    this.bossContext = {
+      arena: this.arena,
+      rng: this.rng,
+      player: this.player,
+      loot: this.loot,
+      effects: this.bossEffects,
+      time: 0,
+    };
+    this.bossStateValue = createBossState();
+    this.bossDropPoint = { x: 0, y: 0 };
+
     this.spawnLoot(this.lootTarget);
     this.leaderboard.update(actors, player);
   }
@@ -208,6 +256,27 @@ export class World {
     return this.eventDirector.chestState;
   }
 
+  /** Текущий босс или null; после поражения объект остаётся для взрыва/UI. */
+  get boss(): Boss | null {
+    return this.bossValue;
+  }
+
+  /** Снимок босса для UI (объект переиспользуется). */
+  get bossState(): BossState {
+    const boss = this.bossValue;
+    return boss === null ? this.bossStateValue : boss.state;
+  }
+
+  /** Снимок энерго-мин для UI (объект переиспользуется). */
+  get minesState(): MinesState {
+    return this.mines.snapshot(this.bossValue);
+  }
+
+  /** Был ли текущий босс побеждён (сбрасывается при новом спавне). */
+  get bossDefeated(): boolean {
+    return this.bossDefeatedValue;
+  }
+
   get bountyTargetId(): number {
     return this.eventDirector.getBountyTargetId();
   }
@@ -236,6 +305,57 @@ export class World {
   startEvent(kind: EventKind): void {
     if (this.finishedValue) return;
     this.eventDirector.startEvent(kind, this.timeValue);
+  }
+
+  /**
+   * Призыв босса по индексу определения (0..5). Без координат босс появляется
+   * с противоположной от игрока стороны арены лицом к нему. Явные x/y/angle
+   * нужны тестам и будущим уровням кампании. Предыдущие эффекты и мины
+   * очищаются, чтобы новый босс стартовал с чистого поля.
+   */
+  spawnBoss(index: number, x?: number, y?: number, angle?: number): Boss {
+    const player = this.player;
+    let spawnX: number;
+    let spawnY: number;
+    if (x !== undefined || y !== undefined) {
+      if (x === undefined || y === undefined) {
+        throw new RangeError('World.spawnBoss: нужны обе координаты x и y');
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new RangeError(
+          `World.spawnBoss: координаты должны быть конечными, получено (${x}, ${y})`,
+        );
+      }
+      spawnX = x;
+      spawnY = y;
+    } else {
+      const playerAngle = player.alive ? Math.atan2(player.snake.y, player.snake.x) : 0;
+      const direction = playerAngle + Math.PI;
+      const distance = this.arena.radius * BOSS_SPAWN_FRACTION;
+      spawnX = Math.cos(direction) * distance;
+      spawnY = Math.sin(direction) * distance;
+    }
+
+    let spawnAngle: number;
+    if (angle !== undefined) {
+      if (!Number.isFinite(angle)) {
+        throw new RangeError(`World.spawnBoss: угол должен быть конечным, получено ${angle}`);
+      }
+      spawnAngle = angle;
+    } else {
+      spawnAngle = player.alive
+        ? Math.atan2(player.snake.y - spawnY, player.snake.x - spawnX)
+        : Math.atan2(-spawnY, -spawnX);
+    }
+
+    const boss = createBoss(index, spawnX, spawnY, spawnAngle, this.timeValue);
+    boss.clampInside(this.arena);
+    this.bossValue = boss;
+    this.bossDefeatedValue = false;
+    this.bossEffects.clear();
+    this.mines.clear();
+    this.bossContext.time = this.timeValue;
+    return boss;
   }
 
   step(dt: number): void {
@@ -281,14 +401,19 @@ export class World {
       this.applyOverload(this.actors[i] as Actor);
     }
 
-    // 6. Тела: сетка точек для коллизий.
+    // 6. Босс: атаки, пулы эффектов, мины и замедление игрока лужей.
+    this.updateBoss(h);
+
+    // 7. Тела: сетка точек для коллизий (акторы и живой босс).
     this.bodies.begin();
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
       if (actor.alive) this.bodies.addSnake(actor.snake);
     }
+    const boss = this.bossValue;
+    if (boss !== null && boss.alive) this.bodies.addSnake(boss.snake);
 
-    // 7. Поедание и магнит.
+    // 8. Поедание и магнит.
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
       if (actor.alive) this.eatLoot(actor);
@@ -298,15 +423,23 @@ export class World {
       if (actor.alive) this.magnetSystem.apply(actor, this.loot, h);
     }
 
-    // 8. Сундуки: удержание и награда после магнита.
+    // 9. Сундуки: удержание и награда после магнита.
     this.eventDirector.updateChest(h, this.timeValue);
 
-    // 9. Коллизии, смерти и респавн.
+    // 10. Коллизии игроков и ботов с телами (включая тело босса).
     this.deadCount = 0;
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
       if (actor.alive) this.checkCollisions(actor, i);
     }
+
+    // 11. Голова босса против тела игрока: броня, отскок и дроп.
+    this.checkBossContact();
+
+    // 12. Энерго-мины против головы босса (отдельный кулдаун 1 с).
+    this.checkBossMines();
+
+    // 13. Смерти, дроп и респавн.
     for (let d = 0; d < this.deadCount; d++) {
       const victim = this.actors[this.deadIndices[d] as number] as Actor;
       const killerIndex = this.deadKillers[d] as number;
@@ -322,14 +455,14 @@ export class World {
       if (!actor.alive && actor.respawnIn <= 0) this.respawnActor(actor, i);
     }
 
-    // 10. Лидерборд раз в 0.25 с.
+    // 14. Лидерборд раз в 0.25 с.
     this.leaderboardTimer += h;
     if (this.leaderboardTimer >= LEADERBOARD_INTERVAL) {
       this.leaderboardTimer %= LEADERBOARD_INTERVAL;
       this.leaderboard.update(this.actors, this.player);
     }
 
-    // 11. Пополнение лута (×2 в treasure и во время лихорадки).
+    // 15. Пополнение лута (×2 в treasure и во время лихорадки).
     this.refillLoot(h);
   }
 
@@ -379,6 +512,7 @@ export class World {
       hash = this.mix(hash, actor.shieldCharges);
       hash = this.mix(hash, actor.invulnUntil);
       hash = this.mix(hash, actor.slowUntil);
+      hash = this.mix(hash, actor.terrainSlow);
       hash = this.mix(hash, actor.boostActive ? 1 : 0);
       hash = this.mix(hash, actor.boostWanted ? 1 : 0);
       hash = this.mix(hash, actor.freeBoost ? 1 : 0);
@@ -434,6 +568,79 @@ export class World {
     hash = this.mix(hash, events.compressionTimer);
     hash = this.mix(hash, events.compressionStartRadiusValue);
     hash = this.mix(hash, events.compressionTargetRadiusValue);
+
+    hash = this.mix(hash, this.bossDefeatedValue ? 1 : 0);
+    const boss = this.bossValue;
+    if (boss === null) {
+      hash = this.mix(hash, 0);
+    } else {
+      hash = this.mix(hash, 1);
+      hash = this.mix(hash, boss.id);
+      hash = this.mix(hash, bossKindCode(boss.kind));
+      hash = this.mix(hash, boss.armor);
+      hash = this.mix(hash, boss.maxArmor);
+      hash = this.mix(hash, boss.phase);
+      hash = this.mix(hash, bossAttackCode(boss.attackKind));
+      hash = this.mix(hash, boss.telegraph);
+      hash = this.mix(hash, boss.aimAngle);
+      hash = this.mix(hash, boss.snake.x);
+      hash = this.mix(hash, boss.snake.y);
+      hash = this.mix(hash, boss.snake.angle);
+      hash = this.mix(hash, boss.snake.length);
+      hash = this.mix(hash, boss.snake.speed);
+      hash = this.mix(hash, boss.alive ? 1 : 0);
+      hash = this.mix(hash, boss.defeated ? 1 : 0);
+      hash = this.mix(hash, boss.spawnedAt);
+      hash = this.mix(hash, boss.contactCooldown);
+      hash = this.mix(hash, boss.mineCooldown);
+      hash = this.mix(hash, boss.invulnUntil);
+      hash = this.mix(hash, boss.afterimageTimer);
+      hash = this.mix(hash, boss.victoryBurst ? 1 : 0);
+      hash = this.mix(hash, boss.salute ? 1 : 0);
+    }
+
+    const puddlePool = this.bossEffects.puddles.pool;
+    for (let i = 0; i < puddlePool.capacity; i++) {
+      const puddle = puddlePool.getAt(i);
+      if (!puddle.active) continue;
+      hash = this.mix(hash, puddle.id + 1);
+      hash = this.mix(hash, puddle.x);
+      hash = this.mix(hash, puddle.y);
+      hash = this.mix(hash, puddle.life);
+    }
+    const youngPool = this.bossEffects.young.pool;
+    for (let i = 0; i < youngPool.capacity; i++) {
+      const young = youngPool.getAt(i);
+      if (!young.active) continue;
+      hash = this.mix(hash, young.id + 1);
+      hash = this.mix(hash, young.snake.x);
+      hash = this.mix(hash, young.snake.y);
+      hash = this.mix(hash, young.snake.angle);
+      hash = this.mix(hash, young.snake.length);
+      hash = this.mix(hash, young.life);
+    }
+    const projectilePool = this.bossEffects.projectiles.pool;
+    for (let i = 0; i < projectilePool.capacity; i++) {
+      const projectile = projectilePool.getAt(i);
+      if (!projectile.active) continue;
+      hash = this.mix(hash, projectile.id + 1);
+      hash = this.mix(hash, projectile.x);
+      hash = this.mix(hash, projectile.y);
+      hash = this.mix(hash, projectile.vx);
+      hash = this.mix(hash, projectile.vy);
+      hash = this.mix(hash, projectile.life);
+    }
+    const minePool = this.mines.pool;
+    for (let i = 0; i < minePool.capacity; i++) {
+      const mine = minePool.getAt(i);
+      if (!mine.active) continue;
+      hash = this.mix(hash, mine.id + 1);
+      hash = this.mix(hash, mine.x);
+      hash = this.mix(hash, mine.y);
+      hash = this.mix(hash, mine.life);
+      hash = this.mix(hash, mine.pulse);
+      hash = this.mix(hash, mine.playerInside ? 1 : 0);
+    }
     return hash >>> 0;
   }
 
@@ -475,6 +682,7 @@ export class World {
     actor.shieldCharges = 0;
     actor.invulnUntil = 0;
     actor.slowUntil = 0;
+    actor.terrainSlow = 1;
     actor.pendingOverload = 0;
     actor.overloadTimer = 0;
     actor.dropDone = false;
@@ -641,7 +849,147 @@ export class World {
       const ownerId = this.ownerBuffer[0] as number;
       if (ownerId >= 0 && ownerId < this.actors.length) {
         this.handleLethal(actor, index, ownerId);
+      } else {
+        // Тело босса (id >= 100) смертельно, но очков убийце не даёт.
+        this.handleLethal(actor, index, -1);
       }
+    }
+  }
+
+  /** Шаг босса: таймеры, автомат атаки, эффекты, мины и замедление лужей. */
+  private updateBoss(dt: number): void {
+    const boss = this.bossValue;
+    if (boss === null) return;
+    boss.tick(dt, this.timeValue);
+    const active = boss.alive && !boss.defeated;
+    if (active) {
+      this.bossContext.time = this.timeValue;
+      boss.behavior.update(boss, this.bossContext, dt);
+    }
+    this.bossEffects.update(
+      dt,
+      this.timeValue,
+      this.player,
+      this.bodies,
+      this.loot,
+      this.arena,
+      this.rng,
+    );
+    this.mines.update(dt, this.timeValue, active ? boss : null, this.arena, this.rng, this.player);
+    const player = this.player;
+    player.terrainSlow =
+      player.alive && this.bossEffects.hasPuddleAt(player.snake.x, player.snake.y)
+        ? PUDDLE_SLOW_FACTOR
+        : 1;
+    if (boss.defeated) this.bossDefeatedValue = true;
+  }
+
+  /**
+   * Голова босса против тела игрока: при готовности контактного кулдауна
+   * снимает броню, роняет 12 кристаллов и 8 монет и отбрасывает босса на 60 px.
+   */
+  private checkBossContact(): void {
+    const boss = this.bossValue;
+    if (boss === null || !boss.alive || boss.defeated) return;
+    const player = this.player;
+    if (!player.alive) return;
+    const hits = this.bodies.hitTestAll(
+      boss.snake.x,
+      boss.snake.y,
+      boss.snake.headRadius,
+      boss.snake.id,
+      this.ownerBuffer,
+    );
+    for (let i = 0; i < hits; i++) {
+      if ((this.ownerBuffer[i] as number) !== player.snake.id) continue;
+      const hitX = boss.snake.x;
+      const hitY = boss.snake.y;
+      if (!boss.hitArmor(this.timeValue, 'contact')) break;
+      this.dropBossArmorReward(hitX, hitY);
+      boss.bounceBack(BOSS_CONTACT_BOUNCE);
+      if (boss.defeated) {
+        this.bossDefeatedValue = true;
+        this.dropBossExplosion(hitX, hitY);
+      }
+      break;
+    }
+  }
+
+  /** Энерго-мина в радиусе головы босса: броня, награда, отскок. */
+  private checkBossMines(): void {
+    const boss = this.bossValue;
+    if (boss === null || !boss.alive || boss.defeated) return;
+    if (!this.mines.collideBoss(boss, this.timeValue)) return;
+    const hitX = this.mines.hitX;
+    const hitY = this.mines.hitY;
+    this.dropBossArmorReward(hitX, hitY);
+    boss.bounceBack(BOSS_CONTACT_BOUNCE);
+    if (boss.defeated) {
+      this.bossDefeatedValue = true;
+      this.dropBossExplosion(hitX, hitY);
+    }
+  }
+
+  /** 12 кристаллов массы 2 и 8 монет вокруг точки удара по броне. */
+  private dropBossArmorReward(x: number, y: number): void {
+    for (let i = 0; i < BOSS_CONTACT_CRYSTALS; i++) {
+      const radius = crystalRadius(BOSS_CONTACT_CRYSTAL_MASS);
+      this.arena.clampInto(
+        x + this.rng.range(-BOSS_DROP_JITTER, BOSS_DROP_JITTER),
+        y + this.rng.range(-BOSS_DROP_JITTER, BOSS_DROP_JITTER),
+        radius + 4,
+        this.bossDropPoint,
+      );
+      this.loot.spawnCrystal(
+        this.bossDropPoint.x,
+        this.bossDropPoint.y,
+        BOSS_CONTACT_CRYSTAL_MASS,
+        BOSS_CONTACT_CRYSTAL_MASS * 10,
+        this.timeValue,
+      );
+    }
+    for (let i = 0; i < BOSS_CONTACT_COINS; i++) {
+      this.arena.clampInto(
+        x + this.rng.range(-BOSS_COIN_JITTER, BOSS_COIN_JITTER),
+        y + this.rng.range(-BOSS_COIN_JITTER, BOSS_COIN_JITTER),
+        12,
+        this.bossDropPoint,
+      );
+      this.loot.spawnCoin(this.bossDropPoint.x, this.bossDropPoint.y, this.timeValue);
+    }
+  }
+
+  /** Взрыв-дроп defeat: суммарно 120 массы кристаллов и 40 монет. */
+  private dropBossExplosion(x: number, y: number): void {
+    const crystalCount = Math.ceil(BOSS_EXPLOSION_MASS / BOSS_EXPLOSION_CRYSTAL_MASS);
+    for (let i = 0; i < crystalCount; i++) {
+      const angle = this.rng.range(0, TAU);
+      const distance = this.rng.range(30, BOSS_EXPLOSION_JITTER);
+      const radius = crystalRadius(BOSS_EXPLOSION_CRYSTAL_MASS);
+      this.arena.clampInto(
+        x + Math.cos(angle) * distance,
+        y + Math.sin(angle) * distance,
+        radius + 4,
+        this.bossDropPoint,
+      );
+      this.loot.spawnCrystal(
+        this.bossDropPoint.x,
+        this.bossDropPoint.y,
+        BOSS_EXPLOSION_CRYSTAL_MASS,
+        BOSS_EXPLOSION_CRYSTAL_MASS * 10,
+        this.timeValue,
+      );
+    }
+    for (let i = 0; i < BOSS_EXPLOSION_COINS; i++) {
+      const angle = this.rng.range(0, TAU);
+      const distance = this.rng.range(20, BOSS_EXPLOSION_COIN_JITTER);
+      this.arena.clampInto(
+        x + Math.cos(angle) * distance,
+        y + Math.sin(angle) * distance,
+        12,
+        this.bossDropPoint,
+      );
+      this.loot.spawnCoin(this.bossDropPoint.x, this.bossDropPoint.y, this.timeValue);
     }
   }
 
