@@ -1,0 +1,130 @@
+:root {
+  color-scheme: dark;
+  background: #050816;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050816;
+}
+
+html {
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #e6f7ff;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  position: relative;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+.game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.brand-mark {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px 6px 7px;
+  border: 1px solid rgba(80, 190, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(4, 10, 22, 0.58);
+  pointer-events: none;
+  user-select: none;
+}
+
+.brand-mark img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  box-shadow: 0 0 18px rgba(80, 200, 255, 0.35);
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.12;
+}
+
+.brand-text strong {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: #dff6ff;
+}
+
+.brand-text span {
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  color: #7fd4ff;
+}
+
+.controls-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: 1px solid rgba(80, 190, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(4, 10, 22, 0.48);
+  color: rgba(180, 226, 247, 0.72);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.game-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: #ff9a8a;
+  font-size: 15px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .brand-text {
+    display: none;
+  }
+
+  .brand-mark {
+    padding: 4px;
+  }
+
+  .controls-hint {
+    display: none;
+  }
+}
