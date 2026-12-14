@@ -3,7 +3,7 @@
 Мобильная змейка-арена в духе Worms Zone.io / Snake Clash. Цель — стабильные 15 ботов
 + игрок (до 16 змей) и 500+ объектов лута на не самом новом Android, финальная сборка — Capacitor APK.
 
-**Текущий статус: этап 4C2 + исправления ревью 4fix — процедурный звук, вибро, настройки, splash, а также Санта с подарками и весенние коробки.**
+**Текущий статус: этап 5А — закрытие долга этапа 4: реальные монеты забегов, схема сохранений v2, рекорды/кампания/статистика, Young-коллизии по актуальной сетке и демо весенних коробок.**
 Готовы детерминированное ядро, AI-боты четырёх архетипов, лут и дроп, шесть зелий,
 щит, крио-волна, буст, лидерборд Топ-5, пять событий (метеорит, сундук, охота,
 лихорадка, сжатие), режимы `classic`/`treasure`/`campaign`, каркас `Boss` с
@@ -28,7 +28,15 @@ localStorage-адаптер), гараж с четырьмя апгрейдам�
 Web Audio синтезатор без ассетов, вибро-паттерны, оверлей «Настройки» с
 сохранением mute/громкости/вибрации/качества/еды и splash-экран с круглой
 эмблемой, реальными шагами инициализации, прогресс-баром и CSS-marquee.
-OTA, Capacitor и APK — этапы 5–6.
+Этап 5А закрыл долг этапа 4: монеты из лута начисляются в `save.coins` по
+одному разу за монету (сигнал `coin`, троттлинг записи ≤ 2 раз/с, flush на
+`visibilitychange`/`pagehide`/конце забега), покупки гаража идут за реальные
+монеты, схема сохранений обновлена до v2 (`stats`, `lastRunId`, миграция
+v1 → v2), `recordRun` идемпотентно обновляет рекорды/кампанию/статистику,
+змеёныши проверяют коллизию по актуальной `BodyGrid` шага, а
+`?season=spring&boxes=now` сразу показывает весенние коробки.
+Мобильный ввод/UI/меню/вкладка Создателя/E2E/стресс — 5Б/5В, OTA, Capacitor
+и APK — этапы 5–6.
 
 ## Стек
 
@@ -41,7 +49,7 @@ OTA, Capacitor и APK — этапы 5–6.
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173 — играбельная арена (этап 4C1)
+npm run dev        # http://localhost:5173 — играбельная арена (этап 5А)
 npm run build       # dist/ — production-бандл
 npm run verify:dist # проверка артефактов dist/ (после сборки)
 ```
@@ -73,8 +81,8 @@ snake-arena/
 │   ├── bosses-api.md        # боссы, фазы, урон, мины, API (этап 3Б-1)
 │   ├── campaign-api.md      # кампания, уровни, фазы, жизни, награды (этап 3Б-2)
 │   ├── render-api.md        # рендер 4А/4Б: пресеты, Auto-FPS, камера, LOD, атлас, скины
-│   ├── save-api.md          # сохранения 4C1: схема, миграции, localStorage
-│   ├── garage-api.md        # гараж 4C1: апгрейды, скины, еда, UI, скриншоты
+│   ├── save-api.md          # сохранения 4C1/5А: схема v2, миграции, recordRun, сессия монет
+│   ├── garage-api.md        # гараж 4C1/5А: апгрейды, скины, еда, UI, реальные монеты
 │   ├── audio-api.md         # 4C2: сигналы, Web Audio синтез, вибро, настройки
 │   └── splash-api.md        # 4C2: машина состояний splash, тайминги, скриншоты
 ├── scripts/
@@ -96,11 +104,13 @@ snake-arena/
 │   │   ├── upgrades.ts      # 4 апгрейда гаража: цены, buy/canBuy, эффекты (чистый)
 │   │   ├── signals.ts       # 4C2: кольцевой буфер сигналов на 64 (zero-GC)
 │   │   └── visual.ts        # переиспользуемые визуальные снимки World (4Б)
-│   ├── save/                # сохранения 4C1/4C2 (без DOM, кроме local-store)
+│   ├── save/                # сохранения 4C1/4C2/5А (без DOM, кроме local-store)
 │   │   ├── schema.ts, defaults.ts, storage.ts, local-store.ts
 │   │   ├── skins.ts         # цены/разблокировка/выбор скинов
 │   │   ├── food.ts          # выбор набора еды
 │   │   ├── settings.ts      # 4C2: mute/volume/vibration/quality (чистые)
+│   │   ├── progress.ts      # 5А: recordRun (рекорды/кампания/статистика), creatorStats
+│   │   ├── session.ts       # 5А: SaveSession — монеты, троттлинг, flush, finishRun
 │   │   └── index.ts
 │   ├── audio/               # 4C2: процедурный звук и вибро
 │   │   ├── synth.ts         # AudioEngine, SIGNAL_SOUND, 15 звуков, ≤12 голосов
@@ -135,9 +145,9 @@ snake-arena/
 │   └── main.ts              # запуск startApp
 ├── tests/
 │   ├── core/                # 10 наборов ядра + bench.perf.test.ts
-│   ├── game/                # 15 наборов игрового слоя (включая skins/upgrades) + bench
-│   ├── render/              # quality, camera, lod, radar, descriptors, hud-format, purity (7)
-│   ├── save/                # storage, local-store, skins, layers, settings (5)
+│   ├── game/                # 16 наборов игрового слоя (включая young-collision) + bench
+│   ├── render/              # quality, camera, lod, radar, descriptors, hud-format, purity, seasonal-scene (8)
+│   ├── save/                # storage, local-store, skins, layers, settings, progress, session (7)
 │   ├── audio/               # 4C2: synth.test.ts, haptics.test.ts (2)
 │   ├── ui/                  # 4C2: splash-state.test.ts
 │   ├── seasons/             # config.test.ts, ambient.test.ts
@@ -438,6 +448,18 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 снят до усиления узора и не используется; актуальный Artem —
 `reports/stage4fix/artem.png` (363 голубых пикселя, порог > 300).
 
+## Скриншот 5А: весенние коробки
+
+| Файл | Сцена | Цветов (Pillow) | Проверка |
+| --- | --- | --- | --- |
+| `reports/stage5/spring-boxes.png` | `?season=spring&boxes=now&skipSplash=1` | 27 323 | 1280×800; центральная область (x 0.15–0.85, y 0.45–0.82) non-dark 0.811; палитра коробок/лепестков (tol 18: green 547, darkgreen 1646, pink 921, yellow 171); отличия от `?season=none` кластеризуются у коробок и лепестков |
+
+Скриншот снят headless Chrome (`--headless=new --disable-gpu --hide-scrollbars
+--window-size=1280,800 --virtual-time-budget=2500`) с `vite preview`; параметр
+`?boxes=now` вызывает `SeasonalScene.requestBoxesNow()` и спавнит первую волну
+из 2–3 коробок в первом же кадре (как `?santa=now` для зимы). Сцена и
+параметр покрыты тестами `tests/render/seasonal-scene.test.ts` (13).
+
 ## Что готово на этапе 4C1
 
 - **Сохранения** (`src/save/`, версия 1): `SaveData` с монетами, открытыми
@@ -550,14 +572,59 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   шаг `0.5·thickness`, эффективный порог `sqrt((2r)² − (r/2)²) ≈ 21.3 px`
   при толщине 22 (допуск < 1 px), для точной капсулы — расстояние до сегментов.
 
+## Что готово на этапе 5А
+
+- **Реальные монеты забегов** (`src/save/session.ts`, `src/render/app.ts`):
+  сигнал `coin` из `World.signals` дренируется один раз и даёт ровно `+1` к
+  `save.coins` (по одному разу за монету; значение сигнала 25 очков на
+  кошелёк не влияет). Запись в `localStorage` троттлится: первая монета
+  пишется сразу, далее не чаще раза в 500 мс (≤ 2 записей/с); `tick()`
+  дописывает отложенное из игрового цикла, `flush()` принудительно пишет на
+  `visibilitychange` (hidden), `pagehide`, `destroy()` и в конце забега.
+  Покупки/апгрейды/скины/еда в гараже работают с реальным `save.coins` через
+  `SaveSession.commit` (немедленная запись); демо-кошелёк 2600 монет остался
+  только у showcase `?ui=garage`/`?ui=settings` (без записи в хранилище).
+- **Схема сохранений v2** (`src/save/schema.ts`, `storage.ts`): добавлены
+  `stats` (`kills`, `bosses`, `maxLength`, `crystals`, `runs`) и `lastRunId`;
+  миграция v0/v1 → v2 с безопасными дефолтами, битый JSON/неизвестная версия
+  → дефолт, ключ `snake-arena-save-v1` сохранён для чтения старых сохранений.
+- **`recordRun(data, summary)`** (`src/save/progress.ts`): чистая функция
+  завершения забега с `runId, mode, score, mass, kills, bosses, crystals,
+  campaignLevel, campaignComplete, coinsEarned`. Повторный вызов с тем же
+  `runId` (включая serialize→parse/reload) не меняет монеты, статистику,
+  рекорды и кампанию; новый `runId` увеличивает их один раз. Обновляются
+  `best.classicMass` (classic), `best.blitzScore` (treasure),
+  `best.campaignLevel`, `campaign.level/complete`, `stats.*`.
+  `creatorStats(data)` отдаёт сводку для вкладки Создателя (монеты, рекорды,
+  кампания, статистика, вычисляемый `skinsUnlocked`).
+- **Интеграция в `app.ts`**: `SaveSession` + `updateRunLifecycle()` завершают
+  забег один раз: Blitz (`treasure`, `world.finished`), победа/поражение
+  кампании (`victory`/`defeat`, награда +100 монет через `coinsEarned`),
+  смерть classic (новый забег после респавна), `pagehide`/`destroy()`
+  (flush текущего забега). Добавлен query `?mode=classic|treasure|campaign`
+  (и алиас `blitz`) для проверки Blitz; `?mode=campaign` стартует с
+  `save.campaign.level`.
+- **Young-коллизии** (`src/game/world.ts`, `bosses.ts`): `BossEffects`
+  разделён на `updateBeforeBodies` (лужи/снаряды) и `updateYoung`; змеёныши
+  двигаются и проверяют касание тела игрока после `bodies.begin()/addSnake()`
+  текущего шага, по актуальной `BodyGrid`, а не по прошлой. Баланс и
+  константы не изменены; прежние тесты боссов/детерминизма зелёные.
+- **Демо весны**: `SeasonalScene.requestBoxesNow()` + `?season=spring&boxes=now`
+  (третий параметр `SeasonalAmbient`/`RendererOptions.boxesNow`) спавнит
+  первую волну коробок в первом же кадре; скриншот
+  `reports/stage5/spring-boxes.png` (1280×800, 27 323 цвета) проверен Pillow.
+- **Документация**: `docs/save-api.md` (v2, миграции, `recordRun`,
+  `creatorStats`, `SaveSession`, троттлинг), `docs/garage-api.md` (реальные
+  монеты 5А).
+
 ## Тесты и производительность
 
-- **418 unit-тестов** (47 файлов; `npm run test:run` — 415 passed + 3 skipped
-  без `dist/`, 418 passed после `npm run build`; dist-тесты при наличии полного
+- **439 unit-тестов** (50 файлов; `npm run test:run` — 436 passed + 3 skipped
+  без `dist/`, 439 passed после `npm run build`; dist-тесты при наличии полного
   `dist/` проходят, без него пропускаются, а при устаревшем/частичном `dist/`
   артефактный тест skipped — `test:run` не требует наличия `dist/` и не
-  зависит от порядка «test → build»: 110 ядра + 173 игрового слоя +
-  67 рендера/сезонов/ассетов + 32 сохранений + 24 аудио + 12 UI), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
+  зависит от порядка «test → build»: 110 ядра + 175 игрового слоя +
+  70 рендера/сезонов/ассетов + 48 сохранений + 24 аудио + 12 UI), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
   события, сундук и его таймаут, режимы, шесть боссов и их атаки, урон/фазы/дроп,
   мины, swept-попадание ледяного снаряда, смерть от тела босса, кампанию
   (сирена, 1800 px, жизни, награды, цепочка 1→6, `restartLevel`, респавн лицом
@@ -605,6 +672,17 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   (+4: `startLength`/`speedScale`/`magnetScale`/`effectScale`, рантайм
   `applyUpgradeEffects`, флаги Титана) и `audio/synth.test.ts` (+1: линейная
   локальная громкость и mute).
+  Новые 21 тест 5А: `tests/save/progress.test.ts` (7: `recordRun` для
+  classic/treasure/campaign, рекорды/статистика/монеты, идемпотентность того
+  же `runId` и после reload, новый `runId`, клампы, `creatorStats`),
+  `tests/save/session.test.ts` (7: сигнал `coin` → +1, троттлинг ≤2 записей/с,
+  `tick`/`flush`, накопление сигналов забега, finishRun один раз, reload без
+  повтора, `commit` покупки), `tests/game/young-collision.test.ts` (2:
+  змеёныш ловится по новой `BodyGrid` шага, вне тела — жив),
+  `tests/render/seasonal-scene.test.ts` (+3: `boxes=now` в первом кадре,
+  отключение при econom/scale<0.85, `SeasonalAmbient` boxesNow),
+  `tests/save/storage.test.ts` (+1: миграция v1 → v2) и
+  `tests/save/local-store.test.ts` (+1: чтение v1 из localStorage → v2).
 - `world.step` в unit-тестах проверяется на отсутствие NaN/Infinity, живость
   акторов и переполнение пулов; замер времени вынесен в `tests/game/game.bench.ts`
   (включая сценарий с Титаном) и `tests/core/bench.perf.test.ts` и не влияет на
@@ -612,12 +690,13 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 - `npm run bench` отдельно печатает мс/шаг ядра, `world.step` и `world.step`
   с боссом.
 
-## Ограничения этапа 4C2 (этап 4)
+## Ограничения этапа 5А (после 5А остаются 5Б/5В)
 
-- **5**: вкладка «Создатель проекта», сенсорный ввод (джойстик и «тык и
-  полёт»), UI смартфона, стресс CPU 4x; хук `BasicInput.setTouchSteer()`
-  оставлен. Звук `combo` и `AudioEngine.play('combo', { value })` готовы как
-  хук, но счётчик комбо и его сигналы появятся на этапе 5.
+- **5Б/5В**: вкладка «Создатель проекта» (данные уже отдаёт `creatorStats`),
+  сенсорный ввод (джойстик и «тык и полёт»), UI смартфона/меню/пауза/рестарт,
+  E2E и стресс CPU 4x; хук `BasicInput.setTouchSteer()` оставлен. Звук
+  `combo` и `AudioEngine.play('combo', { value })` готовы как хук, но счётчик
+  комбо и его сигналы появятся на этапе 5.
 - **5–6**: OTA-обновления через GitHub (`src/updater/`), Capacitor APK,
   Android-иконки, Release Gate.
 - Настройки качества применяются в рантайме через `renderer.setPreset` и
@@ -639,8 +718,13 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   скриншотов/отладки, а не игровой режим.
 - `Actor.skinId` по-прежнему 0; рендерер берёт скин игрока из query/сохранения
   и детерминированные скины ботов по id.
-- Монеты и рекорды 4C1 только хранятся и показываются: лут-монеты по-прежнему
-  идут в очки, `best.*`/`campaign.*` не обновляются по итогам забегов.
+- В обычном запуске монеты из лута начисляются в `save.coins` по сигналу
+  `coin` (+1 за монету) и тратятся в гараже; `runId`/`lastRunId` защищают
+  рекорды/статистику/кампанию/награды от повтора. В `?ui=garage`/`?ui=settings`
+  остаётся демо-кошелёк showcase без записи в `localStorage`.
+- Меню/рестарт classic и пауза появятся в 5Б; в 5А classic-забег завершается
+  по смерти игрока (респавн начинает новый `runId`), а `pagehide`/`destroy()`
+  фиксируют активный забег и делают flush.
 - Смена набора еды сразу перерисовывает все кристаллы новым набором; `LootPool.foodSet`
   влияет на варианты новых предметов.
 - `?ui=garage` — демо-витрина для скриншота: мир заморожен, покупки не
@@ -650,8 +734,10 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 - `maxPathPoints` фиксируется в конструкторе `Snake`; `reset()` переиспользует буфер.
 - `BodyGrid` вставляет все точки тела по расстоянию (сегменты + хвост), при
   достижении `maxPoints` вставка молча прекращается.
-- `levelCoins` — награда за текущий уровень (0/100); монеты, подобранные из
-  лута, учитываются только в очках и не попадают в `campaignCoins`.
+- `levelCoins` — награда за текущий уровень (0/100); при победе над боссом
+  кампании она начисляется в `save.coins` через `recordRun(coinsEarned)`,
+  лут-монеты зачисляются отдельно по сигналам `coin` и в `campaignCoins`
+  по-прежнему не входят.
 - Смена уровня в кампании переиспользует предсозданных акторов и боссов,
   поэтому `world.actors` (геттер) меняет длину на сирене и при переходе уровня;
   внешние ссылки на массивы акторов сохранять не следует.

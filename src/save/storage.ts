@@ -2,26 +2,28 @@
  * Сериализация и защищённый разбор сохранения. Чистый модуль: не трогает
  * `localStorage`, DOM и системные часы. Битый JSON, не-объект, чужая версия
  * и неверные типы полей дают безопасные дефолты; известные поля нормализуются
- * (клампы, отбрасывание неизвестных скинов). Версия 0 (или её отсутствие)
- * мигрирует в версию 1 с сохранением совместимых полей.
+ * (клампы, отбрасывание неизвестных скинов). Версии 0 и 1 мигрируют в
+ * версию 2 с сохранением совместимых полей и безопасными дефолтами новых.
  */
 import { SKINS, DEFAULT_SKIN_ID } from '../game/skins';
-import { BASE_UNLOCKED_SKINS, createDefaultSave } from './defaults';
+import { BASE_UNLOCKED_SKINS, createDefaultSave, createEmptyStats } from './defaults';
 import {
+  CAMPAIGN_MAX_LEVEL,
   DEFAULT_FOOD_SET,
   DEFAULT_QUALITY,
+  MAX_COINS,
+  MAX_STAT_VALUE,
+  MAX_TIMESTAMP,
   MAX_UPGRADE_LEVEL,
   SAVE_VERSION,
   UPGRADE_IDS,
   isFoodSetId,
   isQualitySetting,
 } from './schema';
-import type { SaveData, UpgradeId, UpgradeLevels } from './schema';
+import type { SaveData, SaveStats, UpgradeId, UpgradeLevels } from './schema';
 
-const MAX_COINS = 1_000_000_000;
 const MAX_BEST = 1_000_000_000;
-const MAX_TIMESTAMP = 8_640_000_000_000_000;
-const CAMPAIGN_MAX_LEVEL = 6;
+const MAX_RUN_ID_LENGTH = 128;
 
 const SKIN_IDS: ReadonlySet<string> = new Set<string>(SKINS.map((skin) => skin.id));
 
@@ -102,6 +104,23 @@ function normalizeCampaign(raw: unknown): SaveData['campaign'] {
   };
 }
 
+function normalizeStats(raw: unknown): SaveStats {
+  if (!isRecord(raw)) return createEmptyStats();
+  const source: Record<string, unknown> = raw;
+  return {
+    kills: clampInt(source.kills, 0, MAX_STAT_VALUE, 0),
+    bosses: clampInt(source.bosses, 0, MAX_STAT_VALUE, 0),
+    maxLength: clampNumber(source.maxLength, 0, MAX_STAT_VALUE, 0),
+    crystals: clampInt(source.crystals, 0, MAX_STAT_VALUE, 0),
+    runs: clampInt(source.runs, 0, MAX_STAT_VALUE, 0),
+  };
+}
+
+function normalizeLastRunId(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.length > MAX_RUN_ID_LENGTH ? raw.slice(0, MAX_RUN_ID_LENGTH) : raw;
+}
+
 function normalizeSelectedSkin(raw: unknown, unlocked: readonly string[]): string {
   if (typeof raw === 'string' && unlocked.includes(raw)) return raw;
   if (unlocked.includes(DEFAULT_SKIN_ID)) return DEFAULT_SKIN_ID;
@@ -120,14 +139,16 @@ function normalizeRecord(source: Record<string, unknown>): SaveData {
     best: normalizeBest(source.best),
     settings: normalizeSettings(source.settings),
     campaign: normalizeCampaign(source.campaign),
+    stats: normalizeStats(source.stats),
+    lastRunId: normalizeLastRunId(source.lastRunId),
     updatedAt: clampInt(source.updatedAt, 0, MAX_TIMESTAMP, 0),
   };
 }
 
 /**
  * Разбор сырой строки сохранения. `null`, пустая строка, битый JSON,
- * не-объект и неизвестная версия → дефолты. `version: 0` или отсутствие
- * версии трактуется как миграция v0 → v1.
+ * не-объект и неизвестная версия → дефолты. Версии 0/1 (или отсутствие
+ * версии) мигрируют в версию 2; отсутствующие поля v2 получают дефолты.
  */
 export function parseSave(raw: string | null): SaveData {
   if (raw === null) return createDefaultSave();
@@ -139,7 +160,7 @@ export function parseSave(raw: string | null): SaveData {
   }
   if (!isRecord(parsed)) return createDefaultSave();
   const version = parsed.version;
-  if (version !== SAVE_VERSION && version !== 0 && version !== undefined) {
+  if (version !== SAVE_VERSION && version !== 1 && version !== 0 && version !== undefined) {
     return createDefaultSave();
   }
   return normalizeRecord(parsed);
@@ -163,6 +184,8 @@ export function cloneSave(data: SaveData): SaveData {
     best: { ...data.best },
     settings: { ...data.settings },
     campaign: { ...data.campaign },
+    stats: { ...data.stats },
+    lastRunId: data.lastRunId,
     updatedAt: data.updatedAt,
   };
 }

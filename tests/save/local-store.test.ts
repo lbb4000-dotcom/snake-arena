@@ -43,6 +43,21 @@ describe('localStorage-адаптер сохранений', () => {
     expect(loadSave(storage)).toEqual(save);
   });
 
+  it('сохранение v1 из localStorage читается и мигрирует в v2', () => {
+    const storage = memoryStorage();
+    storage.data.set(
+      STORAGE_KEY,
+      JSON.stringify({ version: 1, coins: 321, selectedFood: 'neon', campaign: { level: 2, complete: false } }),
+    );
+    const loaded = loadSave(storage);
+    expect(loaded.version).toBe(2);
+    expect(loaded.coins).toBe(321);
+    expect(loaded.selectedFood).toBe('neon');
+    expect(loaded.campaign.level).toBe(2);
+    expect(loaded.stats).toEqual({ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 });
+    expect(loaded.lastRunId).toBe('');
+  });
+
   it('битые данные в хранилище дают дефолт', () => {
     const storage = memoryStorage();
     storage.data.set(STORAGE_KEY, '{not json');

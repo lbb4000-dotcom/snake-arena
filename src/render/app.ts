@@ -1,7 +1,7 @@
 /**
  * Сборка браузерного приложения этапа 4C2: splash → реальная инициализация
  * (мир, атлас, рендерер, аудио, UI) → игровой цикл. Query-параметры:
- * ?quality=auto|econom|ultra, ?season=none|newyear|spring,
+ * ?mode=classic|treasure|campaign, ?quality=auto|econom|ultra, ?season=none|newyear|spring,
  * ?santa=now, ?skin=<id скина>, ?food=crystals|neon|fruits,
  * ?ui=garage|settings, ?demo=boss|hydra|campaign|event,
  * ?skipSplash=1, ?splash=hold.
@@ -17,6 +17,8 @@ import { loadSave, persistSave } from '../save/local-store';
 import { selectFood } from '../save/food';
 import { selectSkin, unlockSkin } from '../save/skins';
 import { setMute, setQuality, setVibration, setVolume } from '../save/settings';
+import { SaveSession } from '../save/session';
+import type { SaveChangeReason } from '../save/session';
 import type { QualitySetting, SaveData } from '../save/schema';
 import { AudioEngine, SIGNAL_SOUND, Haptics, SIGNAL_HAPTIC } from '../audio';
 import { GarageHudButton, GarageOverlay, createGarageShowcaseSave } from '../ui/garage';
@@ -110,6 +112,13 @@ function resolveUi(search: string): UiMode {
   const value = queryValue(search, 'ui');
   if (value === 'garage' || value === 'settings') return value;
   return 'none';
+}
+
+function resolveMode(search: string): GameMode {
+  const value = queryValue(search, 'mode');
+  if (value === 'treasure' || value === 'blitz') return 'treasure';
+  if (value === 'campaign') return 'campaign';
+  return 'classic';
 }
 
 function resolveSantaNow(search: string): boolean {
@@ -254,7 +263,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const foodQuery = resolveFoodSet(search);
     const skinId = skinQuery ?? saveData.selectedSkin;
     const foodSet: FoodSet = foodQuery ?? saveData.selectedFood;
-    const mode: GameMode = demo === 'campaign' ? 'campaign' : 'classic';
+    const mode: GameMode = demo === 'campaign' ? 'campaign' : resolveMode(search);
     const upgrades = effectsFromSave(saveData);
 
     const governor = new AutoFpsGovernor(
@@ -272,7 +281,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       magnetScale: upgrades.magnetScale,
       effectScale: upgrades.effectScale,
     };
-    if (mode === 'campaign') worldOptions.campaignLevel = 2;
+    if (mode === 'campaign') {
+      worldOptions.campaignLevel = demo === 'campaign' ? 2 : saveData.campaign.level;
+    }
 
     splash?.setStep(1);
     await nextFrame();
@@ -310,25 +321,25 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
 
-    const onSignal: SignalVisitor = (kind, _x, _y, value) => {
-      audio.play(SIGNAL_SOUND[kind], { value });
-      const haptic = SIGNAL_HAPTIC[kind];
-      if (haptic !== undefined) haptics.vibrate(haptic);
-    };
-
     const garageHud = new GarageHudButton(root, () => garage.toggle());
     const settingsHud = new SettingsHudButton(root, () => settings.toggle());
     let garage: GarageOverlay;
     let settings: SettingsOverlay;
-    const saveNow = (next: SaveData): void => {
+    let session!: SaveSession;
+    const now = (): number => Date.now();
+    const handleSaveChange = (next: SaveData, reason: SaveChangeReason): void => {
       saveData = next;
-      if (preserveSave) persistSave(next);
+      if (reason === 'coin') {
+        garageHud.setCoins(next.coins);
+        garage.setCoins(next.coins);
+        return;
+      }
       garage.setData(next);
       settings.setData(next);
       garageHud.setCoins(next.coins);
     };
     const applySettings = (next: SaveData): void => {
-      saveNow(next);
+      session.commit(next);
       audio.setMuted(next.settings.mute);
       audio.setVolume(next.settings.volume);
       haptics.setEnabled(next.settings.vibration);
@@ -340,26 +351,26 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     garage = new GarageOverlay(root, {
       onBuyUpgrade: (id) => {
-        const next = buy(saveData, id);
+        const next = buy(session.data, id);
         if (next === null) return;
-        saveNow(next);
+        session.commit(next);
         world.applyUpgradeEffects(effectsFromSave(next));
       },
       onUnlockSkin: (id) => {
-        const next = unlockSkin(saveData, id);
+        const next = unlockSkin(session.data, id);
         if (next === null) return;
-        saveNow(next);
+        session.commit(next);
       },
       onSelectSkin: (id) => {
-        const next = selectSkin(saveData, id);
+        const next = selectSkin(session.data, id);
         if (next === null) return;
-        saveNow(next);
+        session.commit(next);
         renderer.setPlayerSkin(id);
       },
       onSelectFood: (food) => {
-        const next = selectFood(saveData, food);
+        const next = selectFood(session.data, food);
         if (next === null) return;
-        saveNow(next);
+        session.commit(next);
         world.setFoodSet(food);
         atlas.rebuild(food);
       },
@@ -375,18 +386,18 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     });
 
     settings = new SettingsOverlay(root, {
-      onSetMute: (mute) => applySettings(setMute(saveData, mute)),
-      onSetVolume: (volume) => applySettings(setVolume(saveData, volume)),
-      onSetVibration: (enabled) => applySettings(setVibration(saveData, enabled)),
+      onSetMute: (mute) => applySettings(setMute(session.data, mute)),
+      onSetVolume: (volume) => applySettings(setVolume(session.data, volume)),
+      onSetVibration: (enabled) => applySettings(setVibration(session.data, enabled)),
       onSetQuality: (quality) => {
-        const next = setQuality(saveData, quality);
-        saveNow(next);
+        const next = setQuality(session.data, quality);
+        session.commit(next);
         applyQuality(next.settings.quality);
       },
       onSelectFood: (food) => {
-        const next = selectFood(saveData, food);
+        const next = selectFood(session.data, food);
         if (next === null) return;
-        saveNow(next);
+        session.commit(next);
         world.setFoodSet(food);
         atlas.rebuild(food);
       },
@@ -401,9 +412,157 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       },
     });
 
+    session = new SaveSession({
+      data: saveData,
+      write: preserveSave ? (data) => persistSave(data) : () => false,
+      now,
+      onChange: handleSaveChange,
+    });
+    saveData = session.data;
     garage.setData(saveData);
     settings.setData(saveData);
     garageHud.setCoins(saveData.coins);
+
+    let lastDeathMass = -1;
+    const onSignal: SignalVisitor = (kind, _x, _y, value) => {
+      audio.play(SIGNAL_SOUND[kind], { value });
+      const haptic = SIGNAL_HAPTIC[kind];
+      if (haptic !== undefined) haptics.vibrate(haptic);
+      if (kind === 'death') lastDeathMass = value;
+      session.handleSignal(kind);
+    };
+
+    const updateRunLifecycle = (): void => {
+      const player = world.player;
+      if (mode === 'treasure') {
+        if (world.finished) {
+          if (session.activeRunId !== null) {
+            const result = world.result;
+            session.finishRun({
+              mode: 'treasure',
+              score: result.score,
+              mass: result.mass,
+              campaignLevel: 0,
+              campaignComplete: false,
+              coinsEarned: 0,
+            });
+          }
+          return;
+        }
+        if (session.activeRunId === null && player.alive) session.beginRun();
+        return;
+      }
+      if (mode === 'campaign') {
+        const phase = world.campaignPhase;
+        if (phase === 'victory') {
+          if (session.activeRunId !== null) {
+            const level = world.campaignLevel;
+            const complete = world.campaignComplete;
+            const reached = complete ? 6 : Math.min(6, level + 1);
+            session.finishRun({
+              mode: 'campaign',
+              score: player.score,
+              mass: player.mass,
+              campaignLevel: reached,
+              campaignComplete: complete,
+              coinsEarned: world.levelCoins,
+            });
+          }
+          return;
+        }
+        if (phase === 'defeat') {
+          if (session.activeRunId !== null) {
+            session.finishRun({
+              mode: 'campaign',
+              score: player.score,
+              mass: player.mass,
+              campaignLevel: world.campaignLevel,
+              campaignComplete: false,
+              coinsEarned: 0,
+            });
+          }
+          return;
+        }
+        if (phase === 'complete') {
+          if (session.activeRunId !== null) {
+            session.finishRun({
+              mode: 'campaign',
+              score: player.score,
+              mass: player.mass,
+              campaignLevel: 6,
+              campaignComplete: true,
+              coinsEarned: world.levelCoins,
+            });
+          }
+          return;
+        }
+        if (session.activeRunId === null) session.beginRun();
+        return;
+      }
+      if (player.alive) {
+        if (session.activeRunId === null) session.beginRun();
+        return;
+      }
+      if (session.activeRunId !== null) {
+        const deathMass = lastDeathMass >= 0 ? lastDeathMass : player.mass;
+        lastDeathMass = -1;
+        session.finishRun({
+          mode: 'classic',
+          score: player.score,
+          mass: deathMass,
+          campaignLevel: 0,
+          campaignComplete: false,
+          coinsEarned: 0,
+        });
+      }
+    };
+
+    const flushRunForPageHide = (): void => {
+      if (session.activeRunId === null) return;
+      const player = world.player;
+      if (mode === 'treasure') {
+        const finished = world.finished;
+        session.finishRun({
+          mode: 'treasure',
+          score: finished ? world.result.score : player.score,
+          mass: finished ? world.result.mass : player.mass,
+          campaignLevel: 0,
+          campaignComplete: false,
+          coinsEarned: 0,
+        });
+        return;
+      }
+      if (mode === 'campaign') {
+        session.finishRun({
+          mode: 'campaign',
+          score: player.score,
+          mass: player.mass,
+          campaignLevel: world.campaignLevel,
+          campaignComplete: world.campaignComplete,
+          coinsEarned: 0,
+        });
+        return;
+      }
+      const deathMass = lastDeathMass >= 0 ? lastDeathMass : player.mass;
+      session.finishRun({
+        mode: 'classic',
+        score: player.score,
+        mass: deathMass,
+        campaignLevel: 0,
+        campaignComplete: false,
+        coinsEarned: 0,
+      });
+    };
+
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'hidden') session.flush();
+    };
+    const onPageHide = (): void => {
+      flushRunForPageHide();
+      session.flush();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
 
     const screenPoint: CameraPoint = { x: 0, y: 0 };
     camera.snapTo(world.player.snake.x, world.player.snake.y);
@@ -412,11 +571,13 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const loop = new GameLoop(
       {
         update: (dt) => {
+          session.tick();
           if (frozen || garage.isOpen || settings.isOpen) {
             if (garage.isOpen || settings.isOpen) world.setPlayerBoost(false);
             world.signals.clear();
             return;
           }
+          updateRunLifecycle();
           const player = world.player;
           if (player.alive) {
             camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
@@ -428,6 +589,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           }
           world.step(dt);
           world.signals.drain(onSignal);
+          updateRunLifecycle();
+          session.tick();
         },
         render: (dt, totalTime) => {
           renderer.render(world, dt, totalTime);
@@ -469,8 +632,12 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       audio,
       haptics,
       splash,
-      getSave: () => saveData,
+      getSave: () => session.data,
       destroy: () => {
+        flushRunForPageHide();
+        session.flush();
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('pagehide', onPageHide);
         loop.destroy();
         input.detach();
         garage.destroy();

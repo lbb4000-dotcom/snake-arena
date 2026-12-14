@@ -5,6 +5,7 @@
  */
 import { ARTEM_SKIN_ID, DEFAULT_SKIN_ID, SKINS } from '../game/skins';
 import type { SkinRank } from '../game/skins';
+import { cloneSave } from './storage';
 import type { SaveData } from './schema';
 
 export const SKIN_PRICE_BY_RANK: Readonly<Record<SkinRank, number>> = {
@@ -56,36 +57,19 @@ export function canUnlockSkin(data: SaveData, id: string): boolean {
 export function unlockSkin(data: SaveData, id: string): SaveData | null {
   if (!canUnlockSkin(data, id)) return null;
   const price = skinPrice(id);
-  return {
-    version: data.version,
-    coins: data.coins - price,
-    unlockedSkins: [...data.unlockedSkins, id],
-    selectedSkin: data.selectedSkin,
-    selectedFood: data.selectedFood,
-    upgrades: { ...data.upgrades },
-    best: { ...data.best },
-    settings: { ...data.settings },
-    campaign: { ...data.campaign },
-    updatedAt: data.updatedAt,
-  };
+  const next = cloneSave(data);
+  next.coins = data.coins - price;
+  next.unlockedSkins = [...data.unlockedSkins, id];
+  return next;
 }
 
 /** Выбор скина: только открытый и известный; иначе `null`. */
 export function selectSkin(data: SaveData, id: string): SaveData | null {
   if (!isKnownSkin(id) || !isSkinUnlocked(data, id)) return null;
   if (data.selectedSkin === id) return data;
-  return {
-    version: data.version,
-    coins: data.coins,
-    unlockedSkins: [...data.unlockedSkins],
-    selectedSkin: id,
-    selectedFood: data.selectedFood,
-    upgrades: { ...data.upgrades },
-    best: { ...data.best },
-    settings: { ...data.settings },
-    campaign: { ...data.campaign },
-    updatedAt: data.updatedAt,
-  };
+  const next = cloneSave(data);
+  next.selectedSkin = id;
+  return next;
 }
 
 /** Порядок скинов в витрине гаража (как в каталоге `SKINS`). */

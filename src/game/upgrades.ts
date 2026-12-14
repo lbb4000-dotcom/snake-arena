@@ -124,6 +124,8 @@ export function buy(data: SaveData, id: UpgradeId): SaveData | null {
     best: { ...data.best },
     settings: { ...data.settings },
     campaign: { ...data.campaign },
+    stats: { ...data.stats },
+    lastRunId: data.lastRunId,
     updatedAt: data.updatedAt,
   };
 }

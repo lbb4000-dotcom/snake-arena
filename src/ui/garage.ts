@@ -178,6 +178,18 @@ export class GarageOverlay {
     this.renderFood();
   }
 
+  /**
+   * Дешёвое обновление только монет (сигналы лута в игровом цикле):
+   * без перестройки сетки скинов/апгрейдов. Полный setData произойдёт
+   * при открытии оверлея или изменении не-монетных полей.
+   */
+  setCoins(coins: number): void {
+    if (this.data.coins === coins) return;
+    this.data = { ...this.data, coins };
+    this.coinsValue.textContent = String(coins);
+    if (this.openValue) this.setData(this.data);
+  }
+
   open(): void {
     if (this.openValue) return;
     this.openValue = true;
