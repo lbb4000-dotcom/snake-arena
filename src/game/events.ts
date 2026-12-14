@@ -16,6 +16,7 @@ import type { SnakeConfig } from '../core/snake';
 import type { Actor } from './actor';
 import { crystalRadius } from './loot';
 import type { LootPool } from './loot';
+import type { SignalBuffer } from './signals';
 
 export type EventKind = 'meteor' | 'chest' | 'bounty' | 'frenzy' | 'compression';
 export type EventMode = 'classic' | 'treasure';
@@ -114,6 +115,7 @@ export class EventDirector {
   private readonly player: Actor;
   private readonly loot: LootPool;
   private readonly mode: EventMode;
+  private readonly signals: SignalBuffer | null;
 
   private nextEventAtValue = EVENT_FIRST_DELAY;
   private currentEvent: EventKind | null = null;
@@ -163,6 +165,7 @@ export class EventDirector {
     player: Actor,
     loot: LootPool,
     mode: EventMode,
+    signals: SignalBuffer | null = null,
   ) {
     this.rng = rng;
     this.arena = arena;
@@ -170,6 +173,7 @@ export class EventDirector {
     this.player = player;
     this.loot = loot;
     this.mode = mode;
+    this.signals = signals;
     this.tempPoint = { x: 0, y: 0 };
     this.resetConfig = {
       x: 0,
@@ -639,6 +643,9 @@ export class EventDirector {
   private rewardChest(time: number): void {
     this.chestActiveValue = false;
     this.chestWrappedValue = false;
+    if (this.signals !== null) {
+      this.signals.push('chest', this.chestXValue, this.chestYValue, CHEST_REWARD_SCORE);
+    }
 
     if (this.player.alive) this.player.score += CHEST_REWARD_SCORE;
 

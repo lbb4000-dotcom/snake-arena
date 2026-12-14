@@ -260,3 +260,5 @@ export type {
   EventVisualState,
   HudState,
 } from './visual';
+export { SignalBuffer, SIGNAL_CAPACITY, SIGNAL_KINDS } from './signals';
+export type { SignalKind, SignalVisitor } from './signals';

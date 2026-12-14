@@ -43,6 +43,7 @@ import type { Boss, BossContext, BossState } from './boss';
 import { BOSS_COUNT, BossEffects, PUDDLE_SLOW_FACTOR, spawnBoss as createBoss } from './bosses';
 import { MineSystem } from './mines';
 import type { MinesState } from './mines';
+import { SignalBuffer, SIGNAL_CAPACITY } from './signals';
 import {
   CAMPAIGN_BOSS_ENTRY_INVULN,
   CAMPAIGN_BOSS_SPAWN_DISTANCE,
@@ -153,6 +154,8 @@ export class World {
   readonly rng: Rng;
   readonly bodies: BodyGrid;
   readonly mode: GameMode;
+  /** Сигналы игровых событий для звука/вибрации (аддитивно, zero-GC). */
+  readonly signals: SignalBuffer;
 
   private foodSetValue: FoodSet;
   private readonly upgradeState: WorldUpgradeState = {
@@ -253,6 +256,7 @@ export class World {
     this.bodies = new BodyGrid(128, BODY_GRID_MAX_POINTS, BODY_GRID_MAX_OWNERS);
     this.loot = new LootPool(this.foodSetValue, LOOT_CAPACITY);
     this.leaderboard = new Leaderboard();
+    this.signals = new SignalBuffer(SIGNAL_CAPACITY);
     if (mode === 'treasure') this.treasureTimeLeft = TREASURE_DURATION;
 
     this.spawnPoint = { x: 0, y: 0 };
@@ -320,6 +324,7 @@ export class World {
       this.player,
       this.loot,
       mode === 'treasure' ? 'treasure' : 'classic',
+      this.signals,
     );
 
     this.bossEffects = new BossEffects();
@@ -874,6 +879,12 @@ export class World {
       this.eventDirector.reset(this.timeValue);
       const until = this.timeValue + CAMPAIGN_SIREN_DURATION;
       if (until > this.player.invulnUntil) this.player.invulnUntil = until;
+      this.signals.push(
+        'siren',
+        this.player.snake.x,
+        this.player.snake.y,
+        campaign.level,
+      );
       return false;
     }
     if (transition === CAMPAIGN_TRANSITION_BOSS) {
@@ -886,6 +897,12 @@ export class World {
         this.applyCampaignLevel();
       } else {
         campaign.beginComplete();
+        this.signals.push(
+          'victory',
+          this.player.snake.x,
+          this.player.snake.y,
+          campaign.level,
+        );
       }
     }
     return false;
@@ -950,6 +967,7 @@ export class World {
     if (!this.bossDefeatedValue) return;
     this.player.score += CAMPAIGN_SCORE_REWARD;
     campaign.beginVictory();
+    this.signals.push('victory', this.player.snake.x, this.player.snake.y, campaign.level);
   }
 
   /** Смерть игрока в кампании: в бою теряется жизнь, в collect — нет. */
@@ -960,6 +978,12 @@ export class World {
     const lives = campaign.loseLife();
     if (lives <= 0) {
       this.player.respawnIn = 0;
+      this.signals.push(
+        'defeat',
+        this.player.snake.x,
+        this.player.snake.y,
+        campaign.level,
+      );
       return;
     }
     this.respawnCampaignPlayer(CAMPAIGN_RESPAWN_INVULN);
@@ -1405,6 +1429,19 @@ export class World {
     } else if (item.kind === 'cryo') {
       if (actor.isPlayer) this.applyCryo();
     }
+    if (actor.isPlayer) {
+      if (item.kind === 'crystal') {
+        this.signals.push('crystal', item.x, item.y, item.mass);
+      } else if (item.kind === 'coin') {
+        this.signals.push('coin', item.x, item.y, item.score);
+      } else if (item.kind === 'potion') {
+        this.signals.push('potion', item.x, item.y, item.variant);
+      } else if (item.kind === 'shield') {
+        this.signals.push('shield', item.x, item.y, 1);
+      } else {
+        this.signals.push('cryo', item.x, item.y, 1);
+      }
+    }
     this.loot.remove(item);
   }
 
@@ -1415,6 +1452,8 @@ export class World {
   killActor(actor: Actor, killer?: Actor): void {
     if (!actor.alive) return;
     const mass = actor.mass;
+    const deathX = actor.snake.x;
+    const deathY = actor.snake.y;
     const bountyTarget =
       this.eventDirector.isBountyActive() &&
       actor.snake.id === this.eventDirector.getBountyTargetId();
@@ -1432,10 +1471,12 @@ export class World {
     actor.overloadTimer = 0;
     actor.dropDone = false;
     this.dropSystem.drop(actor, this.loot, this.arena, this.rng, this.timeValue);
+    if (actor.isPlayer) this.signals.push('death', deathX, deathY, mass);
     if (killer !== undefined && killer !== actor && killer.alive) {
       const multiplier = bountyTarget && killer.isPlayer ? BOUNTY_MULTIPLIER : 1;
       killer.score += (50 + Math.floor(mass / 10)) * multiplier;
       killer.kills++;
+      if (killer.isPlayer) this.signals.push('kill', deathX, deathY, mass);
     }
     if (bountyTarget) this.eventDirector.cancelBounty();
     if (this.mode === 'campaign' && actor.isPlayer) this.handleCampaignPlayerDeath();
@@ -1449,6 +1490,12 @@ export class World {
     this.treasureResult.mass = this.player.snake.length;
     this.treasureResult.rank = this.leaderboard.playerRank;
     this.treasureResult.kills = this.player.kills;
+    this.signals.push(
+      'victory',
+      this.player.snake.x,
+      this.player.snake.y,
+      this.treasureResult.score,
+    );
   }
 
   private createActor(id: number, isPlayer: boolean): Actor {
@@ -1639,7 +1686,15 @@ export class World {
       player.alive && this.bossEffects.hasPuddleAt(player.snake.x, player.snake.y)
         ? PUDDLE_SLOW_FACTOR
         : 1;
-    if (boss.defeated) this.bossDefeatedValue = true;
+    if (boss.defeated) this.markBossDefeated(boss.snake.x, boss.snake.y);
+  }
+
+  /** Единая точка сигнала о поражении босса (без повторных срабатываний). */
+  private markBossDefeated(x: number, y: number): void {
+    if (this.bossDefeatedValue) return;
+    this.bossDefeatedValue = true;
+    const boss = this.bossValue;
+    this.signals.push('boss-defeated', x, y, boss === null ? 0 : boss.maxArmor);
   }
 
   /**
@@ -1663,10 +1718,11 @@ export class World {
       const hitX = boss.snake.x;
       const hitY = boss.snake.y;
       if (!boss.hitArmor(this.timeValue, 'contact')) break;
+      this.signals.push('boss-hit', hitX, hitY, boss.armor);
       this.dropBossArmorReward(hitX, hitY);
       boss.bounceBack(BOSS_CONTACT_BOUNCE);
       if (boss.defeated) {
-        this.bossDefeatedValue = true;
+        this.markBossDefeated(hitX, hitY);
         this.dropBossExplosion(hitX, hitY);
       }
       break;
@@ -1680,10 +1736,11 @@ export class World {
     if (!this.mines.collideBoss(boss, this.timeValue)) return;
     const hitX = this.mines.hitX;
     const hitY = this.mines.hitY;
+    this.signals.push('boss-hit', hitX, hitY, boss.armor);
     this.dropBossArmorReward(hitX, hitY);
     boss.bounceBack(BOSS_CONTACT_BOUNCE);
     if (boss.defeated) {
-      this.bossDefeatedValue = true;
+      this.markBossDefeated(hitX, hitY);
       this.dropBossExplosion(hitX, hitY);
     }
   }
