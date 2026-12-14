@@ -154,6 +154,13 @@ export class Renderer {
     this.playerSkin = skinIndex(id);
   }
 
+  /** Смена пресета качества из настроек: governor, сезонные частицы, размер. */
+  setPreset(preset: QualityPreset): void {
+    this.governor.setPreset(preset);
+    this.seasonal.setPreset(preset);
+    this.resize(this.cssWidth, this.cssHeight, this.dpr, this.governor.renderScale);
+  }
+
   resize(cssWidth: number, cssHeight: number, dpr: number, renderScale: number): void {
     if (!Number.isFinite(cssWidth) || !Number.isFinite(cssHeight) || cssWidth <= 0 || cssHeight <= 0) {
       return;

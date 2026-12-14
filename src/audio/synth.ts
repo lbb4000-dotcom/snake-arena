@@ -314,6 +314,22 @@ export class AudioEngine {
       options.value !== undefined && Number.isFinite(options.value) ? options.value : 0;
     const peak = SOUND_PEAKS[kind] * level;
 
+    try {
+      this.playSound(context, master, kind, now, peak, value);
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
+  private playSound(
+    context: AudioContextLike,
+    master: GainNodeLike,
+    kind: SoundKind,
+    now: number,
+    peak: number,
+    value: number,
+  ): void {
     switch (kind) {
       case 'crystal':
         this.playCrystal(context, master, now, peak, value);
@@ -361,7 +377,6 @@ export class AudioEngine {
         this.playCombo(context, master, now, peak, value);
         break;
     }
-    return true;
   }
 
   /** Закрывает контекст и запрещает дальнейшие звуки. */
@@ -394,8 +409,12 @@ export class AudioEngine {
     const context = this.contextValue;
     if (master === null || context === null) return;
     const now = context.currentTime;
-    master.gain.cancelScheduledValues(now);
-    master.gain.setTargetAtTime(this.targetGain(), now, 0.02);
+    try {
+      master.gain.cancelScheduledValues(now);
+      master.gain.setTargetAtTime(this.targetGain(), now, 0.02);
+    } catch {
+      /* контекст мог быть закрыт браузером — настройка не должна ломать игру */
+    }
   }
 
   private ensureContext(): AudioContextLike | null {

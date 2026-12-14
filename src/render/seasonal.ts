@@ -16,7 +16,7 @@ function hash(index: number, salt: number): number {
 }
 
 export class SeasonalAmbient {
-  readonly preset: QualityPreset;
+  private presetValue: QualityPreset;
   private count = 0;
   private season: ActiveSeason = 'none';
   private initialized = false;
@@ -28,7 +28,17 @@ export class SeasonalAmbient {
   private readonly phase = new Float32Array(SEASONAL_CAPACITY);
 
   constructor(preset: QualityPreset) {
-    this.preset = preset;
+    this.presetValue = preset;
+  }
+
+  get preset(): QualityPreset {
+    return this.presetValue;
+  }
+
+  /** Смена пресета из настроек: частицы пересчитаются на следующем кадре. */
+  setPreset(preset: QualityPreset): void {
+    this.presetValue = preset;
+    this.initialized = false;
   }
 
   get particleCount(): number {

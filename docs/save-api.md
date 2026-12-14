@@ -14,6 +14,7 @@
 | `src/save/local-store.ts` | `loadSave`, `persistSave`, `clearSave`, `hasLocalStorage`; единственное место с `window.localStorage` |
 | `src/save/skins.ts` | Цены скинов по рангам, `unlockSkin`, `selectSkin`, `canUnlockSkin` |
 | `src/save/food.ts` | `selectFood`, `foodSetIds` |
+| `src/save/settings.ts` | 4C2: `setMute`, `setVolume`, `setVibration`, `setQuality` (чистые, без мутации входа) |
 | `src/save/index.ts` | Публичный реэкспорт |
 
 ## Схема `SaveData` (версия 1)
@@ -139,3 +140,11 @@ roundtrip по ключу, битые данные, исключения `Securi
 
 `tests/save/layers.test.ts` (4): `localStorage` только в `local-store.ts`,
 `src/game` не импортирует UI, `src/save` не импортирует UI, состав гаража.
+
+`tests/save/settings.test.ts` (5, этап 4C2): `setMute`/`setVolume`/
+`setVibration`/`setQuality` не мутируют вход, клампят громкость 0..1,
+игнорируют неизвестный пресет и сохраняют остальные поля.
+
+Экран настроек 4C2 применяет эти операции через `persistSave`; громкость
+клампится, mute/вибрация/качество/еда сразу влияют на аудио, вибро,
+Auto-FPS и мир (см. `docs/audio-api.md`).

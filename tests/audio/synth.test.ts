@@ -344,6 +344,19 @@ describe('AudioEngine: голоса и звуки', () => {
     expect(context.oscillators.length).toBeGreaterThan(4);
   });
 
+  it('исключение при создании узла не ломает игру', () => {
+    const context = new FakeContext();
+    context.createOscillator = () => {
+      throw new Error('контекст закрыт');
+    };
+    const engine = new AudioEngine({ factory: () => context });
+    engine.unlock();
+    expect(engine.play('crystal')).toBe(false);
+    expect(engine.play('coin')).toBe(false);
+    engine.setVolume(0.2);
+    expect(engine.volume).toBeCloseTo(0.2, 9);
+  });
+
   it('dispose закрывает контекст и запрещает звук', () => {
     const { engine, context } = makeEngine();
     expect(engine.play('ui-click')).toBe(true);

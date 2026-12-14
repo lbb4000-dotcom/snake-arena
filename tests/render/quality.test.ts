@@ -11,6 +11,7 @@ import {
   initialQualityIndex,
   qualitySnapshot,
 } from '../../src/render/quality';
+import type { QualityPreset } from '../../src/render/quality';
 
 function feed(governor: AutoFpsGovernor, frameMs: number, frames: number): number {
   let changes = 0;
@@ -125,5 +126,21 @@ describe('AutoFpsGovernor', () => {
     expect(snapshot.renderScale).toBe(1);
     expect(snapshot.particleLimit).toBe(150);
     expect(snapshot.trailQuality).toBe(1);
+  });
+
+  it('setPreset в рантайме сбрасывает окно и применяет лимиты Эконома', () => {
+    const governor = new AutoFpsGovernor();
+    feed(governor, 24, 2000);
+    expect(governor.renderScale).toBe(0.72);
+    governor.setPreset('econom');
+    expect(governor.initialIndex).toBe(2);
+    expect(governor.minIndex).toBe(2);
+    expect(governor.renderScale).toBe(0.72);
+    expect(governor.sampleElapsedMs).toBe(0);
+    governor.setPreset('ultra');
+    expect(governor.initialIndex).toBe(0);
+    expect(governor.minIndex).toBe(0);
+    expect(governor.renderScale).toBe(1);
+    expect(() => governor.setPreset('potato' as QualityPreset)).toThrow(RangeError);
   });
 });

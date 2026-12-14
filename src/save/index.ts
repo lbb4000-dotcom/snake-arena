@@ -39,3 +39,4 @@ export {
   unlockSkin,
 } from './skins';
 export { foodSetIds, selectFood } from './food';
+export { setMute, setQuality, setVibration, setVolume } from './settings';

@@ -1,12 +1,12 @@
 /**
- * Сборка браузерного приложения этапа 4C1: canvas, World, ввод, камера,
- * атлас, рендерер, сохранения и гараж. Query-параметры:
+ * Сборка браузерного приложения этапа 4C2: splash → реальная инициализация
+ * (мир, атлас, рендерер, аудио, UI) → игровой цикл. Query-параметры:
  * ?quality=auto|econom|ultra, ?season=none|newyear|spring,
- * ?skin=<id скина>, ?food=crystals|neon|fruits, ?ui=garage,
- * ?demo=boss|hydra|campaign|event — детерминированные демо-сцены.
+ * ?skin=<id скина>, ?food=crystals|neon|fruits, ?ui=garage|settings,
+ * ?demo=boss|hydra|campaign|event, ?skipSplash=1, ?splash=hold.
  */
 import { World } from '../game';
-import type { GameMode, WorldOptions } from '../game';
+import type { GameMode, SignalVisitor, WorldOptions } from '../game';
 import type { FoodSet } from '../game/loot';
 import { getSkin } from '../game/skins';
 import { buy, effectsFromSave } from '../game/upgrades';
@@ -15,8 +15,16 @@ import type { ActiveSeason } from '../seasons/config';
 import { loadSave, persistSave } from '../save/local-store';
 import { selectFood } from '../save/food';
 import { selectSkin, unlockSkin } from '../save/skins';
-import type { SaveData } from '../save/schema';
+import { setMute, setQuality, setVibration, setVolume } from '../save/settings';
+import type { QualitySetting, SaveData } from '../save/schema';
+import { AudioEngine, SIGNAL_SOUND, Haptics, SIGNAL_HAPTIC } from '../audio';
 import { GarageHudButton, GarageOverlay, createGarageShowcaseSave } from '../ui/garage';
+import {
+  SettingsHudButton,
+  SettingsOverlay,
+  createSettingsShowcaseSave,
+} from '../ui/settings';
+import { SplashOverlay } from '../ui/splash';
 import { SpriteAtlas } from './atlas';
 import { Camera } from './camera';
 import type { CameraPoint } from './camera';
@@ -27,11 +35,11 @@ import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
 
-export const APP_VERSION = '0.4.2';
+export const APP_VERSION = '0.4.3';
 export const DEFAULT_SEED = 20261214;
 
 export type DemoMode = 'none' | 'boss' | 'hydra' | 'campaign' | 'event';
-export type UiMode = 'none' | 'garage';
+export type UiMode = 'none' | 'garage' | 'settings';
 
 export interface AppHandle {
   readonly world: World;
@@ -40,18 +48,28 @@ export interface AppHandle {
   readonly input: BasicInput;
   readonly camera: Camera;
   readonly garage: GarageOverlay;
+  readonly settings: SettingsOverlay;
+  readonly audio: AudioEngine;
+  readonly haptics: Haptics;
+  readonly splash: SplashOverlay | null;
   getSave(): SaveData;
   destroy(): void;
+}
+
+declare global {
+  interface Window {
+    __snakeArenaSplashDone?: boolean;
+  }
 }
 
 function queryValue(search: string, key: string): string | null {
   return new URLSearchParams(search).get(key);
 }
 
-function resolvePreset(search: string): QualityPreset {
+function resolvePreset(search: string): QualityPreset | null {
   const value = queryValue(search, 'quality');
   if (value === 'econom' || value === 'ultra' || value === 'auto') return value;
-  return 'auto';
+  return null;
 }
 
 function resolveSeason(search: string): ActiveSeason {
@@ -88,7 +106,22 @@ function resolveDemo(search: string): DemoMode {
 }
 
 function resolveUi(search: string): UiMode {
-  return queryValue(search, 'ui') === 'garage' ? 'garage' : 'none';
+  const value = queryValue(search, 'ui');
+  if (value === 'garage' || value === 'settings') return value;
+  return 'none';
+}
+
+function markSplashDone(): void {
+  window.__snakeArenaSplashDone = true;
+  document.documentElement.dataset.splashDone = '1';
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      resolve();
+    });
+  });
 }
 
 function placePlayer(world: World, x: number, y: number, angle: number): void {
@@ -155,7 +188,7 @@ function setupDemo(world: World, demo: DemoMode): boolean {
   return false;
 }
 
-export function startApp(root: HTMLElement): AppHandle {
+export async function startApp(root: HTMLElement): Promise<AppHandle> {
   root.replaceChildren();
   root.classList.add('game-root');
 
@@ -187,161 +220,267 @@ export function startApp(root: HTMLElement): AppHandle {
   root.append(canvas, brand, hint);
 
   const search = window.location.search;
-  const preset = resolvePreset(search);
-  const season = resolveSeason(search);
-  setActiveSeason(season);
-  const demo = resolveDemo(search);
-  const uiMode = resolveUi(search);
-  const isShowcase = uiMode === 'garage';
-  let saveData: SaveData = isShowcase ? createGarageShowcaseSave() : loadSave();
-  const preserveSave = !isShowcase;
-  const skinQuery = resolveSkin(search);
-  const foodQuery = resolveFoodSet(search);
-  const skinId = skinQuery ?? saveData.selectedSkin;
-  const foodSet: FoodSet = foodQuery ?? saveData.selectedFood;
-  const mode: GameMode = demo === 'campaign' ? 'campaign' : 'classic';
-  const upgrades = effectsFromSave(saveData);
+  const skipSplash = queryValue(search, 'skipSplash') === '1';
+  const holdSplash = queryValue(search, 'splash') === 'hold';
+  let splash: SplashOverlay | null = null;
+  if (skipSplash) {
+    markSplashDone();
+  } else {
+    splash = new SplashOverlay(root, { hold: holdSplash, onFinished: markSplashDone });
+  }
 
-  const governor = new AutoFpsGovernor(
-    initialQualityIndex(preset),
-    preset === 'econom' ? initialQualityIndex(preset) : 0,
-  );
-  const worldOptions: WorldOptions = {
-    seed: DEFAULT_SEED,
-    mode,
-    botCount: 15,
-    lootTarget: 520,
-    foodSet,
-    startLength: upgrades.startLength,
-    speedScale: upgrades.speedScale,
-    magnetScale: upgrades.magnetScale,
-    effectScale: upgrades.effectScale,
-  };
-  if (mode === 'campaign') worldOptions.campaignLevel = 2;
-  const world = new World(worldOptions);
+  try {
+    splash?.setStep(0);
+    await nextFrame();
 
-  const camera = new Camera();
-  const atlas = new SpriteAtlas(world.foodSet);
-  const renderer = new Renderer({
-    canvas,
-    world,
-    atlas,
-    camera,
-    governor,
-    playerSkinId: skinId,
-    preset,
-  });
-  const frozen = setupDemo(world, demo) || isShowcase;
-  const input = new BasicInput();
-  input.attach(canvas);
+    const season = resolveSeason(search);
+    setActiveSeason(season);
+    const demo = resolveDemo(search);
+    const uiMode = resolveUi(search);
+    const isShowcase = uiMode !== 'none';
+    let saveData: SaveData;
+    if (uiMode === 'garage') saveData = createGarageShowcaseSave();
+    else if (uiMode === 'settings') saveData = createSettingsShowcaseSave();
+    else saveData = loadSave();
+    const preserveSave = !isShowcase;
+    const presetQuery = resolvePreset(search);
+    const preset: QualityPreset = presetQuery ?? saveData.settings.quality;
+    const skinQuery = resolveSkin(search);
+    const foodQuery = resolveFoodSet(search);
+    const skinId = skinQuery ?? saveData.selectedSkin;
+    const foodSet: FoodSet = foodQuery ?? saveData.selectedFood;
+    const mode: GameMode = demo === 'campaign' ? 'campaign' : 'classic';
+    const upgrades = effectsFromSave(saveData);
 
-  const hudButton = new GarageHudButton(root, () => garage.toggle());
-  let garage: GarageOverlay;
-  const saveNow = (next: SaveData): void => {
-    saveData = next;
-    if (preserveSave) persistSave(next);
-    garage.setData(next);
-    hudButton.setCoins(next.coins);
-  };
-  garage = new GarageOverlay(root, {
-    onBuyUpgrade: (id) => {
-      const next = buy(saveData, id);
-      if (next === null) return;
+    const governor = new AutoFpsGovernor(
+      initialQualityIndex(preset),
+      preset === 'econom' ? initialQualityIndex(preset) : 0,
+    );
+    const worldOptions: WorldOptions = {
+      seed: DEFAULT_SEED,
+      mode,
+      botCount: 15,
+      lootTarget: 520,
+      foodSet,
+      startLength: upgrades.startLength,
+      speedScale: upgrades.speedScale,
+      magnetScale: upgrades.magnetScale,
+      effectScale: upgrades.effectScale,
+    };
+    if (mode === 'campaign') worldOptions.campaignLevel = 2;
+
+    splash?.setStep(1);
+    await nextFrame();
+
+    const atlas = new SpriteAtlas(foodSet);
+
+    splash?.setStep(2);
+    await nextFrame();
+
+    const world = new World(worldOptions);
+    const camera = new Camera();
+    const renderer = new Renderer({
+      canvas,
+      world,
+      atlas,
+      camera,
+      governor,
+      playerSkinId: skinId,
+      preset,
+    });
+    const frozen = setupDemo(world, demo) || isShowcase;
+    const input = new BasicInput();
+    input.attach(canvas);
+
+    const audio = new AudioEngine({
+      volume: saveData.settings.volume,
+      muted: saveData.settings.mute,
+    });
+    const haptics = new Haptics({ enabled: saveData.settings.vibration });
+    const unlockAudio = (): void => {
+      audio.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+
+    const onSignal: SignalVisitor = (kind, _x, _y, value) => {
+      audio.play(SIGNAL_SOUND[kind], { value });
+      const haptic = SIGNAL_HAPTIC[kind];
+      if (haptic !== undefined) haptics.vibrate(haptic);
+    };
+
+    const garageHud = new GarageHudButton(root, () => garage.toggle());
+    const settingsHud = new SettingsHudButton(root, () => settings.toggle());
+    let garage: GarageOverlay;
+    let settings: SettingsOverlay;
+    const saveNow = (next: SaveData): void => {
+      saveData = next;
+      if (preserveSave) persistSave(next);
+      garage.setData(next);
+      settings.setData(next);
+      garageHud.setCoins(next.coins);
+    };
+    const applySettings = (next: SaveData): void => {
       saveNow(next);
-      world.applyUpgradeEffects(effectsFromSave(next));
-    },
-    onUnlockSkin: (id) => {
-      const next = unlockSkin(saveData, id);
-      if (next === null) return;
-      saveNow(next);
-    },
-    onSelectSkin: (id) => {
-      const next = selectSkin(saveData, id);
-      if (next === null) return;
-      saveNow(next);
-      renderer.setPlayerSkin(id);
-    },
-    onSelectFood: (food) => {
-      const next = selectFood(saveData, food);
-      if (next === null) return;
-      saveNow(next);
-      world.setFoodSet(food);
-      atlas.rebuild(food);
-    },
-    onOpen: () => {
-      world.setPlayerBoost(false);
-      hudButton.setOpen(true);
-    },
-    onClose: () => {
-      hudButton.setOpen(false);
-    },
-  });
-  garage.setData(saveData);
-  hudButton.setCoins(saveData.coins);
+      audio.setMuted(next.settings.mute);
+      audio.setVolume(next.settings.volume);
+      haptics.setEnabled(next.settings.vibration);
+    };
+    const applyQuality = (quality: QualitySetting): void => {
+      renderer.setPreset(quality);
+      loop.setPreset(quality);
+    };
 
-  const screenPoint: CameraPoint = { x: 0, y: 0 };
-  camera.snapTo(world.player.snake.x, world.player.snake.y);
-  camera.setViewport(window.innerWidth || 1, window.innerHeight || 1);
+    garage = new GarageOverlay(root, {
+      onBuyUpgrade: (id) => {
+        const next = buy(saveData, id);
+        if (next === null) return;
+        saveNow(next);
+        world.applyUpgradeEffects(effectsFromSave(next));
+      },
+      onUnlockSkin: (id) => {
+        const next = unlockSkin(saveData, id);
+        if (next === null) return;
+        saveNow(next);
+      },
+      onSelectSkin: (id) => {
+        const next = selectSkin(saveData, id);
+        if (next === null) return;
+        saveNow(next);
+        renderer.setPlayerSkin(id);
+      },
+      onSelectFood: (food) => {
+        const next = selectFood(saveData, food);
+        if (next === null) return;
+        saveNow(next);
+        world.setFoodSet(food);
+        atlas.rebuild(food);
+      },
+      onOpen: () => {
+        settings.close();
+        world.setPlayerBoost(false);
+        garageHud.setOpen(true);
+        audio.play('ui-click');
+      },
+      onClose: () => {
+        garageHud.setOpen(false);
+      },
+    });
 
-  const loop = new GameLoop(
-    {
-      update: (dt) => {
-        if (frozen || garage.isOpen) {
-          if (garage.isOpen) world.setPlayerBoost(false);
-          return;
-        }
-        const player = world.player;
-        if (player.alive) {
-          camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
-          const angle = input.resolveAngle(player.snake.angle, screenPoint.x, screenPoint.y);
-          world.setPlayerSteer(angle);
-          world.setPlayerBoost(input.boost);
-        } else {
-          world.setPlayerBoost(false);
-        }
-        world.step(dt);
+    settings = new SettingsOverlay(root, {
+      onSetMute: (mute) => applySettings(setMute(saveData, mute)),
+      onSetVolume: (volume) => applySettings(setVolume(saveData, volume)),
+      onSetVibration: (enabled) => applySettings(setVibration(saveData, enabled)),
+      onSetQuality: (quality) => {
+        const next = setQuality(saveData, quality);
+        saveNow(next);
+        applyQuality(next.settings.quality);
       },
-      render: (dt, totalTime) => {
-        renderer.render(world, dt, totalTime);
+      onSelectFood: (food) => {
+        const next = selectFood(saveData, food);
+        if (next === null) return;
+        saveNow(next);
+        world.setFoodSet(food);
+        atlas.rebuild(food);
       },
-      resize: (width, height, dpr) => {
-        renderer.resize(width, height, dpr, governor.renderScale);
+      onUiClick: () => audio.play('ui-click'),
+      onOpen: () => {
+        garage.close();
+        world.setPlayerBoost(false);
+        settingsHud.setOpen(true);
       },
-      renderScale: () => governor.renderScale,
-      pushFrame: (frameMs) => {
-        governor.pushFrame(frameMs);
+      onClose: () => {
+        settingsHud.setOpen(false);
       },
-    },
-    preset,
-  );
-  loop.start();
-  if (isShowcase) garage.open();
+    });
 
-  console.info(
-    `[snake-arena] ${APP_VERSION} · ${mode} · demo=${demo} · ui=${uiMode} · ` +
-      `actors=${world.actors.length} · loot=${world.loot.activeCount} · skin=${skinId} · ` +
-      `food=${foodSet} · coins=${saveData.coins} · ` +
-      `upgrades=${saveData.upgrades.startLength}/${saveData.upgrades.speed}/` +
-      `${saveData.upgrades.magnet}/${saveData.upgrades.effects} · season=${season} · ` +
-      `preset=${preset}${frozen ? ' · frozen' : ''}`,
-  );
+    garage.setData(saveData);
+    settings.setData(saveData);
+    garageHud.setCoins(saveData.coins);
 
-  return {
-    world,
-    renderer,
-    loop,
-    input,
-    camera,
-    garage,
-    getSave: () => saveData,
-    destroy: () => {
-      loop.destroy();
-      input.detach();
-      garage.destroy();
-      hudButton.destroy();
-      brand.remove();
-      hint.remove();
-      canvas.remove();
-    },
-  };
+    const screenPoint: CameraPoint = { x: 0, y: 0 };
+    camera.snapTo(world.player.snake.x, world.player.snake.y);
+    camera.setViewport(window.innerWidth || 1, window.innerHeight || 1);
+
+    const loop = new GameLoop(
+      {
+        update: (dt) => {
+          if (frozen || garage.isOpen || settings.isOpen) {
+            if (garage.isOpen || settings.isOpen) world.setPlayerBoost(false);
+            world.signals.clear();
+            return;
+          }
+          const player = world.player;
+          if (player.alive) {
+            camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
+            const angle = input.resolveAngle(player.snake.angle, screenPoint.x, screenPoint.y);
+            world.setPlayerSteer(angle);
+            world.setPlayerBoost(input.boost);
+          } else {
+            world.setPlayerBoost(false);
+          }
+          world.step(dt);
+          world.signals.drain(onSignal);
+        },
+        render: (dt, totalTime) => {
+          renderer.render(world, dt, totalTime);
+        },
+        resize: (width, height, dpr) => {
+          renderer.resize(width, height, dpr, governor.renderScale);
+        },
+        renderScale: () => governor.renderScale,
+        pushFrame: (frameMs) => {
+          governor.pushFrame(frameMs);
+        },
+      },
+      preset,
+    );
+    loop.start();
+    if (uiMode === 'garage') garage.open();
+    else if (uiMode === 'settings') settings.open();
+    splash?.markReady();
+
+    console.info(
+      `[snake-arena] ${APP_VERSION} · ${mode} · demo=${demo} · ui=${uiMode} · ` +
+        `actors=${world.actors.length} · loot=${world.loot.activeCount} · skin=${skinId} · ` +
+        `food=${foodSet} · coins=${saveData.coins} · ` +
+        `upgrades=${saveData.upgrades.startLength}/${saveData.upgrades.speed}/` +
+        `${saveData.upgrades.magnet}/${saveData.upgrades.effects} · season=${season} · ` +
+        `preset=${preset} · audio=${saveData.settings.mute ? 'mute' : 'on'} · ` +
+        `splash=${skipSplash ? 'skip' : holdSplash ? 'hold' : 'auto'}` +
+        `${frozen ? ' · frozen' : ''}`,
+    );
+
+    return {
+      world,
+      renderer,
+      loop,
+      input,
+      camera,
+      garage,
+      settings,
+      audio,
+      haptics,
+      splash,
+      getSave: () => saveData,
+      destroy: () => {
+        loop.destroy();
+        input.detach();
+        garage.destroy();
+        settings.destroy();
+        garageHud.destroy();
+        settingsHud.destroy();
+        splash?.destroy();
+        audio.dispose();
+        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('keydown', unlockAudio);
+        brand.remove();
+        hint.remove();
+        canvas.remove();
+      },
+    };
+  } catch (error) {
+    splash?.destroy();
+    throw error;
+  }
 }

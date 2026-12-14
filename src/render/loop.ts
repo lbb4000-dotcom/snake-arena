@@ -35,7 +35,7 @@ declare global {
 
 export class GameLoop {
   private readonly host: LoopHost;
-  private readonly preset: QualityPreset;
+  private presetValue: QualityPreset;
   private running = false;
   private pausedByVisibility = false;
   private rafId = 0;
@@ -50,10 +50,16 @@ export class GameLoop {
 
   constructor(host: LoopHost, preset: QualityPreset = 'auto') {
     this.host = host;
-    this.preset = preset;
+    this.presetValue = preset;
     window.addEventListener('resize', this.onResize);
     window.addEventListener('orientationchange', this.onResize);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  /** Смена пресета из настроек: DPR-лимит применяется сразу. */
+  setPreset(preset: QualityPreset): void {
+    this.presetValue = preset;
+    this.handleResize();
   }
 
   get isRunning(): boolean {
@@ -148,7 +154,7 @@ export class GameLoop {
   private handleResize(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const dpr = clampDpr(this.preset, window.devicePixelRatio);
+    const dpr = clampDpr(this.presetValue, window.devicePixelRatio);
     this.host.resize(width, height, dpr);
   }
 

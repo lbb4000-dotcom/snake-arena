@@ -43,8 +43,8 @@ export function clampDpr(preset: QualityPreset, dpr: number): number {
  * pushFrame() не аллоцирует и возвращает true при смене ступени.
  */
 export class AutoFpsGovernor {
-  readonly initialIndex: number;
-  readonly minIndex: number;
+  private initialIndexValue: number;
+  private minIndexValue: number;
 
   private scaleIndex: number;
   private windowMs = 0;
@@ -65,9 +65,33 @@ export class AutoFpsGovernor {
         `AutoFpsGovernor: minIndex должен быть целым в [0, initialIndex], получено ${minIndex}`,
       );
     }
-    this.initialIndex = initialIndex;
-    this.minIndex = minIndex;
+    this.initialIndexValue = initialIndex;
+    this.minIndexValue = minIndex;
     this.scaleIndex = initialIndex;
+  }
+
+  get initialIndex(): number {
+    return this.initialIndexValue;
+  }
+
+  get minIndex(): number {
+    return this.minIndexValue;
+  }
+
+  /** Смена пресета в рантайме (экран настроек): сброс окна и стартовой ступени. */
+  setPreset(preset: QualityPreset): void {
+    if (!QUALITY_PRESETS.includes(preset)) {
+      throw new RangeError(`AutoFpsGovernor.setPreset: неизвестный пресет "${String(preset)}"`);
+    }
+    const initial = initialQualityIndex(preset);
+    this.initialIndexValue = initial;
+    this.minIndexValue = preset === 'econom' ? initial : 0;
+    this.scaleIndex = initial;
+    this.windowMs = 0;
+    this.windowFrames = 0;
+    this.elapsedMs = 0;
+    this.lastChangeMs = 0;
+    this.lastAverageMs = 0;
   }
 
   get qualityIndex(): number {
@@ -97,7 +121,7 @@ export class AutoFpsGovernor {
 
   /** Сброс окна и возврат к стартовой ступени пресета. */
   reset(): void {
-    this.scaleIndex = this.initialIndex;
+    this.scaleIndex = this.initialIndexValue;
     this.windowMs = 0;
     this.windowFrames = 0;
     this.elapsedMs = 0;
@@ -125,7 +149,7 @@ export class AutoFpsGovernor {
     }
     if (
       average < FAST_FRAME_MS &&
-      this.scaleIndex > this.minIndex &&
+      this.scaleIndex > this.minIndexValue &&
       this.elapsedMs - this.lastChangeMs >= RECOVERY_INTERVAL_MS
     ) {
       this.scaleIndex--;
