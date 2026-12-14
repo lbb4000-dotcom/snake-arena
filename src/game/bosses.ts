@@ -849,6 +849,7 @@ class NeonTitanBehavior implements BossBehavior {
     this.aimAngle = boss.snake.angle;
     this.aimSet = false;
     this.stageBurstDone = false;
+    boss.aimAngle = this.aimAngle;
     boss.attackKind = 'telegraph';
     boss.telegraph = 0;
   }
@@ -890,6 +891,7 @@ class NeonTitanBehavior implements BossBehavior {
         if (!this.aimSet) {
           this.aimAngle = aimAtPlayer(boss, ctx);
           this.aimSet = true;
+          boss.aimAngle = this.aimAngle;
         }
         boss.attackKind = 'telegraph';
         boss.telegraph =

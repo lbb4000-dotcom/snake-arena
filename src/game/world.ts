@@ -24,7 +24,7 @@ import {
   BOOST_OVERLOAD_LENGTH_COST,
   BOOST_START_ENERGY,
 } from './boost';
-import { EventDirector, TREASURE_DURATION } from './events';
+import { COMPRESSION_DURATION, EventDirector, TREASURE_DURATION } from './events';
 import type { ChestState, EventKind, EventState } from './events';
 import { BOUNTY_MULTIPLIER } from './events';
 import {
@@ -61,6 +61,18 @@ import {
   createCampaignState,
 } from './campaign';
 import type { CampaignPhase, CampaignState } from './campaign';
+import {
+  createBossEffectsVisualState,
+  createBossVisualState,
+  createEventVisualState,
+  createHudState,
+} from './visual';
+import type {
+  BossEffectsVisualState,
+  BossVisualState,
+  EventVisualState,
+  HudState,
+} from './visual';
 
 export type GameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -154,6 +166,10 @@ export class World {
   readonly mines: MineSystem;
   private readonly bossContext: BossContext;
   private readonly bossStateValue: BossState;
+  private readonly bossVisualValue: BossVisualState;
+  private readonly bossEffectsVisualValue: BossEffectsVisualState;
+  private readonly eventVisualValue: EventVisualState;
+  private readonly hudValue: HudState;
   private readonly bossDropPoint: { x: number; y: number };
 
   /** Кампания 3Б-2; null в classic/treasure. */
@@ -274,6 +290,10 @@ export class World {
       time: 0,
     };
     this.bossStateValue = createBossState();
+    this.bossVisualValue = createBossVisualState();
+    this.bossEffectsVisualValue = createBossEffectsVisualState();
+    this.eventVisualValue = createEventVisualState();
+    this.hudValue = createHudState();
     this.bossDropPoint = { x: 0, y: 0 };
     this.emptyCampaignState = createCampaignState();
 
@@ -339,6 +359,170 @@ export class World {
   get bossState(): BossState {
     const boss = this.bossValue;
     return boss === null ? this.bossStateValue : boss.state;
+  }
+
+  /**
+   * Расширенный снимок босса для рендера (объект переиспользуется):
+   * тело, телеграф, зафиксированный угол, броня, фаза и шлейф фантома.
+   */
+  get bossVisualState(): BossVisualState {
+    const value = this.bossVisualValue;
+    const boss = this.bossValue;
+    if (boss === null) {
+      value.active = false;
+      value.kind = '';
+      value.x = 0;
+      value.y = 0;
+      value.angle = 0;
+      value.length = 0;
+      value.armor = 0;
+      value.maxArmor = 0;
+      value.phase = 0;
+      value.attackKind = 'idle';
+      value.telegraph = 0;
+      value.aimAngle = 0;
+      value.afterimage = false;
+      value.invulnUntil = 0;
+      value.defeated = false;
+      return value;
+    }
+    value.active = boss.alive && !boss.defeated;
+    value.kind = boss.kind;
+    value.x = boss.snake.x;
+    value.y = boss.snake.y;
+    value.angle = boss.snake.angle;
+    value.length = boss.snake.length;
+    value.armor = boss.armor;
+    value.maxArmor = boss.maxArmor;
+    value.phase = boss.phase;
+    value.attackKind = boss.attackKind;
+    value.telegraph = boss.telegraph;
+    value.aimAngle = boss.aimAngle;
+    value.afterimage = boss.afterimage;
+    value.invulnUntil = boss.invulnUntil;
+    value.defeated = boss.defeated;
+    return value;
+  }
+
+  /** Снимок пулов лужи/снарядов/змеёнышей/мин (объект переиспользуется). */
+  get bossEffectsVisualState(): BossEffectsVisualState {
+    const value = this.bossEffectsVisualValue;
+    const effects = this.bossEffects;
+    const time = this.timeValue;
+
+    let puddleCount = 0;
+    for (let i = 0; i < effects.puddles.pool.capacity; i++) {
+      const puddle = effects.puddles.pool.getAt(i);
+      if (!puddle.active) continue;
+      const out = value.puddles[puddleCount];
+      if (out === undefined) break;
+      out.x = puddle.x;
+      out.y = puddle.y;
+      out.radius = puddle.radius;
+      out.age = Math.max(0, time - puddle.bornAt);
+      puddleCount++;
+    }
+    value.puddleCount = puddleCount;
+
+    let projectileCount = 0;
+    for (let i = 0; i < effects.projectiles.pool.capacity; i++) {
+      const projectile = effects.projectiles.pool.getAt(i);
+      if (!projectile.active) continue;
+      const out = value.projectiles[projectileCount];
+      if (out === undefined) break;
+      out.x = projectile.x;
+      out.y = projectile.y;
+      out.angle = Math.atan2(projectile.vy, projectile.vx);
+      projectileCount++;
+    }
+    value.projectileCount = projectileCount;
+
+    let youngCount = 0;
+    for (let i = 0; i < effects.young.pool.capacity; i++) {
+      const young = effects.young.pool.getAt(i);
+      if (!young.active) continue;
+      const out = value.young[youngCount];
+      if (out === undefined) break;
+      out.x = young.snake.x;
+      out.y = young.snake.y;
+      out.angle = young.snake.angle;
+      out.thickness = young.snake.thickness;
+      out.alive = true;
+      youngCount++;
+    }
+    value.youngCount = youngCount;
+
+    let mineCount = 0;
+    for (let i = 0; i < this.mines.pool.capacity; i++) {
+      const mine = this.mines.pool.getAt(i);
+      if (!mine.active) continue;
+      const out = value.mines[mineCount];
+      if (out === undefined) break;
+      out.x = mine.x;
+      out.y = mine.y;
+      out.radius = mine.radius;
+      out.pulse = mine.pulse;
+      mineCount++;
+    }
+    value.mineCount = mineCount;
+    return value;
+  }
+
+  /** Снимок событий, меток, сундука, сжатия и радара лута. */
+  get eventVisualState(): EventVisualState {
+    const value = this.eventVisualValue;
+    const events = this.eventDirector;
+    const chest = events.chestState;
+    const compressionActive = events.isCompressionActive();
+    const bountyActive = events.isBountyActive();
+
+    value.activeKind = events.activeKind;
+    value.bannerKind = events.bannerKind;
+    value.bannerTimer = events.bannerTimer;
+    value.bannerTitle = events.bannerTitle;
+    value.bannerSubtitle = events.bannerSubtitle;
+    value.markerX = events.markerX;
+    value.markerY = events.markerY;
+    value.markerKind = events.markerKind;
+    value.compressionActive = compressionActive;
+    value.compressionRadius = compressionActive ? this.arena.radius : 0;
+    value.compressionTargetRadius = compressionActive
+      ? events.compressionTargetRadiusValue
+      : 0;
+    value.compressionProgress = compressionActive
+      ? Math.min(1, events.compressionTimer / COMPRESSION_DURATION)
+      : 0;
+    value.chestActive = chest.active;
+    value.chestX = chest.x;
+    value.chestY = chest.y;
+    value.chestProgress = chest.progress;
+    value.chestWrapped = chest.wrapped;
+    value.bountyActive = bountyActive;
+    value.bountyId = bountyActive ? events.getBountyTargetId() : -1;
+    value.bountyX = bountyActive ? events.markerX : 0;
+    value.bountyY = bountyActive ? events.markerY : 0;
+    value.lootRadar = this.player.effects.lootRadar;
+    return value;
+  }
+
+  /** Снимок для HUD: режим, блиц, кампания, жизни и броня босса. */
+  get hudState(): HudState {
+    const value = this.hudValue;
+    const boss = this.bossValue;
+    value.mode = this.mode;
+    value.timeLeft = this.treasureTimeLeft;
+    value.campaignLevel = this.campaignLevel;
+    value.campaignPhase = this.campaignPhase;
+    value.massProgress = this.massProgress;
+    value.lives = this.lives;
+    value.sirenTimer = this.sirenTimer;
+    value.bossActive = boss !== null && boss.alive && !boss.defeated;
+    value.bossArmor = boss === null ? 0 : boss.armor;
+    value.bossMaxArmor = boss === null ? 0 : boss.maxArmor;
+    value.bossPhase = boss === null ? 0 : boss.phase;
+    value.bossDefeated = this.bossDefeatedValue;
+    value.bossTitle = boss === null ? '' : boss.definition.title;
+    return value;
   }
 
   /** Снимок энерго-мин для UI (объект переиспользуется). */

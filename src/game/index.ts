@@ -222,3 +222,19 @@ export {
   BODY_GRID_MAX_OWNERS,
 } from './world';
 export type { WorldOptions, GameMode, TreasureResult } from './world';
+export {
+  createBossVisualState,
+  createBossEffectsVisualState,
+  createEventVisualState,
+  createHudState,
+} from './visual';
+export type {
+  BossVisualState,
+  BossEffectsVisualState,
+  PuddleVisual,
+  ProjectileVisual,
+  YoungVisual,
+  MineVisual,
+  EventVisualState,
+  HudState,
+} from './visual';
