@@ -40,10 +40,11 @@ export class SeasonalAmbient {
   private readonly spin = new Float32Array(SEASONAL_CAPACITY);
   private readonly phase = new Float32Array(SEASONAL_CAPACITY);
 
-  constructor(preset: QualityPreset, santaNow = false) {
+  constructor(preset: QualityPreset, santaNow = false, boxesNow = false) {
     this.presetValue = preset;
     this.scene = new SeasonalScene();
     if (santaNow) this.scene.requestSantaNow();
+    if (boxesNow) this.scene.requestBoxesNow();
   }
 
   get preset(): QualityPreset {

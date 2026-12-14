@@ -12,6 +12,7 @@ import {
   SPRING_BOX_MIN,
   SeasonalScene,
 } from '../../src/render/seasonal-scene';
+import { SeasonalAmbient } from '../../src/render/seasonal';
 import { SEASONAL_SPRITE_KEYS } from '../../src/render/atlas';
 import type { QualityPreset } from '../../src/render/quality';
 import type { ActiveSeason } from '../../src/seasons/config';
@@ -136,6 +137,41 @@ describe('SeasonalScene: весенние коробки (S-1)', () => {
 
     update(scene, 13, 'spring');
     expect(scene.boxWaves).toBeGreaterThanOrEqual(2);
+  });
+
+  it('?season=spring&boxes=now: первая волна коробок появляется в первом же кадре', () => {
+    const scene = new SeasonalScene();
+    scene.requestBoxesNow();
+    scene.update(STEP, WIDTH, HEIGHT, 'spring', 'auto', 1, 200);
+    expect(scene.boxWaves).toBe(1);
+    expect(scene.activeBoxCount).toBeGreaterThanOrEqual(SPRING_BOX_MIN);
+    expect(scene.activeBoxCount).toBeLessThanOrEqual(SPRING_BOX_MAX);
+    for (let i = 0; i < scene.boxes.length; i++) {
+      const box = scene.boxes[i];
+      if (box !== undefined && box.active) {
+        expect(box.life).toBeGreaterThan(0);
+        expect(box.age).toBeCloseTo(STEP, 10);
+      }
+    }
+  });
+
+  it('boxes=now не спавнит коробки при выключенных сезонных эффектах', () => {
+    const scene = new SeasonalScene();
+    scene.requestBoxesNow();
+    scene.update(STEP, WIDTH, HEIGHT, 'spring', 'econom', 1, 200);
+    expect(scene.boxWaves).toBe(0);
+    expect(scene.activeBoxCount).toBe(0);
+    scene.update(STEP, WIDTH, HEIGHT, 'spring', 'auto', 0.72, 200);
+    expect(scene.boxWaves).toBe(0);
+    expect(scene.activeBoxCount).toBe(0);
+  });
+
+  it('SeasonalAmbient передаёт boxesNow в сцену (демо-параметр)', () => {
+    const ambient = new SeasonalAmbient('auto', false, true);
+    ambient.update(STEP, WIDTH, HEIGHT, 'spring', 1, 200);
+    expect(ambient.scene.boxWaves).toBe(1);
+    expect(ambient.scene.activeBoxCount).toBeGreaterThanOrEqual(SPRING_BOX_MIN);
+    expect(ambient.scene.activeBoxCount).toBeLessThanOrEqual(SPRING_BOX_MAX);
   });
 
   it('зимой коробок нет, весной нет Санты', () => {

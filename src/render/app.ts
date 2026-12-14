@@ -2,7 +2,7 @@
  * Сборка браузерного приложения этапа 4C2: splash → реальная инициализация
  * (мир, атлас, рендерер, аудио, UI) → игровой цикл. Query-параметры:
  * ?mode=classic|treasure|campaign, ?quality=auto|econom|ultra, ?season=none|newyear|spring,
- * ?santa=now, ?skin=<id скина>, ?food=crystals|neon|fruits,
+ * ?santa=now, ?boxes=now, ?skin=<id скина>, ?food=crystals|neon|fruits,
  * ?ui=garage|settings, ?demo=boss|hydra|campaign|event,
  * ?skipSplash=1, ?splash=hold.
  */
@@ -123,6 +123,10 @@ function resolveMode(search: string): GameMode {
 
 function resolveSantaNow(search: string): boolean {
   return queryValue(search, 'santa') === 'now';
+}
+
+function resolveBoxesNow(search: string): boolean {
+  return queryValue(search, 'boxes') === 'now';
 }
 
 function markSplashDone(): void {
@@ -296,6 +300,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const world = new World(worldOptions);
     const camera = new Camera();
     const santaNow = resolveSantaNow(search);
+    const boxesNow = resolveBoxesNow(search);
     const renderer = new Renderer({
       canvas,
       world,
@@ -305,6 +310,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       playerSkinId: skinId,
       preset,
       santaNow,
+      boxesNow,
     });
     const frozen = setupDemo(world, demo) || isShowcase;
     const input = new BasicInput();

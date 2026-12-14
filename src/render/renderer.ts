@@ -73,6 +73,8 @@ export interface RendererOptions {
   preset?: QualityPreset;
   /** Демо `?santa=now`: Санта стартует в первом же кадре newyear. */
   santaNow?: boolean;
+  /** Демо `?season=spring&boxes=now`: первая волна коробок в первом кадре. */
+  boxesNow?: boolean;
 }
 
 export class Renderer {
@@ -147,7 +149,11 @@ export class Renderer {
     this.ctx = ctx;
     this.background = new ArenaBackground(ctx);
     this.arenaFx = new ArenaFx(ctx);
-    this.seasonal = new SeasonalAmbient(options.preset ?? 'auto', options.santaNow ?? false);
+    this.seasonal = new SeasonalAmbient(
+      options.preset ?? 'auto',
+      options.santaNow ?? false,
+      options.boxesNow ?? false,
+    );
     this.playerSkin = skinIndex(options.playerSkinId ?? DEFAULT_SKIN_ID);
     this.ctx.imageSmoothingEnabled = true;
   }

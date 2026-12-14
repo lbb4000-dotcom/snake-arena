@@ -100,6 +100,7 @@ export class SeasonalScene {
   private boxWaveScheduled = false;
   private nextBoxWaveAt = 0;
   private boxWavesValue = 0;
+  private boxesNowRequested = false;
 
   constructor(seed = SEASONAL_SCENE_SEED) {
     this.rngState = Number.isFinite(seed) && seed > 0 ? seed >>> 0 : SEASONAL_SCENE_SEED;
@@ -186,6 +187,11 @@ export class SeasonalScene {
   /** Демо `?santa=now`: первый пролёт начнётся на следующем update. */
   requestSantaNow(): void {
     this.santaNowRequested = true;
+  }
+
+  /** Демо `?season=spring&boxes=now`: первая волна коробок сразу на следующем update. */
+  requestBoxesNow(): void {
+    this.boxesNowRequested = true;
   }
 
   /**
@@ -283,7 +289,11 @@ export class SeasonalScene {
       this.boxWaveScheduled = true;
       this.nextBoxWaveAt = this.timeValue + 0.8;
     }
-    if (this.timeValue >= this.nextBoxWaveAt) {
+    if (this.boxesNowRequested) {
+      this.boxesNowRequested = false;
+      this.spawnBoxWave();
+      this.nextBoxWaveAt = this.timeValue + this.randomRange(SPRING_WAVE_MIN, SPRING_WAVE_MAX);
+    } else if (this.timeValue >= this.nextBoxWaveAt) {
       this.spawnBoxWave();
       this.nextBoxWaveAt = this.timeValue + this.randomRange(SPRING_WAVE_MIN, SPRING_WAVE_MAX);
     }
