@@ -221,7 +221,29 @@ export {
   BODY_GRID_MAX_POINTS,
   BODY_GRID_MAX_OWNERS,
 } from './world';
-export type { WorldOptions, GameMode, TreasureResult } from './world';
+export type { WorldOptions, WorldUpgradeEffects, GameMode, TreasureResult } from './world';
+export {
+  UPGRADES,
+  UPGRADE_COSTS,
+  UPGRADE_GAINS,
+  UPGRADE_IDS,
+  MAX_UPGRADE_LEVEL,
+  DEFAULT_UPGRADE_EFFECTS,
+  buy,
+  canBuy,
+  clampUpgradeLevel,
+  effectsFromSave,
+  formatUpgradeGain,
+  upgradeCost,
+  upgradeEffects,
+  upgradeLevel,
+} from './upgrades';
+export type {
+  UpgradeDefinition,
+  UpgradeEffects,
+  UpgradeId,
+  UpgradeLevels,
+} from './upgrades';
 export {
   createBossVisualState,
   createBossEffectsVisualState,

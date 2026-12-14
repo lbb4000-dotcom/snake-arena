@@ -10,7 +10,7 @@ import { BodyGrid } from '../core/body-grid';
 import { wrapAngle } from '../core/math';
 import { circleArenaOverlap } from '../core/collision';
 import type { SnakeConfig } from '../core/snake';
-import { Actor, ACTOR_START_LENGTH, RESPAWN_DELAY } from './actor';
+import { Actor, ACTOR_DEFAULT_SPEED, ACTOR_START_LENGTH, RESPAWN_DELAY } from './actor';
 import { LootPool, LOOT_CAPACITY, crystalRadius } from './loot';
 import type { FoodSet, LootItem } from './loot';
 import { DropSystem } from './drop';
@@ -85,6 +85,37 @@ export interface WorldOptions {
   mode?: GameMode;
   /** Стартовый уровень кампании 1..6; по умолчанию 1. */
   campaignLevel?: number;
+  /** Стартовая длина игрока в px (апгрейд `startLength`); по умолчанию 240. */
+  startLength?: number;
+  /** Множитель базовой скорости игрока (апгрейд `speed`); по умолчанию 1. */
+  speedScale?: number;
+  /** Множитель радиуса/скорости магнита (апгрейд `magnet`); по умолчанию 1. */
+  magnetScale?: number;
+  /** Множитель длительности зелий/щита (апгрейд `effects`); по умолчанию 1. */
+  effectScale?: number;
+}
+
+/** Применяемые к миру эффекты гаража (см. `src/game/upgrades.ts`). */
+export interface WorldUpgradeEffects {
+  startLength: number;
+  speedScale: number;
+  magnetScale: number;
+  effectScale: number;
+}
+
+interface WorldUpgradeState {
+  startLength: number;
+  speedScale: number;
+  magnetScale: number;
+  effectScale: number;
+}
+
+function sanitizeScale(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : 1;
+}
+
+function sanitizeStartLength(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : ACTOR_START_LENGTH;
 }
 
 export const DEFAULT_ARENA_RADIUS = 2800;
@@ -122,7 +153,14 @@ export class World {
   readonly rng: Rng;
   readonly bodies: BodyGrid;
   readonly mode: GameMode;
-  readonly foodSet: FoodSet;
+
+  private foodSetValue: FoodSet;
+  private readonly upgradeState: WorldUpgradeState = {
+    startLength: ACTOR_START_LENGTH,
+    speedScale: 1,
+    magnetScale: 1,
+    effectScale: 1,
+  };
 
   private timeValue = 0;
   private playerSteer = 0;
@@ -201,7 +239,11 @@ export class World {
       campaignData === null ? options.arenaRadius ?? DEFAULT_ARENA_RADIUS : campaignData.arenaRadius;
 
     this.mode = mode;
-    this.foodSet = options.foodSet ?? 'crystals';
+    this.foodSetValue = options.foodSet ?? 'crystals';
+    this.upgradeState.startLength = sanitizeStartLength(options.startLength);
+    this.upgradeState.speedScale = sanitizeScale(options.speedScale);
+    this.upgradeState.magnetScale = sanitizeScale(options.magnetScale);
+    this.upgradeState.effectScale = sanitizeScale(options.effectScale);
     this.lootTargetValue =
       mode === 'treasure'
         ? Math.min(LOOT_CAPACITY, lootTarget * TREASURE_LOOT_MULTIPLIER)
@@ -209,7 +251,7 @@ export class World {
     this.rng = new Rng(options.seed);
     this.arena = new Arena(arenaRadius);
     this.bodies = new BodyGrid(128, BODY_GRID_MAX_POINTS, BODY_GRID_MAX_OWNERS);
-    this.loot = new LootPool(this.foodSet, LOOT_CAPACITY);
+    this.loot = new LootPool(this.foodSetValue, LOOT_CAPACITY);
     this.leaderboard = new Leaderboard();
     if (mode === 'treasure') this.treasureTimeLeft = TREASURE_DURATION;
 
@@ -262,6 +304,7 @@ export class World {
 
     this.dropSystem = new DropSystem();
     this.magnetSystem = new MagnetSystem();
+    this.magnetSystem.configure(this.upgradeState.magnetScale);
     this.botContext = {
       arena: this.arena,
       bodies: this.bodies,
@@ -316,6 +359,45 @@ export class World {
   /** Видимые акторы текущего уровня (геттер вместо изменяемого массива). */
   get actors(): readonly Actor[] {
     return this.actorsValue;
+  }
+
+  /** Текущий набор еды; влияет на новые предметы лута. */
+  get foodSet(): FoodSet {
+    return this.foodSetValue;
+  }
+
+  /** Смена набора еды из гаража: новые предметы используют новый вид. */
+  setFoodSet(foodSet: FoodSet): void {
+    this.foodSetValue = foodSet;
+    this.loot.setFoodSet(foodSet);
+  }
+
+  /**
+   * Применение эффектов гаража: скорость и стартовая длина игрока, масштаб
+   * магнита, длительность зелий/щита. Текущая длина не меняется — апгрейд
+   * действует на старт и последующие респавны.
+   */
+  applyUpgradeEffects(effects: WorldUpgradeEffects): void {
+    this.upgradeState.startLength = sanitizeStartLength(effects.startLength);
+    this.upgradeState.speedScale = sanitizeScale(effects.speedScale);
+    this.upgradeState.magnetScale = sanitizeScale(effects.magnetScale);
+    this.upgradeState.effectScale = sanitizeScale(effects.effectScale);
+    const player = this.player;
+    player.baseSpeed = ACTOR_DEFAULT_SPEED * this.upgradeState.speedScale;
+    player.startLength = this.upgradeState.startLength;
+    player.invulnScale = this.upgradeState.effectScale;
+    player.effects.durationScale = this.upgradeState.effectScale;
+    this.magnetSystem.configure(this.upgradeState.magnetScale);
+  }
+
+  /** Снимок текущих эффектов гаража (для UI/тестов). */
+  get upgradeEffects(): WorldUpgradeEffects {
+    return {
+      startLength: this.upgradeState.startLength,
+      speedScale: this.upgradeState.speedScale,
+      magnetScale: this.upgradeState.magnetScale,
+      effectScale: this.upgradeState.effectScale,
+    };
   }
 
   /** Цель живого лута; в кампании меняется вместе с уровнем. */
@@ -731,7 +813,7 @@ export class World {
     config.speed = player.baseSpeed;
     config.turnRate = player.baseTurnRate;
     config.thickness = player.snake.thickness;
-    config.startLength = ACTOR_START_LENGTH;
+    config.startLength = player.startLength;
     player.snake.reset(config);
     player.alive = true;
     player.respawnIn = 0;
@@ -898,7 +980,7 @@ export class World {
     config.speed = player.baseSpeed;
     config.turnRate = player.baseTurnRate;
     config.thickness = player.snake.thickness;
-    config.startLength = ACTOR_START_LENGTH;
+    config.startLength = player.startLength;
     player.snake.reset(config);
     player.alive = true;
     player.respawnIn = 0;
@@ -1371,6 +1453,18 @@ export class World {
 
   private createActor(id: number, isPlayer: boolean): Actor {
     const angle = this.findSpawnPoint(id);
+    if (isPlayer) {
+      return new Actor({
+        id,
+        isPlayer,
+        x: this.spawnPoint.x,
+        y: this.spawnPoint.y,
+        angle,
+        speed: ACTOR_DEFAULT_SPEED * this.upgradeState.speedScale,
+        startLength: this.upgradeState.startLength,
+        effectScale: this.upgradeState.effectScale,
+      });
+    }
     return new Actor({
       id,
       isPlayer,
@@ -1661,7 +1755,7 @@ export class World {
     if (this.timeValue < actor.invulnUntil) return;
     if (actor.shieldCharges > 0) {
       actor.shieldCharges = 0;
-      actor.invulnUntil = this.timeValue + 1.5;
+      actor.invulnUntil = this.timeValue + 1.5 * actor.invulnScale;
       this.bounce(actor);
       return;
     }

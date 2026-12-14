@@ -24,13 +24,20 @@ export interface ActorConfig {
   thickness?: number;
   startLength?: number;
   skinId?: number;
+  /** Множитель длительности зелий и щита (апгрейд `effects`). */
+  effectScale?: number;
 }
 
 export class Actor {
   readonly snake: Snake;
   readonly isPlayer: boolean;
   readonly skinId: number;
-  readonly baseSpeed: number;
+  /** Стартовая длина при респавне (апгрейд `startLength`). */
+  startLength: number;
+  /** Множитель неуязвимости щита (апгрейд `effects`). */
+  invulnScale: number;
+  /** Базовая скорость; `World` пересчитывает её при покупке апгрейда. */
+  baseSpeed: number;
   readonly baseTurnRate: number;
 
   score = 0;
@@ -64,9 +71,14 @@ export class Actor {
     });
     this.isPlayer = config.isPlayer;
     this.skinId = config.skinId ?? 0;
+    this.startLength = config.startLength ?? ACTOR_START_LENGTH;
+    this.invulnScale =
+      config.effectScale !== undefined && Number.isFinite(config.effectScale) && config.effectScale > 0
+        ? config.effectScale
+        : 1;
     this.baseSpeed = this.snake.speed;
     this.baseTurnRate = this.snake.turnRate;
-    this.effects = new PotionState();
+    this.effects = new PotionState(this.invulnScale);
   }
 
   get mass(): number {
@@ -115,7 +127,7 @@ export class Actor {
       speed: this.baseSpeed,
       turnRate: this.baseTurnRate,
       thickness: this.snake.thickness,
-      startLength: ACTOR_START_LENGTH,
+      startLength: this.startLength,
     });
     this.score = 0;
     this.kills = 0;

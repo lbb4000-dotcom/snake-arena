@@ -72,8 +72,8 @@ export class LootPool {
   readonly pool: Pool<LootItem>;
   readonly grid: SpatialHashGrid;
   readonly capacity: number;
-  readonly foodSet: FoodSet;
 
+  private foodSetValue: FoodSet;
   private readonly spawnPoint: { x: number; y: number };
   private readonly clampPoint: { x: number; y: number };
 
@@ -83,7 +83,7 @@ export class LootPool {
         `LootPool: capacity должна быть целым в [1, ${LOOT_GRID_CAPACITY}], получено ${capacity}`,
       );
     }
-    this.foodSet = foodSet;
+    this.foodSetValue = foodSet;
     this.capacity = capacity;
     this.pool = new Pool<LootItem>(
       capacity,
@@ -101,6 +101,15 @@ export class LootPool {
 
   get activeCount(): number {
     return this.pool.activeCount;
+  }
+
+  get foodSet(): FoodSet {
+    return this.foodSetValue;
+  }
+
+  /** Набор еды для новых предметов; уже созданные сохраняют свой вид. */
+  setFoodSet(foodSet: FoodSet): void {
+    this.foodSetValue = foodSet;
   }
 
   getItem(id: number): LootItem {
@@ -221,8 +230,8 @@ export class LootPool {
   }
 
   private crystalVariant(rng: Rng): number {
-    if (this.foodSet === 'neon') return rng.int(0, 2);
-    if (this.foodSet === 'fruits') return rng.int(0, 4);
+    if (this.foodSetValue === 'neon') return rng.int(0, 2);
+    if (this.foodSetValue === 'fruits') return rng.int(0, 4);
     return rng.int(0, 3);
   }
 }
