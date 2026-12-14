@@ -179,6 +179,15 @@ function makeEngine(): { engine: AudioEngine; context: FakeContext } {
   return { engine, context };
 }
 
+function envelopePeak(gain: FakeGain): number {
+  for (const call of gain.gain.calls) {
+    if (call.startsWith('exp:') && !call.startsWith('exp:0.0001')) {
+      return Number.parseFloat(call.slice(4));
+    }
+  }
+  return 0;
+}
+
 describe('AudioEngine: таблица сигналов и ленивый контекст', () => {
   it('SIGNAL_SOUND покрывает все 13 сигналов и ссылается на известные звуки', () => {
     expect(Object.keys(SIGNAL_SOUND).sort()).toEqual([...SIGNAL_KINDS].sort());
@@ -288,6 +297,33 @@ describe('AudioEngine: громкость и mute', () => {
     engine.setVolume(0.5);
     expect(engine.play('coin', { volume: 0 })).toBe(false);
     expect(context.oscillators).toHaveLength(0);
+  });
+
+  it('локальная громкость линейна и не умножается master-громкостью дважды', () => {
+    const { engine, context } = makeEngine();
+    expect(context.gains[0]?.gain.value).toBeCloseTo(0.8, 9);
+
+    expect(engine.play('ui-click', { volume: 1 })).toBe(true);
+    const first = context.gains[1] as FakeGain;
+    const peakOne = envelopePeak(first);
+    context.currentTime = 1;
+    expect(engine.play('ui-click', { volume: 0.5 })).toBe(true);
+    const half = context.gains[2] as FakeGain;
+    const peakHalf = envelopePeak(half);
+    expect(peakOne).toBeGreaterThan(0);
+    expect(peakOne / peakHalf).toBeCloseTo(2, 6);
+
+    engine.setVolume(0.4);
+    context.currentTime = 2;
+    expect(engine.play('ui-click', { volume: 1 })).toBe(true);
+    const quietMaster = context.gains[3] as FakeGain;
+    expect(envelopePeak(quietMaster)).toBeCloseTo(peakOne, 9);
+    expect(context.gains[0]?.gain.value).toBeCloseTo(0.4, 9);
+
+    engine.setMuted(true);
+    const before = context.oscillators.length;
+    expect(engine.play('ui-click', { volume: 1 })).toBe(false);
+    expect(context.oscillators).toHaveLength(before);
   });
 });
 

@@ -71,6 +71,8 @@ export interface RendererOptions {
   governor: AutoFpsGovernor;
   playerSkinId?: string;
   preset?: QualityPreset;
+  /** Демо `?santa=now`: Санта стартует в первом же кадре newyear. */
+  santaNow?: boolean;
 }
 
 export class Renderer {
@@ -145,7 +147,7 @@ export class Renderer {
     this.ctx = ctx;
     this.background = new ArenaBackground(ctx);
     this.arenaFx = new ArenaFx(ctx);
-    this.seasonal = new SeasonalAmbient(options.preset ?? 'auto');
+    this.seasonal = new SeasonalAmbient(options.preset ?? 'auto', options.santaNow ?? false);
     this.playerSkin = skinIndex(options.playerSkinId ?? DEFAULT_SKIN_ID);
     this.ctx.imageSmoothingEnabled = true;
   }

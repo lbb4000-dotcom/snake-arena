@@ -135,6 +135,10 @@ export interface BossBehavior {
   readonly behaviorSubStage: number;
   /** Внутренний зафиксированный угол прицела поведения (для stateHash). */
   readonly behaviorAimAngle: number;
+  /** Флаг «угол прицела зафиксирован» (Титан; у остальных false). */
+  readonly behaviorAimSet: boolean;
+  /** Флаг одноразового выброса стадии (Титан; у остальных false). */
+  readonly behaviorStageBurstDone: boolean;
   reset(boss: Boss): void;
   update(boss: Boss, ctx: BossContext, dt: number): void;
 }
@@ -341,6 +345,16 @@ export class Boss {
   /** Внутренний угол прицела поведения (для stateHash). */
   get behaviorAimAngle(): number {
     return this.behavior.behaviorAimAngle;
+  }
+
+  /** Зафиксирован ли внутренний угол прицела (Титан, для stateHash). */
+  get behaviorAimSet(): boolean {
+    return this.behavior.behaviorAimSet;
+  }
+
+  /** Одноразовый выброс стадии уже выполнен (Титан, для stateHash). */
+  get behaviorStageBurstDone(): boolean {
+    return this.behavior.behaviorStageBurstDone;
   }
 
   get phaseSpeedMultiplier(): number {

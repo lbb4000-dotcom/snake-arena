@@ -16,7 +16,16 @@ const STATIC_SPRITES = 21;
 const SKIN_SPRITES = 6;
 const BOSS_SPRITES = 6;
 const EFFECT_SPRITES = 10;
-const SEASONAL_SPRITES = 5;
+/** Сезонные ключи: снежинка, шапка, подарок, сани, лепесток, весенняя коробка. */
+export const SEASONAL_SPRITE_KEYS = [
+  'snowflake',
+  'santaHat',
+  'gift',
+  'santaSleigh',
+  'petal',
+  'springBox',
+] as const;
+const SEASONAL_SPRITES = SEASONAL_SPRITE_KEYS.length;
 const TOTAL_SPRITES =
   STATIC_SPRITES +
   SKINS.length * SKIN_SPRITES +
@@ -60,13 +69,14 @@ export interface EffectSprites {
   readonly arrow: AtlasSprite;
 }
 
-/** Сезонные хуки: снежинка, шапка, подарок, сани и лепесток. */
+/** Сезонные хуки: снежинка, шапка, подарок, сани, лепесток и весенняя коробка. */
 export interface SeasonalSprites {
   readonly snowflake: AtlasSprite;
   readonly santaHat: AtlasSprite;
   readonly gift: AtlasSprite;
   readonly santaSleigh: AtlasSprite;
   readonly petal: AtlasSprite;
+  readonly springBox: AtlasSprite;
 }
 
 function emptySprite(): AtlasSprite {
@@ -1152,6 +1162,35 @@ function paintSantaSleigh(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
+function paintSpringBox(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.52;
+  ctx.save();
+  ctx.shadowColor = '#8dffc0';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#2f9e68';
+  ctx.fillRect(cx - 28, cy - 18, 56, 38);
+  ctx.fillStyle = '#1f7a50';
+  ctx.fillRect(cx - 28, cy + 12, 56, 8);
+  ctx.fillStyle = '#ff8ec4';
+  ctx.fillRect(cx - 6, cy - 18, 12, 38);
+  ctx.fillRect(cx - 28, cy - 4, 56, 9);
+  ctx.fillStyle = '#48c986';
+  ctx.fillRect(cx - 32, cy - 24, 64, 12);
+  ctx.fillStyle = '#ffd1e8';
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(angle) * 10, cy - 28 + Math.sin(angle) * 6, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#ffd24a';
+  ctx.beginPath();
+  ctx.arc(cx, cy - 28, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function paintPetal(ctx: CanvasRenderingContext2D): void {
   const cx = ATLAS_CELL * 0.5;
   const cy = ATLAS_CELL * 0.5;
@@ -1207,6 +1246,7 @@ export class SpriteAtlas {
     gift: emptySprite(),
     santaSleigh: emptySprite(),
     petal: emptySprite(),
+    springBox: emptySprite(),
   };
 
   private foodSet: FoodSet;
@@ -1366,7 +1406,9 @@ export class SpriteAtlas {
     const santaSleigh = this.lastSprite();
     this.paint(paintPetal);
     const petal = this.lastSprite();
-    this.seasonal = { snowflake, santaHat, gift, santaSleigh, petal };
+    this.paint(paintSpringBox);
+    const springBox = this.lastSprite();
+    this.seasonal = { snowflake, santaHat, gift, santaSleigh, petal, springBox };
 
     if (this.cursor > rows * ATLAS_COLUMNS) {
       throw new Error(`SpriteAtlas: переполнение сетки (${this.cursor} > ${rows * ATLAS_COLUMNS})`);

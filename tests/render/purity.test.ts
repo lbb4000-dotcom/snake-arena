@@ -33,6 +33,7 @@ describe('Изоляция рендер-слоя', () => {
     const hud = await import('../../src/render/hud-format');
     const descriptors = await import('../../src/render/visual-descriptors');
     const ambient = await import('../../src/seasons/ambient');
+    const seasonalScene = await import('../../src/render/seasonal-scene');
     expect(typeof quality.AutoFpsGovernor).toBe('function');
     expect(typeof camera.Camera).toBe('function');
     expect(typeof lod.bodySegmentStep).toBe('function');
@@ -40,6 +41,7 @@ describe('Изоляция рендер-слоя', () => {
     expect(typeof hud.formatTimer).toBe('function');
     expect(typeof descriptors.bossVisual).toBe('function');
     expect(typeof ambient.seasonalParticleCount).toBe('function');
+    expect(typeof seasonalScene.SeasonalScene).toBe('function');
     for (const file of [
       'quality.ts',
       'camera.ts',
@@ -47,6 +49,7 @@ describe('Изоляция рендер-слоя', () => {
       'radar.ts',
       'hud-format.ts',
       'visual-descriptors.ts',
+      'seasonal-scene.ts',
     ]) {
       const text = read(join(RENDER, file));
       for (const forbidden of ['window.', 'document.', 'requestAnimationFrame(', 'performance.now(']) {

@@ -18,7 +18,7 @@ Web Audio без ассетов и сетевых загрузок, `Haptics` д
 | `src/save/settings.ts` | Чистые `setMute`, `setVolume`, `setVibration`, `setQuality` |
 | `src/ui/settings.ts` | `SettingsOverlay`, `SettingsHudButton`, `createSettingsShowcaseSave` |
 | `tests/game/signals.test.ts` | 18 тестов сигналов и их эмиссии `World` |
-| `tests/audio/synth.test.ts` | 14 тестов движка и таблицы звуков |
+| `tests/audio/synth.test.ts` | 16 тестов движка и таблицы звуков (15 из 4C2 + 1 A-1) |
 | `tests/audio/haptics.test.ts` | 8 тестов вибро-паттернов |
 | `tests/save/settings.test.ts` | 5 тестов чистых операций настроек |
 
@@ -135,6 +135,10 @@ class AudioEngine {
   создаёт. Исключение фабрики/`resume`/`close` перехватывается.
 - **Master gain**: один `GainNode` → `destination`; `setVolume`/`setMuted`
   плавно меняют его через `setTargetAtTime(target, now, 0.02)`.
+- **Локальная громкость без квадрата (A-1)**: `peak = SOUND_PEAKS[kind] ×
+  clampVolume(options.volume)`; master gain (`targetGain()`) применяется один
+  раз на выходе. Поэтому peak при `volume 1` и `0.5` относится 2:1, а mute/0
+  дают тишину и `play() === false`.
 - **Голоса**: не более `MAX_VOICES = 12` одновременно; учёт по кольцу
   `Float64Array` из 12 времён окончания без таймеров. Если для звука не
   хватает голосов, `play` возвращает `false`.
@@ -220,12 +224,15 @@ setQuality(data, quality): SaveData;    // неизвестный пресет �
 | Файл | Число | Покрытие |
 | --- | --- | --- |
 | `tests/game/signals.test.ts` | 18 | буфер: порядок, read/drain/clear, ёмкость 64, переполнение и `dropped`, NaN-санитизация, некорректная ёмкость; сигналы поедания (5 видов), отсутствие сигналов бота, kill/death, босс (hit/defeat), сундук, сирена, victory/defeat кампании, финиш блица, неизменность `stateHash` |
-| `tests/audio/synth.test.ts` | 14 | таблица `SIGNAL_SOUND` (13 сигналов), ленивый контекст до `unlock`, no-op без контекста/при исключении фабрики, клампы громкости, mute и плавный master gain, лимит 12 голосов, двойной coin, 4-нотное chest, noise-burst и один буфер шума, `value`-зависимая высота, `dispose`, все 15 звуков |
+| `tests/audio/synth.test.ts` | 16 | таблица `SIGNAL_SOUND` (13 сигналов), ленивый контекст до `unlock`, no-op без контекста/при исключении фабрики, клампы громкости, mute и плавный master gain, лимит 12 голосов, двойной coin, 4-нотное chest, noise-burst и один буфер шума, `value`-зависимая высота, `dispose`, все 15 звуков, линейность локальной громкости 2:1 и mute (A-1) |
 | `tests/audio/haptics.test.ts` | 8 | точные паттерны, инъекция функции, выключение, отсутствие API, исключение, `false`-ответ, node no-op, `SIGNAL_HAPTIC` |
 | `tests/save/settings.test.ts` | 5 | чистота и неизменность входа, клампы громкости, пресеты качества, сохранение остальных полей |
 
 `AutoFpsGovernor.setPreset` покрыт тестом в `tests/render/quality.test.ts`.
-Итого новых тестов 4C2: **58** (18 + 14 + 8 + 5 + 12 splash + 1 quality).
+Итого новых тестов 4C2: **59** (18 + 15 synth + 8 + 5 + 12 splash + 1 quality).
+Исправление A-1 добавило ещё 1 тест synth (итого в файле 16, аудио-слой 24
+вместе с 8 haptics). Общий прогон после 4fix — 418 тестов (47 файлов):
+415 passed + 3 skipped без `dist/`, 418 passed после сборки.
 
 ## 7. Отложено на этап 5
 

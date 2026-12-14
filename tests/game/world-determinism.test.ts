@@ -184,3 +184,129 @@ describe('World: полнота stateHash (M-3)', () => {
     expect(a.stateHash()).toBe(b.stateHash());
   });
 });
+
+describe('World: stateHash апгрейдов и флагов Титана (H-1)', () => {
+  it('startLength, speedScale, magnetScale, effectScale меняют stateHash', () => {
+    const base = new World({ seed: 701, botCount: 0, lootTarget: 0 });
+    const baseCopy = new World({ seed: 701, botCount: 0, lootTarget: 0 });
+    expect(base.stateHash()).toBe(baseCopy.stateHash());
+
+    const longer = new World({ seed: 701, botCount: 0, lootTarget: 0, startLength: 340 });
+    const faster = new World({ seed: 701, botCount: 0, lootTarget: 0, speedScale: 1.2 });
+    const magnet = new World({ seed: 701, botCount: 0, lootTarget: 0, magnetScale: 1.4 });
+    const effects = new World({ seed: 701, botCount: 0, lootTarget: 0, effectScale: 1.5 });
+
+    expect(longer.player.startLength).toBe(340);
+    expect(faster.player.baseSpeed).not.toBe(base.player.baseSpeed);
+    expect(effects.player.effects.durationScale).toBe(1.5);
+    expect(longer.stateHash()).not.toBe(base.stateHash());
+    expect(faster.stateHash()).not.toBe(base.stateHash());
+    expect(magnet.stateHash()).not.toBe(base.stateHash());
+    expect(effects.stateHash()).not.toBe(base.stateHash());
+  });
+
+  it('applyUpgradeEffects в рантайме меняет stateHash и поля игрока', () => {
+    const a = new World({ seed: 702, botCount: 0, lootTarget: 0 });
+    const b = new World({ seed: 702, botCount: 0, lootTarget: 0 });
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    a.applyUpgradeEffects({
+      startLength: 380,
+      speedScale: 1.16,
+      magnetScale: 1.32,
+      effectScale: 1.24,
+    });
+    expect(a.player.startLength).toBe(380);
+    expect(a.player.baseSpeed).toBeCloseTo(160 * 1.16, 9);
+    expect(a.player.effects.durationScale).toBeCloseTo(1.24, 9);
+    expect(a.stateHash()).not.toBe(b.stateHash());
+
+    b.applyUpgradeEffects({
+      startLength: 380,
+      speedScale: 1.16,
+      magnetScale: 1.32,
+      effectScale: 1.24,
+    });
+    expect(a.stateHash()).toBe(b.stateHash());
+  });
+
+  it('флаги Титана behaviorAimSet и behaviorStageBurstDone входят в stateHash', () => {
+    const a = new World({ seed: 703, botCount: 0, lootTarget: 0 });
+    const b = new World({ seed: 703, botCount: 0, lootTarget: 0 });
+    const bossA = a.spawnBoss(5, 1000, 0, 0);
+    const bossB = b.spawnBoss(5, 1000, 0, 0);
+    bossA.attackKind = 'telegraph';
+    bossB.attackKind = 'telegraph';
+    bossA.telegraph = 0;
+    bossB.telegraph = 0;
+    expect(a.stateHash()).toBe(b.stateHash());
+    expect(bossA.behaviorAimSet).toBe(false);
+    expect(bossA.behaviorStageBurstDone).toBe(false);
+
+    const ctx = {
+      arena: a.arena,
+      rng: a.rng,
+      player: a.player,
+      loot: a.loot,
+      effects: a.bossEffects,
+      time: a.time,
+    };
+    bossA.behavior.update(bossA, ctx, 0);
+    expect(bossA.behaviorAimSet).toBe(true);
+    expect(bossB.behaviorAimSet).toBe(false);
+    expect(a.stateHash()).not.toBe(b.stateHash());
+  });
+
+  it('behaviorStageBurstDone Титана меняет stateHash отдельно от позиции', () => {
+    const a = new World({ seed: 704, botCount: 0, lootTarget: 0 });
+    const b = new World({ seed: 704, botCount: 0, lootTarget: 0 });
+    const bossA = a.spawnBoss(5, 1000, 0, 0);
+    const bossB = b.spawnBoss(5, 1000, 0, 0);
+    const ctxA: BossContext = {
+      arena: a.arena,
+      rng: a.rng,
+      player: a.player,
+      loot: a.loot,
+      effects: a.bossEffects,
+      time: 0,
+    };
+    const ctxB: BossContext = {
+      arena: b.arena,
+      rng: b.rng,
+      player: b.player,
+      loot: b.loot,
+      effects: b.bossEffects,
+      time: 0,
+    };
+    const dt = 1 / 60;
+    let step = 0;
+    while (step < 1200 && bossA.behaviorStage < 2) {
+      ctxA.time = step * dt;
+      ctxB.time = step * dt;
+      bossA.behavior.update(bossA, ctxA, dt);
+      bossB.behavior.update(bossB, ctxB, dt);
+      step++;
+    }
+    expect(bossA.behaviorStage).toBe(2);
+    expect(bossB.behaviorStage).toBe(2);
+    expect(bossA.behaviorStageBurstDone).toBe(false);
+    expect(bossB.behaviorStageBurstDone).toBe(false);
+    a.bossEffects.clear();
+    b.bossEffects.clear();
+    bossA.attackKind = 'swarm';
+    bossB.attackKind = 'swarm';
+    bossA.telegraph = 0;
+    bossB.telegraph = 0;
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    ctxA.time = 12.1;
+    bossA.behavior.update(bossA, ctxA, 0);
+    expect(bossA.behaviorStageBurstDone).toBe(true);
+    expect(bossB.behaviorStageBurstDone).toBe(false);
+    a.bossEffects.clear();
+    b.bossEffects.clear();
+    bossA.attackKind = 'swarm';
+    bossB.attackKind = 'swarm';
+    expect(a.stateHash()).not.toBe(b.stateHash());
+  });
+});

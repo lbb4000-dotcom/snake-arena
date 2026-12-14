@@ -18,18 +18,46 @@ export interface SeasonalAmbientQuality {
   readonly particleLimit?: number;
 }
 
+/**
+ * Общий выключатель сезонных эффектов (частицы, Санта, подарки, коробки).
+ * Скалярная форма нужна горячему пути: объект качества не создаётся в кадре.
+ */
+export function seasonalEffectsEnabled(
+  season: ActiveSeason,
+  preset: QualityPreset,
+  renderScale: number,
+  particleLimit?: number,
+): boolean {
+  if (season === 'none') return false;
+  if (preset === 'econom') return false;
+  if (!Number.isFinite(renderScale) || renderScale < SEASONAL_MIN_SCALE) return false;
+  return particleLimit === undefined || particleLimit > 0;
+}
+
 /** 0 при 'none'/econom/низком renderScale, иначе база × scale с потолком. */
 export function seasonalParticleCount(
   season: ActiveSeason,
   quality: SeasonalAmbientQuality,
 ): number {
-  if (season === 'none') return 0;
-  if (quality.preset === 'econom') return 0;
-  const scale = quality.renderScale;
-  if (!Number.isFinite(scale) || scale < SEASONAL_MIN_SCALE) return 0;
+  return seasonalParticleCountFor(
+    season,
+    quality.preset,
+    quality.renderScale,
+    quality.particleLimit,
+  );
+}
+
+/** Скалярная форма для горячего пути: без объекта качества в кадре. */
+export function seasonalParticleCountFor(
+  season: ActiveSeason,
+  preset: QualityPreset,
+  renderScale: number,
+  particleLimit?: number,
+): number {
+  if (!seasonalEffectsEnabled(season, preset, renderScale, particleLimit)) return 0;
   const base = season === 'newyear' ? SEASONAL_NEWYEAR_BASE : SEASONAL_SPRING_BASE;
-  const scaled = Math.round(base * Math.min(1, scale));
-  const cap = quality.particleLimit === undefined ? SEASONAL_MAX_PARTICLES : quality.particleLimit;
+  const scaled = Math.round(base * Math.min(1, renderScale));
+  const cap = particleLimit === undefined ? SEASONAL_MAX_PARTICLES : particleLimit;
   return Math.max(0, Math.min(SEASONAL_MAX_PARTICLES, scaled, cap));
 }
 
@@ -38,5 +66,20 @@ export function seasonalHatEnabled(
   season: ActiveSeason,
   quality: SeasonalAmbientQuality,
 ): boolean {
-  return season === 'newyear' && seasonalParticleCount(season, quality) > 0;
+  return seasonalHatEnabledFor(
+    season,
+    quality.preset,
+    quality.renderScale,
+    quality.particleLimit,
+  );
+}
+
+/** Скалярная форма seasonalHatEnabled для рендерера (без аллокаций). */
+export function seasonalHatEnabledFor(
+  season: ActiveSeason,
+  preset: QualityPreset,
+  renderScale: number,
+  particleLimit?: number,
+): boolean {
+  return season === 'newyear' && seasonalParticleCountFor(season, preset, renderScale, particleLimit) > 0;
 }

@@ -302,8 +302,9 @@ export class AudioEngine {
     const master = this.masterValue;
     if (context === null || master === null) return false;
 
-    const level = this.targetGain() * clampVolume(options.volume ?? 1);
-    if (level <= 0) return false;
+    if (this.targetGain() <= 0) return false;
+    const localVolume = clampVolume(options.volume ?? 1);
+    if (localVolume <= 0) return false;
 
     const now = context.currentTime;
     const duration = SOUND_DURATIONS[kind];
@@ -312,7 +313,7 @@ export class AudioEngine {
     }
     const value =
       options.value !== undefined && Number.isFinite(options.value) ? options.value : 0;
-    const peak = SOUND_PEAKS[kind] * level;
+    const peak = SOUND_PEAKS[kind] * localVolume;
 
     try {
       this.playSound(context, master, kind, now, peak, value);

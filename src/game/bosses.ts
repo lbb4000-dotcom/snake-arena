@@ -523,6 +523,14 @@ class IronRamBehavior implements BossBehavior {
     return this.aimAngle;
   }
 
+  get behaviorAimSet(): boolean {
+    return false;
+  }
+
+  get behaviorStageBurstDone(): boolean {
+    return false;
+  }
+
   reset(boss: Boss): void {
     this.state = 'idle';
     this.timer = IRON_RAM_COOLDOWN;
@@ -613,6 +621,14 @@ class ToxicHydraBehavior implements BossBehavior {
     return 0;
   }
 
+  get behaviorAimSet(): boolean {
+    return false;
+  }
+
+  get behaviorStageBurstDone(): boolean {
+    return false;
+  }
+
   reset(boss: Boss): void {
     this.timer = 0;
     boss.attackKind = 'puddle';
@@ -655,6 +671,14 @@ class SwarmQueenBehavior implements BossBehavior {
 
   get behaviorAimAngle(): number {
     return 0;
+  }
+
+  get behaviorAimSet(): boolean {
+    return false;
+  }
+
+  get behaviorStageBurstDone(): boolean {
+    return false;
   }
 
   reset(boss: Boss): void {
@@ -717,6 +741,14 @@ class MiragePhantomBehavior implements BossBehavior {
     return 0;
   }
 
+  get behaviorAimSet(): boolean {
+    return false;
+  }
+
+  get behaviorStageBurstDone(): boolean {
+    return false;
+  }
+
   constructor() {
     this.point = { x: 0, y: 0 };
   }
@@ -777,6 +809,14 @@ class IceEmperorBehavior implements BossBehavior {
     return 0;
   }
 
+  get behaviorAimSet(): boolean {
+    return false;
+  }
+
+  get behaviorStageBurstDone(): boolean {
+    return false;
+  }
+
   reset(boss: Boss): void {
     this.timer = 0;
     boss.attackKind = 'projectile';
@@ -835,6 +875,14 @@ class NeonTitanBehavior implements BossBehavior {
 
   get behaviorAimAngle(): number {
     return this.aimAngle;
+  }
+
+  get behaviorAimSet(): boolean {
+    return this.aimSet;
+  }
+
+  get behaviorStageBurstDone(): boolean {
+    return this.stageBurstDone;
   }
 
   constructor() {

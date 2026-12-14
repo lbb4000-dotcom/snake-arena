@@ -1243,6 +1243,10 @@ export class World {
       hash = this.mix(hash, actor.snake.length);
       hash = this.mix(hash, actor.snake.speed);
       hash = this.mix(hash, actor.snake.turnRate);
+      hash = this.mix(hash, actor.baseSpeed);
+      hash = this.mix(hash, actor.startLength);
+      hash = this.mix(hash, actor.invulnScale);
+      hash = this.mix(hash, actor.effects.durationScale);
       hash = this.mix(hash, actor.score);
       hash = this.mix(hash, actor.kills);
       hash = this.mix(hash, actor.energy);
@@ -1260,6 +1264,12 @@ export class World {
         hash = this.mix(hash, actor.effects.timers[k] as number);
       }
     }
+    hash = this.mix(hash, this.upgradeState.startLength);
+    hash = this.mix(hash, this.upgradeState.speedScale);
+    hash = this.mix(hash, this.upgradeState.magnetScale);
+    hash = this.mix(hash, this.upgradeState.effectScale);
+    hash = this.mix(hash, this.magnetSystem.radius);
+    hash = this.mix(hash, this.magnetSystem.maxSpeed);
     const loot = this.loot;
     for (let i = 0; i < loot.capacity; i++) {
       const item = loot.pool.getAt(i);
@@ -1351,6 +1361,8 @@ export class World {
       hash = this.mix(hash, boss.behaviorSubTimer);
       hash = this.mix(hash, boss.behaviorSubStage);
       hash = this.mix(hash, boss.behaviorAimAngle);
+      hash = this.mix(hash, boss.behaviorAimSet ? 1 : 0);
+      hash = this.mix(hash, boss.behaviorStageBurstDone ? 1 : 0);
       hash = this.mix(hash, boss.snake.x);
       hash = this.mix(hash, boss.snake.y);
       hash = this.mix(hash, boss.snake.angle);

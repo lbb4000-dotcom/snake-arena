@@ -4,8 +4,8 @@
 браузерный слой Canvas 2D и базовый ввод. Этап 4Б добавляет read-only
 визуальные геттеры `World`, атласные визуалы всех шести боссов и их атак,
 лужи/снаряды/змеёнышей/мины, кольцо сундука, Bounty, сжатие, радар лута,
-мини-карту, сезонные частицы и шапочки, расширенный HUD и детерминированные
-демо-сцены для скриншотов. Гараж и `localStorage` добавлены в 4C1, звук,
+мини-карту, сезонные частицы и шапочки, Санту с подарками и весенние коробки,
+расширенный HUD и детерминированные демо-сцены для скриншотов. Гараж и `localStorage` добавлены в 4C1, звук,
 вибро, настройки и splash — в 4C2 (`docs/audio-api.md`, `docs/splash-api.md`);
 Capacitor/APK остаются на этапах 5–6.
 
@@ -19,7 +19,7 @@ Capacitor/APK остаются на этапах 5–6.
 - `src/seasons/ambient.ts` — чистый расчёт числа сезонных частиц и шапочек.
 - Чистые модули рендера (тестируются в node, без `window`/`document`):
   `quality.ts`, `camera.ts`, `lod.ts`, `radar.ts`, `hud-format.ts`,
-  `visual-descriptors.ts`, `../seasons/ambient.ts`.
+  `visual-descriptors.ts`, `seasonal-scene.ts`, `../seasons/ambient.ts`.
 - Браузерные модули: `atlas.ts`, `background.ts`, `arena-fx.ts`,
   `minimap.ts`, `seasonal.ts`, `renderer.ts`, `loop.ts`, `input-basic.ts`,
   `app.ts`, `brand.ts`.
@@ -50,7 +50,7 @@ Capacitor/APK остаются на этапах 5–6.
 
 ## Атлас (atlas.ts)
 
-- Один offscreen canvas: сетка `12` колонок, `138` спрайтов (12 строк),
+- Один offscreen canvas: сетка `12` колонок, `139` спрайтов (12 строк),
   итоговый размер `1152 × 1152` (ячейка 96 px), строится один раз;
   `rebuild(foodSet)` — при смене набора еды.
 - Спрайты:
@@ -61,7 +61,8 @@ Capacitor/APK остаются на этапах 5–6.
     кристаллы Императора, неоновое кольцо Титана);
   - 10 эффектов: `beam` (телеграф), `puddle`, `projectile`, `mine`, `spark`,
     `chest`, `chestGlow`, `crown`, `armor`, `arrow`;
-  - 5 сезонных: `snowflake`, `santaHat`, `gift`, `santaSleigh`, `petal`;
+  - 6 сезонных: `snowflake`, `santaHat`, `gift`, `santaSleigh`, `petal`,
+    `springBox` (зелёно-розовая весенняя коробка с цветком);
   - 66 скиновых: 11 скинов × (3 тела, свечение, акцент, глаз);
     у Artem Edition акцент `triangles` — крупный (≈70% ячейки) непрозрачный
     треугольник `#35d8ff` с белым контуром и светлой внутренней вставкой.
@@ -91,7 +92,8 @@ Capacitor/APK остаются на этапах 5–6.
    обновление сезонного ambient, скан куч лута для мини-карты/радара;
 2. заливка `#050816`, фон-паттерн, граница арены (2 дуги);
 3. `ArenaFx.drawCompression` — красноватая кромка сжатия по паттерну
-   (паттерн создан один раз в конструкторе);
+   (паттерн и его `createRadialGradient` созданы один раз в конструкторе
+   `ArenaFx` при сборке `Renderer`, вне кадра; в кадре только `stroke`);
 4. лужи Гидры/Титана (атласный спрайт, пульс, полупрозрачность, вращение);
 5. телеграф Тарана/Титана: спрайт `beam` длиной ~700–900 px по `aimAngle`,
    ширина/яркость/пульс зависят от `telegraph`;
@@ -114,6 +116,10 @@ Capacitor/APK остаются на этапах 5–6.
 16. стрелки радара лута (только при активном зелье);
 17. мини-карта (`minimap.ts`);
 18. HUD и баннеры.
+
+Сезонная сцена (`seasonal-scene.ts`) рисуется в экранных координатах после
+частиц: весенние коробки с лепестками, падающие подарки, Санта поверх них.
+В кадре только `drawImage`; объекты сцены предсозданы.
 
 В `renderer.ts` нет `shadowBlur`, `createRadialGradient`, `.map/.filter/.slice`;
 дуг ровно 2 (граница арены). Единичные индикаторы с дугами вынесены в
@@ -161,12 +167,27 @@ Capacitor/APK остаются на этапах 5–6.
   `0` для `none`, `econom` или `renderScale < 0.85` (включая NaN);
   `newyear` — до 96, `spring` — до 72, масштабируется `renderScale`
   (на 0.85: 82 и 61) и ограничивается `particleLimit` Auto-FPS.
+- Скалярные варианты `seasonalEffectsEnabled(season, preset, renderScale,
+  particleLimit?)`, `seasonalParticleCountFor(...)` и
+  `seasonalHatEnabledFor(...)` не создают объект качества в кадре.
 - `seasonalHatEnabled` — шапочки Деда Мороза только в `newyear` при живом
   ambient. `SeasonalAmbient` (render/seasonal.ts) — до 96 предсозданных
   частиц, детерминированный сид, экранные координаты; снег в newyear, лепестки
-  в spring; 0 частиц при деградации/Econom.
+  в spring; 0 частиц при деградации/Econom. `hatsEnabled` кэшируется в
+  `update()`, поэтому геттер не аллоцирует на каждой змейке.
+- **Сцена S-1** (`seasonal-scene.ts`, чистая модель без DOM):
+  `newyear` — Санта на `santaSleigh` раз в 18–25 с (сид сцены), пролёт
+  4.4–5.2 с, 3–5 подарков `gift`, падение с ускорением и плавное затухание;
+  `spring` — волны из 2–3 коробок `springBox` каждые 8–12 с, жизнь 6.4–7.3 с,
+  вокруг рисуются 3 лепестка `petal`. В `update()` нет аллокаций: массивы
+  `gifts` (8) и `boxes` (3), объекты Санты/подарков/коробок созданы один раз.
+  При `seasonalEffectsEnabled() === false` (none/econom/scale < 0.85) сцена
+  очищается и не рисуется.
 - Шапки рисуются на головах змеек и боссов с поворотом по курсу.
-- Спрайты `gift` и `santaSleigh` — задел (хук-спрайты без игровой логики).
+- Демо: `?season=newyear&santa=now` — Санта стартует с прогрессом 0.18 уже в
+  первом кадре (видны сани и подарки); `?season=spring&ui=none` — весенние
+  коробки. Игровая логика/баланс не меняются: подарки и коробки не спавнят
+  лут и не дают наград.
 - `seasonalAmbientEnabled` из `config.ts` сохранён для OTA-переключателя.
 
 ## Демо-режимы и query-параметры
@@ -177,6 +198,7 @@ Capacitor/APK остаются на этапах 5–6.
 | --- | --- | --- |
 | `quality` | `auto` (по умолч.), `econom`, `ultra` | пресет качества и Auto-FPS |
 | `season` | `none` (по умолч.), `newyear`, `spring` | `setActiveSeason` |
+| `santa` | `now` | первый пролёт Санты сразу (`newyear`) |
 | `skin` | id из `SKINS` (напр. `legend-artem`) | скин игрока; неизвестный → `common-emerald` |
 | `food` | `crystals` (по умолч.), `neon`, `fruits` | `WorldOptions.foodSet` и атлас |
 | `demo` | `boss`, `hydra`, `campaign`, `event` | детерминированная сцена |
@@ -239,6 +261,18 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars \
 `renderScale < 0.85` сезонные частицы по правилу отключаются (0 частиц),
 поэтому снимок с `--virtual-time-budget` после деградации остаётся без снега.
 
+Скриншоты исправлений 4fix (`reports/stage4fix/`, 1280×800):
+
+| Файл | Сцена | Цветов (Pillow) |
+| --- | --- | --- |
+| `newyear-santa.png` | `?season=newyear&santa=now` (+`skipSplash=1`): сани, 3–5 подарков, снег | 32 123 |
+| `artem.png` | `?skin=legend-artem&season=none` (+`skipSplash=1`): голубые треугольники, 363 px по методике `garage-api.md` | 19 746 |
+
+`newyear-santa.png` снят через CDP в реальном времени (~2.1 с), пока
+`renderScale` = 0.85 (порог включения сезонных эффектов); при 0.72 сцена
+отключается. Старый `reports/stage4b/verify/artem.png` снят до усиления
+узора и не является актуальным.
+
 Замер среднего кадра в headless Chrome (`--disable-gpu`, программный
 рендер, 1280×800) по `window.__snakeArenaStats`: **31.48 мс (31.8 FPS),
 renderScale 0.72** на `?demo=boss` после 180 измеренных кадров. Это ориентир
@@ -259,7 +293,16 @@ renderScale 0.72** на `?demo=boss` после 180 измеренных кад�
   босса/телеграф/afterimage, счётчики луж/снарядов/змеёнышей/мин и их
   совпадение с пулами, события (сундук, охота, сжатие, радар), HUD
   (classic/treasure/campaign, броня босса), переиспользование объектов.
-- `tests/render/purity.test.ts` расширен проверкой чистых модулей 4Б.
+- `tests/render/purity.test.ts` расширен проверкой чистых модулей 4Б
+  (включая `seasonal-scene.ts`).
+- `tests/render/seasonal-scene.test.ts` (10) — Санта в интервале 18–25 с,
+  3–5 подарков и исчезновение, весенние коробки и повторные волны,
+  Econom/scale < 0.85, zero-GC (переиспользование объектов), спрайты атласа.
+- `tests/game/world-determinism.test.ts` (+4) — `stateHash` учитывает
+  `startLength`/`speedScale`/`magnetScale`/`effectScale`, рантайм
+  `applyUpgradeEffects` и флаги Титана `behaviorAimSet` /
+  `behaviorStageBurstDone`; `tests/audio/synth.test.ts` (+1) — линейность
+  локальной громкости. Всего после 4fix — 418 тестов (47 файлов).
 
 ## Отложено
 
@@ -268,5 +311,5 @@ renderScale 0.72** на `?demo=boss` после 180 измеренных кад�
   счётчик комбо для готового звука `combo`.
 - **5–6**: OTA-обновления (`src/updater/`), Capacitor APK, иконки Android,
   Release Gate.
-- Тряска камеры, полноценная игровая логика Санты/подарков и весенних
-  коробок, выбор сезона из меню (пока только конфиг/query/OTA-хук).
+- Тряска камеры, игровые награды Санты/подарков и весенних коробок (сейчас
+  это визуальный хук), выбор сезона из меню (пока только конфиг/query/OTA-хук).
