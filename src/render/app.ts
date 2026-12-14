@@ -1,9 +1,16 @@
 /**
- * Сборка браузерного приложения этапа 4А: canvas, World (classic, 15 ботов,
- * 520 лута), ввод, камера, атлас, рендерер и фиксированный цикл.
+ * Сборка браузерного приложения этапа 4Б: canvas, World, ввод, камера,
+ * атлас, рендерер и фиксированный цикл. Query-параметры:
+ * ?quality=auto|econom|ultra, ?season=none|newyear|spring,
+ * ?skin=<id скина>, ?food=crystals|neon|fruits,
+ * ?demo=boss|hydra|campaign|event — детерминированные демо-сцены.
  */
 import { World } from '../game';
-import { DEFAULT_SKIN_ID } from '../game/skins';
+import type { GameMode, WorldOptions } from '../game';
+import type { FoodSet } from '../game/loot';
+import { DEFAULT_SKIN_ID, getSkin } from '../game/skins';
+import { ACTIVE_SEASONS, setActiveSeason } from '../seasons/config';
+import type { ActiveSeason } from '../seasons/config';
 import { SpriteAtlas } from './atlas';
 import { Camera } from './camera';
 import type { CameraPoint } from './camera';
@@ -14,8 +21,10 @@ import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.1';
 export const DEFAULT_SEED = 20261214;
+
+export type DemoMode = 'none' | 'boss' | 'hydra' | 'campaign' | 'event';
 
 export interface AppHandle {
   readonly world: World;
@@ -26,10 +35,111 @@ export interface AppHandle {
   destroy(): void;
 }
 
+function queryValue(search: string, key: string): string | null {
+  return new URLSearchParams(search).get(key);
+}
+
 function resolvePreset(search: string): QualityPreset {
-  const value = new URLSearchParams(search).get('quality');
+  const value = queryValue(search, 'quality');
   if (value === 'econom' || value === 'ultra' || value === 'auto') return value;
   return 'auto';
+}
+
+function resolveSeason(search: string): ActiveSeason {
+  const value = queryValue(search, 'season');
+  if (value !== null && (ACTIVE_SEASONS as readonly string[]).includes(value)) {
+    return value as ActiveSeason;
+  }
+  return 'none';
+}
+
+function resolveSkin(search: string): string {
+  const value = queryValue(search, 'skin');
+  if (value === null || value === '') return DEFAULT_SKIN_ID;
+  try {
+    getSkin(value);
+    return value;
+  } catch {
+    return DEFAULT_SKIN_ID;
+  }
+}
+
+function resolveFoodSet(search: string): FoodSet {
+  const value = queryValue(search, 'food');
+  if (value === 'crystals' || value === 'neon' || value === 'fruits') return value;
+  return 'crystals';
+}
+
+function resolveDemo(search: string): DemoMode {
+  const value = queryValue(search, 'demo');
+  if (value === 'boss' || value === 'hydra' || value === 'campaign' || value === 'event') {
+    return value;
+  }
+  return 'none';
+}
+
+function placePlayer(world: World, x: number, y: number, angle: number): void {
+  const player = world.player;
+  player.snake.reset({
+    x,
+    y,
+    angle,
+    speed: player.baseSpeed,
+    turnRate: player.baseTurnRate,
+    thickness: player.snake.thickness,
+    startLength: player.snake.length,
+  });
+  player.alive = true;
+  player.respawnIn = 0;
+  player.invulnUntil = 99999;
+}
+
+function stepFor(world: World, seconds: number): void {
+  const steps = Math.max(1, Math.round(seconds * 60));
+  for (let i = 0; i < steps; i++) world.step(1 / 60);
+}
+
+/** Детерминированная подготовка демо-сцены; возвращает true для заморозки. */
+function setupDemo(world: World, demo: DemoMode): boolean {
+  if (demo === 'boss') {
+    placePlayer(world, 0, 0, 0);
+    world.spawnBoss(0, 430, -40, Math.PI);
+    world.player.invulnUntil = 99999;
+    world.bossEffects.spawnPuddle(-300, -200, 0);
+    world.bossEffects.spawnPuddle(-180, 250, 0);
+    world.mines.spawnAt(250, 230, 0);
+    world.mines.spawnAt(-330, 70, 0);
+    stepFor(world, 0.3);
+    return true;
+  }
+  if (demo === 'hydra') {
+    placePlayer(world, 0, 0, 0);
+    const angle = Math.atan2(0 - -300, 0 - 1000);
+    world.spawnBoss(1, 1000, -300, angle);
+    world.player.invulnUntil = 99999;
+    stepFor(world, 6);
+    return true;
+  }
+  if (demo === 'campaign') {
+    placePlayer(world, 0, 0, 0);
+    world.player.snake.grow(200);
+    world.player.invulnUntil = 99999;
+    stepFor(world, 0.5);
+    return true;
+  }
+  if (demo === 'event') {
+    placePlayer(world, 0, 0, 0);
+    world.startEvent('chest');
+    const chest = world.chestState;
+    const chestX = chest.x;
+    const chestY = chest.y;
+    for (let i = 0; i < 66; i++) {
+      placePlayer(world, chestX - 24, chestY, 0);
+      world.step(1 / 60);
+    }
+    return true;
+  }
+  return false;
 }
 
 export function startApp(root: HTMLElement): AppHandle {
@@ -63,17 +173,29 @@ export function startApp(root: HTMLElement): AppHandle {
 
   root.append(canvas, brand, hint);
 
-  const preset = resolvePreset(window.location.search);
+  const search = window.location.search;
+  const preset = resolvePreset(search);
+  const season = resolveSeason(search);
+  setActiveSeason(season);
+  const skinId = resolveSkin(search);
+  const foodSet = resolveFoodSet(search);
+  const demo = resolveDemo(search);
+  const mode: GameMode = demo === 'campaign' ? 'campaign' : 'classic';
+
   const governor = new AutoFpsGovernor(
     initialQualityIndex(preset),
     preset === 'econom' ? initialQualityIndex(preset) : 0,
   );
-  const world = new World({
+  const worldOptions: WorldOptions = {
     seed: DEFAULT_SEED,
-    mode: 'classic',
+    mode,
     botCount: 15,
     lootTarget: 520,
-  });
+    foodSet,
+  };
+  if (mode === 'campaign') worldOptions.campaignLevel = 2;
+  const world = new World(worldOptions);
+
   const camera = new Camera();
   const atlas = new SpriteAtlas(world.foodSet);
   const renderer = new Renderer({
@@ -82,8 +204,10 @@ export function startApp(root: HTMLElement): AppHandle {
     atlas,
     camera,
     governor,
-    playerSkinId: DEFAULT_SKIN_ID,
+    playerSkinId: skinId,
+    preset,
   });
+  const frozen = setupDemo(world, demo);
   const input = new BasicInput();
   input.attach(canvas);
 
@@ -94,6 +218,7 @@ export function startApp(root: HTMLElement): AppHandle {
   const loop = new GameLoop(
     {
       update: (dt) => {
+        if (frozen) return;
         const player = world.player;
         if (player.alive) {
           camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
@@ -121,8 +246,9 @@ export function startApp(root: HTMLElement): AppHandle {
   loop.start();
 
   console.info(
-    `[snake-arena] ${APP_VERSION} · classic · actors=${world.actors.length} · loot=${world.loot.activeCount} · ` +
-      `skin=${DEFAULT_SKIN_ID} · preset=${preset}`,
+    `[snake-arena] ${APP_VERSION} · ${mode} · demo=${demo} · actors=${world.actors.length} · ` +
+      `loot=${world.loot.activeCount} · skin=${skinId} · food=${foodSet} · season=${season} · ` +
+      `preset=${preset}${frozen ? ' · frozen' : ''}`,
   );
 
   return {

@@ -29,14 +29,33 @@ describe('Изоляция рендер-слоя', () => {
     const quality = await import('../../src/render/quality');
     const camera = await import('../../src/render/camera');
     const lod = await import('../../src/render/lod');
+    const radar = await import('../../src/render/radar');
+    const hud = await import('../../src/render/hud-format');
+    const descriptors = await import('../../src/render/visual-descriptors');
+    const ambient = await import('../../src/seasons/ambient');
     expect(typeof quality.AutoFpsGovernor).toBe('function');
     expect(typeof camera.Camera).toBe('function');
     expect(typeof lod.bodySegmentStep).toBe('function');
-    for (const file of ['quality.ts', 'camera.ts', 'lod.ts']) {
+    expect(typeof radar.LootHeapScanner).toBe('function');
+    expect(typeof hud.formatTimer).toBe('function');
+    expect(typeof descriptors.bossVisual).toBe('function');
+    expect(typeof ambient.seasonalParticleCount).toBe('function');
+    for (const file of [
+      'quality.ts',
+      'camera.ts',
+      'lod.ts',
+      'radar.ts',
+      'hud-format.ts',
+      'visual-descriptors.ts',
+    ]) {
       const text = read(join(RENDER, file));
       for (const forbidden of ['window.', 'document.', 'requestAnimationFrame(', 'performance.now(']) {
         expect(text, `${file} содержит ${forbidden}`).not.toContain(forbidden);
       }
+    }
+    const ambientText = read(join(SEASONS, 'ambient.ts'));
+    for (const forbidden of ['window.', 'document.', 'requestAnimationFrame(']) {
+      expect(ambientText, `ambient.ts содержит ${forbidden}`).not.toContain(forbidden);
     }
   });
 

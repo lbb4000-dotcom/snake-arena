@@ -6,11 +6,22 @@
  */
 import { SKINS } from '../game/skins';
 import type { FoodSet } from '../game/loot';
+import { BOSS_VISUALS } from './visual-descriptors';
+import type { BossVisualDescriptor } from './visual-descriptors';
 
 export const ATLAS_CELL = 96;
-export const ATLAS_COLUMNS = 8;
+export const ATLAS_COLUMNS = 12;
 const STATIC_SPRITES = 21;
 const SKIN_SPRITES = 6;
+const BOSS_SPRITES = 6;
+const EFFECT_SPRITES = 10;
+const SEASONAL_SPRITES = 5;
+const TOTAL_SPRITES =
+  STATIC_SPRITES +
+  SKINS.length * SKIN_SPRITES +
+  BOSS_VISUALS.length * BOSS_SPRITES +
+  EFFECT_SPRITES +
+  SEASONAL_SPRITES;
 
 export interface AtlasSprite {
   readonly x: number;
@@ -24,6 +35,41 @@ export interface SkinSprites {
   readonly glow: AtlasSprite;
   readonly accent: AtlasSprite;
   readonly eye: AtlasSprite;
+}
+
+/** Тело, свечение, глаз и уникальная деталь каждого из шести боссов. */
+export interface BossSprites {
+  readonly body: readonly AtlasSprite[];
+  readonly glow: AtlasSprite;
+  readonly eye: AtlasSprite;
+  readonly detail: AtlasSprite;
+}
+
+/** Спрайты атак, событий и индикаторов. */
+export interface EffectSprites {
+  readonly beam: AtlasSprite;
+  readonly puddle: AtlasSprite;
+  readonly projectile: AtlasSprite;
+  readonly mine: AtlasSprite;
+  readonly spark: AtlasSprite;
+  readonly chest: AtlasSprite;
+  readonly chestGlow: AtlasSprite;
+  readonly crown: AtlasSprite;
+  readonly armor: AtlasSprite;
+  readonly arrow: AtlasSprite;
+}
+
+/** Сезонные хуки: снежинка, шапка, подарок, сани и лепесток. */
+export interface SeasonalSprites {
+  readonly snowflake: AtlasSprite;
+  readonly santaHat: AtlasSprite;
+  readonly gift: AtlasSprite;
+  readonly santaSleigh: AtlasSprite;
+  readonly petal: AtlasSprite;
+}
+
+function emptySprite(): AtlasSprite {
+  return { x: 0, y: 0, w: ATLAS_CELL, h: ATLAS_CELL };
 }
 
 type Paint = (ctx: CanvasRenderingContext2D) => void;
@@ -472,6 +518,511 @@ function paintEye(ctx: CanvasRenderingContext2D, iris: string): void {
   ctx.restore();
 }
 
+function paintBossDetail(ctx: CanvasRenderingContext2D, descriptor: BossVisualDescriptor): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = descriptor.accent;
+  ctx.shadowBlur = 10;
+  switch (descriptor.pattern) {
+    case 'plates': {
+      ctx.fillStyle = 'rgba(24, 36, 52, 0.92)';
+      ctx.strokeStyle = descriptor.accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 30, cy - 20);
+      ctx.lineTo(cx + 6, cy - 26);
+      ctx.lineTo(cx + 28, cy - 4);
+      ctx.lineTo(cx + 10, cy + 20);
+      ctx.lineTo(cx - 26, cy + 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = descriptor.accent;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.arc(cx - 18 + i * 12, cy - 6 + (i % 2) * 12, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'drops': {
+      ctx.fillStyle = descriptor.accent;
+      const drops = [
+        [-20, -14, 8],
+        [8, -22, 6],
+        [18, 4, 9],
+        [-8, 18, 7],
+      ] as const;
+      for (const drop of drops) {
+        ctx.beginPath();
+        ctx.arc(cx + drop[0], cy + drop[1], drop[2], 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(4, 20, 10, 0.6)';
+      ctx.beginPath();
+      ctx.arc(cx - 17, cy - 17, 3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'crown': {
+      ctx.fillStyle = '#ffd24a';
+      ctx.strokeStyle = '#fff2b0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 28, cy + 10);
+      ctx.lineTo(cx - 30, cy - 18);
+      ctx.lineTo(cx - 14, cy - 2);
+      ctx.lineTo(cx, cy - 24);
+      ctx.lineTo(cx + 14, cy - 2);
+      ctx.lineTo(cx + 30, cy - 18);
+      ctx.lineTo(cx + 28, cy + 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = descriptor.accent;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 2, 5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'ghost': {
+      ctx.globalAlpha = 0.55;
+      ctx.strokeStyle = descriptor.accent;
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 30 + i * 14, cy + 16);
+        ctx.lineTo(cx - 10 + i * 14, cy - 16);
+        ctx.lineTo(cx + 2 + i * 14, cy + 4);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'crystal': {
+      ctx.fillStyle = descriptor.accent;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 1.5;
+      const spikes = [
+        [0, -30, 8, 18],
+        [-20, -12, 7, 14],
+        [20, -12, 7, 14],
+        [0, 8, 9, 20],
+      ] as const;
+      for (const spike of spikes) {
+        ctx.beginPath();
+        ctx.moveTo(cx + spike[0], cy + spike[1] - spike[3]);
+        ctx.lineTo(cx + spike[0] + spike[2], cy + spike[1]);
+        ctx.lineTo(cx + spike[0], cy + spike[1] + spike[3] * 0.45);
+        ctx.lineTo(cx + spike[0] - spike[2], cy + spike[1]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'neon': {
+      const rainbow = ctx.createLinearGradient(cx - 30, cy - 30, cx + 30, cy + 30);
+      rainbow.addColorStop(0, '#ff5cf4');
+      rainbow.addColorStop(0.5, '#35d8ff');
+      rainbow.addColorStop(1, '#ffd24a');
+      ctx.strokeStyle = rainbow;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+function paintBeam(ctx: CanvasRenderingContext2D): void {
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ff4d3d';
+  ctx.shadowBlur = 16;
+  const gradient = ctx.createLinearGradient(0, cy, ATLAS_CELL, cy);
+  gradient.addColorStop(0, 'rgba(255, 70, 50, 0)');
+  gradient.addColorStop(0.18, 'rgba(255, 90, 60, 0.55)');
+  gradient.addColorStop(0.5, 'rgba(255, 220, 170, 0.95)');
+  gradient.addColorStop(0.82, 'rgba(255, 90, 60, 0.55)');
+  gradient.addColorStop(1, 'rgba(255, 70, 50, 0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(2, cy - 14, ATLAS_CELL - 4, 28);
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillRect(8, cy - 4, ATLAS_CELL - 16, 8);
+  ctx.restore();
+}
+
+function paintPuddle(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  const gradient = ctx.createRadialGradient(cx - 10, cy - 12, 6, cx, cy, 44);
+  gradient.addColorStop(0, 'rgba(190, 255, 120, 0.95)');
+  gradient.addColorStop(0.45, 'rgba(90, 220, 70, 0.72)');
+  gradient.addColorStop(0.82, 'rgba(30, 130, 40, 0.42)');
+  gradient.addColorStop(1, 'rgba(10, 60, 20, 0)');
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 44, 38, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(210, 255, 150, 0.8)';
+  const bubbles = [
+    [-18, -8, 7],
+    [10, -16, 5],
+    [20, 10, 6],
+    [-6, 18, 4],
+  ] as const;
+  for (const bubble of bubbles) {
+    ctx.beginPath();
+    ctx.arc(cx + bubble[0], cy + bubble[1], bubble[2], 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function paintIceProjectile(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#9fe7ff';
+  ctx.shadowBlur = 16;
+  const trail = ctx.createLinearGradient(cx - 42, cy, cx, cy);
+  trail.addColorStop(0, 'rgba(120, 220, 255, 0)');
+  trail.addColorStop(1, 'rgba(180, 245, 255, 0.85)');
+  ctx.fillStyle = trail;
+  ctx.beginPath();
+  ctx.moveTo(cx - 44, cy);
+  ctx.lineTo(cx - 12, cy - 8);
+  ctx.lineTo(cx - 12, cy + 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cx + 30, cy);
+  ctx.lineTo(cx + 2, cy - 22);
+  ctx.lineTo(cx - 12, cy);
+  ctx.lineTo(cx + 2, cy + 22);
+  ctx.closePath();
+  ctx.fillStyle = '#d8f6ff';
+  ctx.fill();
+  ctx.strokeStyle = '#35a7ff';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx + 2, cy - 18);
+  ctx.lineTo(cx - 4, cy);
+  ctx.lineTo(cx + 2, cy + 18);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function paintMine(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#35d8ff';
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = 'rgba(10, 24, 40, 0.9)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#35d8ff';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(180, 240, 255, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#d8f6ff';
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(angle) * 36, cy + Math.sin(angle) * 36, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#35d8ff';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintSpark(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#b8f6ff';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = 'rgba(220, 250, 255, 0.95)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 22);
+  ctx.lineTo(cx + 5, cy - 5);
+  ctx.lineTo(cx + 22, cy);
+  ctx.lineTo(cx + 5, cy + 5);
+  ctx.lineTo(cx, cy + 22);
+  ctx.lineTo(cx - 5, cy + 5);
+  ctx.lineTo(cx - 22, cy);
+  ctx.lineTo(cx - 5, cy - 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintChest(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ffd24a';
+  ctx.shadowBlur = 14;
+  const wood = ctx.createLinearGradient(cx - 32, 34, cx + 32, 78);
+  wood.addColorStop(0, '#b8762e');
+  wood.addColorStop(1, '#5e3214');
+  ctx.fillStyle = wood;
+  ctx.fillRect(cx - 32, 46, 64, 30);
+  ctx.beginPath();
+  ctx.moveTo(cx - 32, 46);
+  ctx.quadraticCurveTo(cx - 32, 24, cx, 24);
+  ctx.quadraticCurveTo(cx + 32, 24, cx + 32, 46);
+  ctx.closePath();
+  ctx.fillStyle = '#8a4f20';
+  ctx.fill();
+  ctx.strokeStyle = '#ffd24a';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(cx - 32, 46, 64, 30);
+  ctx.beginPath();
+  ctx.moveTo(cx - 32, 46);
+  ctx.quadraticCurveTo(cx - 32, 24, cx, 24);
+  ctx.quadraticCurveTo(cx + 32, 24, cx + 32, 46);
+  ctx.stroke();
+  ctx.fillStyle = '#ffd24a';
+  ctx.fillRect(cx - 5, 44, 10, 16);
+  ctx.fillStyle = '#5e3214';
+  ctx.beginPath();
+  ctx.arc(cx, 52, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintChestGlow(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  const gradient = ctx.createRadialGradient(cx, cy, 2, cx, cy, 46);
+  gradient.addColorStop(0, 'rgba(255, 240, 160, 0.9)');
+  gradient.addColorStop(0.4, 'rgba(255, 200, 70, 0.45)');
+  gradient.addColorStop(1, 'rgba(255, 160, 30, 0)');
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function paintCrown(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.52;
+  ctx.save();
+  ctx.shadowColor = '#ffe58a';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = '#ffd24a';
+  ctx.strokeStyle = '#fff2b0';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - 32, cy + 14);
+  ctx.lineTo(cx - 34, cy - 20);
+  ctx.lineTo(cx - 16, cy - 2);
+  ctx.lineTo(cx, cy - 28);
+  ctx.lineTo(cx + 16, cy - 2);
+  ctx.lineTo(cx + 34, cy - 20);
+  ctx.lineTo(cx + 32, cy + 14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ff4f9a';
+  ctx.beginPath();
+  ctx.arc(cx, cy + 2, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintArmor(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#8fd8ff';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 30);
+  ctx.lineTo(cx + 24, cy - 18);
+  ctx.lineTo(cx + 20, cy + 12);
+  ctx.quadraticCurveTo(cx + 12, cy + 28, cx, cy + 34);
+  ctx.quadraticCurveTo(cx - 12, cy + 28, cx - 20, cy + 12);
+  ctx.lineTo(cx - 24, cy - 18);
+  ctx.closePath();
+  const gradient = ctx.createLinearGradient(cx, cy - 30, cx, cy + 34);
+  gradient.addColorStop(0, '#e8f8ff');
+  gradient.addColorStop(0.55, '#7fc8ff');
+  gradient.addColorStop(1, '#1b4f8a');
+  ctx.fillStyle = gradient;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function paintArrow(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ffd24a';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.moveTo(cx + 34, cy);
+  ctx.lineTo(cx - 24, cy - 22);
+  ctx.lineTo(cx - 10, cy);
+  ctx.lineTo(cx - 24, cy + 22);
+  ctx.closePath();
+  ctx.fillStyle = '#ffd24a';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#fff6cf';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function paintSnowflake(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.shadowColor = '#d8f6ff';
+  ctx.shadowBlur = 8;
+  ctx.strokeStyle = 'rgba(240, 252, 255, 0.95)';
+  ctx.lineWidth = 3.2;
+  for (let i = 0; i < 6; i++) {
+    ctx.save();
+    ctx.rotate((i / 6) * Math.PI * 2);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -34);
+    ctx.moveTo(0, -20);
+    ctx.lineTo(-9, -28);
+    ctx.moveTo(0, -20);
+    ctx.lineTo(9, -28);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, 0, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintSantaHat(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ff5a5a';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.moveTo(cx - 30, 64);
+  ctx.quadraticCurveTo(cx - 12, 20, cx + 8, 14);
+  ctx.quadraticCurveTo(cx + 30, 8, cx + 34, 34);
+  ctx.quadraticCurveTo(cx + 18, 42, cx + 6, 62);
+  ctx.closePath();
+  ctx.fillStyle = '#e8323e';
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(cx - 12, 64, 32, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx + 34, 34, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintGift(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ffd24a';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#e8323e';
+  ctx.fillRect(cx - 28, 38, 56, 40);
+  ctx.fillStyle = '#b41f2e';
+  ctx.fillRect(cx - 28, 38, 56, 8);
+  ctx.fillStyle = '#ffd24a';
+  ctx.fillRect(cx - 6, 38, 12, 40);
+  ctx.fillRect(cx - 28, 54, 56, 10);
+  ctx.beginPath();
+  ctx.ellipse(cx - 12, 32, 12, 8, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(cx + 12, 32, 12, 8, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintSantaSleigh(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ffd24a';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#b41f2e';
+  ctx.beginPath();
+  ctx.moveTo(cx - 34, 52);
+  ctx.lineTo(cx + 22, 52);
+  ctx.lineTo(cx + 30, 38);
+  ctx.lineTo(cx + 38, 40);
+  ctx.lineTo(cx + 32, 62);
+  ctx.lineTo(cx - 30, 62);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#ffd24a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx - 36, 68);
+  ctx.quadraticCurveTo(cx - 44, 56, cx - 28, 54);
+  ctx.lineTo(cx + 34, 54);
+  ctx.stroke();
+  ctx.fillStyle = '#ffd24a';
+  ctx.fillRect(cx - 22, 34, 16, 16);
+  ctx.fillRect(cx - 4, 30, 14, 20);
+  ctx.restore();
+}
+
+function paintPetal(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ff8ec4';
+  ctx.shadowBlur = 8;
+  const gradient = ctx.createLinearGradient(cx - 20, cy - 24, cx + 20, cy + 24);
+  gradient.addColorStop(0, '#ffd1e8');
+  gradient.addColorStop(0.6, '#ff8ec4');
+  gradient.addColorStop(1, '#d44a90');
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 30);
+  ctx.quadraticCurveTo(cx + 26, cy - 6, cx + 8, cy + 24);
+  ctx.quadraticCurveTo(cx, cy + 30, cx - 8, cy + 24);
+  ctx.quadraticCurveTo(cx - 26, cy - 6, cx, cy - 30);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
 export class SpriteAtlas {
   readonly canvas: HTMLCanvasElement;
   crystals: AtlasSprite[] = [];
@@ -484,6 +1035,26 @@ export class SpriteAtlas {
   particle: AtlasSprite = { x: 0, y: 0, w: ATLAS_CELL, h: ATLAS_CELL };
   flash: AtlasSprite = { x: 0, y: 0, w: ATLAS_CELL, h: ATLAS_CELL };
   skins: SkinSprites[] = [];
+  bosses: BossSprites[] = [];
+  effects: EffectSprites = {
+    beam: emptySprite(),
+    puddle: emptySprite(),
+    projectile: emptySprite(),
+    mine: emptySprite(),
+    spark: emptySprite(),
+    chest: emptySprite(),
+    chestGlow: emptySprite(),
+    crown: emptySprite(),
+    armor: emptySprite(),
+    arrow: emptySprite(),
+  };
+  seasonal: SeasonalSprites = {
+    snowflake: emptySprite(),
+    santaHat: emptySprite(),
+    gift: emptySprite(),
+    santaSleigh: emptySprite(),
+    petal: emptySprite(),
+  };
 
   private foodSet: FoodSet;
   private cursor = 0;
@@ -501,7 +1072,7 @@ export class SpriteAtlas {
   /** Пересборка при смене набора еды (по умолчанию атлас строится один раз). */
   rebuild(foodSet: FoodSet = this.foodSet): void {
     this.foodSet = foodSet;
-    const total = STATIC_SPRITES + SKINS.length * SKIN_SPRITES;
+    const total = TOTAL_SPRITES;
     const rows = Math.max(1, Math.ceil(total / ATLAS_COLUMNS));
     this.canvas.width = ATLAS_COLUMNS * ATLAS_CELL;
     this.canvas.height = rows * ATLAS_CELL;
@@ -518,6 +1089,7 @@ export class SpriteAtlas {
     this.fruits = [];
     this.potions = [];
     this.skins = [];
+    this.bosses = [];
 
     const crystalPalettes: readonly (readonly [string, string, string])[] = [
       ['#ffd1dc', '#ff3d6e', '#8a0b2e'],
@@ -581,6 +1153,68 @@ export class SpriteAtlas {
       this.skins.push({ body, glow, accent, eye });
     }
 
+    for (const descriptor of BOSS_VISUALS) {
+      const body: AtlasSprite[] = [];
+      for (let index = 0; index < descriptor.body.length; index++) {
+        const color = descriptor.body[index] as string;
+        const rim = shade(color, 0.42);
+        this.paint((current) => paintBody(current, color, rim));
+        body.push(this.lastSprite());
+      }
+      this.paint((current) => paintGlow(current, descriptor.glow));
+      const glow = this.lastSprite();
+      this.paint((current) => paintEye(current, descriptor.eye));
+      const eye = this.lastSprite();
+      this.paint((current) => paintBossDetail(current, descriptor));
+      const detail = this.lastSprite();
+      this.bosses.push({ body, glow, eye, detail });
+    }
+
+    this.paint(paintBeam);
+    const beam = this.lastSprite();
+    this.paint(paintPuddle);
+    const puddle = this.lastSprite();
+    this.paint(paintIceProjectile);
+    const projectile = this.lastSprite();
+    this.paint(paintMine);
+    const mine = this.lastSprite();
+    this.paint(paintSpark);
+    const spark = this.lastSprite();
+    this.paint(paintChest);
+    const chest = this.lastSprite();
+    this.paint(paintChestGlow);
+    const chestGlow = this.lastSprite();
+    this.paint(paintCrown);
+    const crown = this.lastSprite();
+    this.paint(paintArmor);
+    const armor = this.lastSprite();
+    this.paint(paintArrow);
+    const arrow = this.lastSprite();
+    this.effects = {
+      beam,
+      puddle,
+      projectile,
+      mine,
+      spark,
+      chest,
+      chestGlow,
+      crown,
+      armor,
+      arrow,
+    };
+
+    this.paint(paintSnowflake);
+    const snowflake = this.lastSprite();
+    this.paint(paintSantaHat);
+    const santaHat = this.lastSprite();
+    this.paint(paintGift);
+    const gift = this.lastSprite();
+    this.paint(paintSantaSleigh);
+    const santaSleigh = this.lastSprite();
+    this.paint(paintPetal);
+    const petal = this.lastSprite();
+    this.seasonal = { snowflake, santaHat, gift, santaSleigh, petal };
+
     if (this.cursor > rows * ATLAS_COLUMNS) {
       throw new Error(`SpriteAtlas: переполнение сетки (${this.cursor} > ${rows * ATLAS_COLUMNS})`);
     }
@@ -590,6 +1224,10 @@ export class SpriteAtlas {
 
   get skinCount(): number {
     return SKINS.length;
+  }
+
+  get spriteCount(): number {
+    return this.cursor;
   }
 
   private paint(paint: Paint): void {

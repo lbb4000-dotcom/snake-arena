@@ -1,198 +1,201 @@
-# Render API этапа 4А — инфраструктура рендера и играбельный каркас
+# Render API этапа 4Б — полный визуал этапа 3, сезоны, HUD и демо-сцены
 
-Этап 4А добавляет ассеты эмблемы, чистые модули качества/камеры/LOD,
-браузерный слой Canvas 2D и базовый ввод. Боссы, лужи, мины, кольцо сундука,
-радар-стрелки и сезонные частицы остаются на этапе 4Б; гараж, апгрейды,
-`localStorage`, звук и splash — на этапе 4В.
+Этап 4А добавил ассеты эмблемы, чистые модули качества/камеры/LOD,
+браузерный слой Canvas 2D и базовый ввод. Этап 4Б добавляет read-only
+визуальные геттеры `World`, атласные визуалы всех шести боссов и их атак,
+лужи/снаряды/змеёнышей/мины, кольцо сундука, Bounty, сжатие, радар лута,
+мини-карту, сезонные частицы и шапочки, расширенный HUD и детерминированные
+демо-сцены для скриншотов. Гараж, `localStorage`, звук, splash и Capacitor
+остаются на этапах 4В–6.
 
 ## Границы слоёв
 
 - `src/core/**` и `src/game/**` не импортируют DOM и браузерные API.
-  Исключения по расположению: `src/game/skins.ts` — чистая таблица палитр.
-- `src/seasons/config.ts` — чистый конфиг сезонов (по умолчанию `'none'`).
-- Браузерные модули находятся только в `src/render/**`:
-  `atlas.ts`, `background.ts`, `renderer.ts`, `loop.ts`, `input-basic.ts`,
+- `src/game/visual.ts` — чистые типы и фабрики переиспользуемых визуальных
+  снимков `World` (без DOM, таймеров и случайности).
+- `src/seasons/config.ts` — `activeSeason: 'none' | 'newyear' | 'spring'`
+  (по умолчанию `'none'`), `setActiveSeason`, `seasonalAmbientEnabled`.
+- `src/seasons/ambient.ts` — чистый расчёт числа сезонных частиц и шапочек.
+- Чистые модули рендера (тестируются в node, без `window`/`document`):
+  `quality.ts`, `camera.ts`, `lod.ts`, `radar.ts`, `hud-format.ts`,
+  `visual-descriptors.ts`, `../seasons/ambient.ts`.
+- Браузерные модули: `atlas.ts`, `background.ts`, `arena-fx.ts`,
+  `minimap.ts`, `seasonal.ts`, `renderer.ts`, `loop.ts`, `input-basic.ts`,
   `app.ts`, `brand.ts`.
-- Чистые модули рендера (`quality.ts`, `camera.ts`, `lod.ts`) не используют
-  `window`/`document` и тестируются в node.
 
-## Ассеты эмблемы
+## Визуальные геттеры World (аддитивно, zero-GC)
 
-```bash
-npm run assets:prepare   # python3 scripts/prepare-assets.py (Pillow)
-```
+Все объекты и массивы создаются один раз в конструкторе `World`; геттеры
+перезаполняют их без `new` и без аллокаций. В `World.step()` изменений
+поведения нет (только визуальное поле `Boss.aimAngle` у Титана).
 
-| Файл | Размер | Назначение |
-| --- | --- | --- |
-| `src/assets/emblem-512.webp` | 512×512, WebP q=84, method=6, 68 112 байт (66.5 КБ) | импортируется через `src/render/brand.ts`; Vite кладёт в `dist/assets/` |
-| `public/favicon.png` | 64×64 PNG | favicon |
-| `public/icon-192.png` | 192×192 PNG | иконка/`apple-touch-icon` |
-
-- Лимит WebP — 120 КБ (122 880 байт); при превышении скрипт удаляет временный
-  файл и завершается с кодом 1 и понятным сообщением.
-- Скрипт идемпотентен: повторный запуск даёт те же байты.
-- Оригинал `art-source/emblem-source.png` (1254×1254, 2.4 МБ) не импортируется
-  и не попадает в `dist/`; это проверяют `tests/assets/emblem.test.ts` (ссылки
-  в `src/**` и `public/**`) и `tests/assets/dist.test.ts` (имя `emblem-source`
-  и файлы > 1.5 МБ в `dist/`).
-
-## quality.ts — пресеты и Auto-FPS
-
-| Экспорт | Значение |
+| Геттер | Поля |
 | --- | --- |
-| `QualityPreset` | `'auto' | 'econom' | 'ultra'` (по умолчанию `auto`) |
-| `clampDpr(preset, dpr)` | Auto/Эконом — `min(dpr, 1.5)`, Ультра — `min(dpr, 2)` |
-| `RENDER_SCALE_STEPS` | `[1, 0.85, 0.72]` |
-| `PARTICLE_LIMITS` | `[150, 100, 64]` |
-| `TRAIL_QUALITY_STEPS` | `[1, 0.68, 0.45]` |
-| `FPS_WINDOW_MS` | `1500` |
-| `SLOW_FRAME_MS` / `FAST_FRAME_MS` | `19` / `16` (гистерезис 3 мс) |
-| `RECOVERY_INTERVAL_MS` | `5000` |
+| `bossVisualState` | `active, kind, x, y, angle, length, armor, maxArmor, phase, attackKind, telegraph, aimAngle, afterimage, invulnUntil, defeated` |
+| `bossEffectsVisualState` | `puddleCount, puddles[{x,y,radius,age}], projectileCount, projectiles[{x,y,angle}], youngCount, young[{x,y,angle,thickness,alive}], mineCount, mines[{x,y,radius,pulse}]` |
+| `eventVisualState` | `activeKind, bannerKind, bannerTimer, bannerTitle, bannerSubtitle, markerX/Y/Kind, compressionActive, compressionRadius, compressionTargetRadius, compressionProgress, chestActive/X/Y/Progress/Wrapped, bountyActive/Id/X/Y, lootRadar` |
+| `hudState` | `mode, timeLeft, campaignLevel, campaignPhase, massProgress, lives, sirenTimer, bossActive, bossArmor, bossMaxArmor, bossPhase, bossDefeated, bossTitle` |
 
-`AutoFpsGovernor(initialIndex = 0, minIndex = 0)`:
+- `bossVisualState` заполняется из `Boss` (`afterimage` вычисляется по
+  `afterimageTimer > 0`), `kind = ''` и `active = false` без босса.
+- `bossEffectsVisualState` синхронизирован с пулами `BossEffects` и `MineSystem`:
+  число элементов совпадает с `count`, `age = max(0, time − bornAt)`,
+  `angle` снаряда — `atan2(vy, vx)`.
+- `eventVisualState` синхронизирован с `EventDirector` и `EventState`/`ChestState`:
+  метка, баннер, сундук, цель Bounty (`markerX/Y`) и флаг `player.effects.lootRadar`.
+- `World.eventState`, `World.chestState`, `World.bossState`, `World.minesState`,
+  `World.campaignState` и прежние геттеры сохранены.
+- `World.bossEffects` и `World.mines` остаются публичными для тестов/диагностики.
 
-- `pushFrame(ms)` возвращает `true` при смене ступени; окно 1.5 с.
-- Средний кадр `> 19 мс` → ступень вниз: `renderScale` `1.0 → 0.85 → 0.72`,
-  урезаются `particleLimit` и `trailQuality`.
-- Восстановление только при среднем `< 16 мс` и не чаще раза в 5 с,
-  не ниже `minIndex` (пресет Эконом стартует с `initialIndex = 2`, `minIndex = 2`).
-- Состояние: `qualityIndex`, `renderScale`, `particleLimit`, `trailQuality`,
-  `averageFrameMs`, `sampleElapsedMs`. `reset()` возвращает стартовую ступень.
-- В приложении цикл передаёт длительности кадров в `pushFrame`; рендерер
-  замечает смену `renderScale` и пересчитывает буфер canvas (CSS-размер остаётся
-  прежним, картинка масштабируется браузером).
+## Атлас (atlas.ts)
 
-## camera.ts — камера
+- Один offscreen canvas: сетка `12` колонок, `138` спрайтов (12 строк),
+  итоговый размер `1152 × 1152` (ячейка 96 px), строится один раз;
+  `rebuild(foodSet)` — при смене набора еды.
+- Спрайты:
+  - 21 статический: 4 кристалла, 3 неоновые сферы, 3 фрукта, монета,
+    6 колб зелий, щит, крио, частица, вспышка;
+  - 6 × 6: для каждого босса 3 спрайта тела, свечение, глаз и уникальная
+    деталь (пластины Тарана, капли Гидры, корона Королевы, шлейф Фантома,
+    кристаллы Императора, неоновое кольцо Титана);
+  - 10 эффектов: `beam` (телеграф), `puddle`, `projectile`, `mine`, `spark`,
+    `chest`, `chestGlow`, `crown`, `armor`, `arrow`;
+  - 5 сезонных: `snowflake`, `santaHat`, `gift`, `santaSleigh`, `petal`;
+  - 66 скиновых: 11 скинов × (3 тела, свечение, акцент, глаз).
+- `shadowBlur`/`createRadialGradient` допустимы только внутри построения
+  атласа и фона. В кадре — только `drawImage(atlas.canvas, sx, sy, sw, sh, …)`.
+- `SpriteAtlas` экспортирует `bosses: BossSprites[]`, `effects: EffectSprites`,
+  `seasonal: SeasonalSprites`, `skins: SkinSprites[]`, `spriteCount`.
 
-Константы: `BASE_ZOOM = 1`, `MIN_ZOOM = 0.55`, `MAX_ZOOM = 1`,
-`EAGLE_EYE_ZOOM_FACTOR = 0.6`, `MIN_EAGLE_ZOOM = 0.32`,
-`CAMERA_START_LENGTH = 240`, `CAMERA_ZOOM_EXPONENT = 0.28`,
-`FOLLOW_RATE = 7`, `ZOOM_RATE = 4.5`.
+## Дескрипторы (visual-descriptors.ts)
 
-- `zoomForLength(length)` — плавный zoom-out от 1.0 (длина ≤ 240) до 0.55.
-- `update(dt, targetX, targetY, length, eagleEye = false)` — экспоненциальное
-  сглаживание позиции и зума; `eagleEye` (зелье «Орлиный глаз») временно
-  умножает зум на 0.6.
-- `setViewport(w, h)`, `snapTo(x, y)`, `worldToScreen(x, y, out)`,
-  `screenToWorld(x, y, out)`, `getVisibleBounds(out)` — видимый world-AABB.
-- Тряска камеры в 4А не реализована. Все методы записи результата принимают
-  переиспользуемый объект `out`, горячие вызовы не аллоцируют.
+- `BOSS_VISUALS` — 6 уникальных палитр/паттернов/масштабов:
+  Железный Таран (сталь/красный, `plates`, scale 1), Токсичная Гидра
+  (зелёный, `drops`, 1.05), Королева Роя (фиолетовый, `crown`, 0.95),
+  Мираж-Фантом (сине-фиолетовый, `ghost`, alpha 0.72), Ледяной Император
+  (циан, `crystal`, 1.08), Неоновый Титан (радужный/неон, `neon`, 1.18).
+- `bossVisual(kind)`, `bossVisualIndex(kind)`.
+- `FOOD_SET_VISUALS` — `crystals` (4 варианта), `neon` (3), `fruits` (3);
+  `foodSetVisual(id)`.
+- `EVENT_VISUALS` — иконки баннера/мини-карты: `meteor` → crystal,
+  `chest` → chest, `bounty` → crown, `frenzy` → flash, `compression` → beam.
 
-## lod.ts — LOD тела и frustum culling
-
-- `MAX_BODY_SEGMENTS = 256`, `MIN_SEGMENT_STEP = 7`,
-  `SEGMENT_THICKNESS_FACTOR = 0.45`.
-- `bodySegmentStep(thickness, length, renderScale)` — шаг точек тела
-  `max(max(7, thickness·0.45) / sqrt(renderScale), length / 256)`;
-  при низком `renderScale` шаг растёт, число точек не превышает 256.
-- `bodySegmentCount(length, step)` — число рисуемых точек.
-- `isPointVisible(x, y, bounds, margin)` и `isCircleVisible(x, y, r, bounds)` —
-  culling без аллокаций.
-
-## skins.ts — 11 скинов в 5 рангах
-
-`src/game/skins.ts` (чистый, без DOM):
-
-- `SKINS` / `SKIN_COUNT = 11`, ранги `Common` (3), `Rare` (2), `Epic` (2),
-  `Legend` (2), `VIP` (2).
-- `SkinPalette`: `body` (3 цвета градиента), `glow`, `eye`, `accent`, `pattern`.
-  Паттерны: `scales`, `flames`, `waves`, `hex`, `stripes`, `ice`, `petals`,
-  `dunes`, `triangles`, `stars`, `circuits`.
-- `DEFAULT_SKIN_ID = 'common-emerald'` — скин игрока по умолчанию (Common).
-- `ARTEM_SKIN_ID = 'legend-artem'` — «Огненный Всадник (Artem Edition)»:
-  тело `#ff9a2e → #ffd75e → #ff6a00`, акцент/треугольники `#35d8ff`,
-  свечение `#5fe8ff`, глаза `#7ff6ff`, паттерн `triangles`.
-- API: `skinIndex(id)`, `getSkin(id)`, `skinAt(index)`,
-  `skinForActorId(id)` (детерминированный скин бота),
-  `buildBodyRamp(skin, steps)` (плавный градиент тела, например для атласа).
-
-## seasons/config.ts — сезонные хуки
-
-- `activeSeason: 'none' | 'newyear' | 'spring'`, по умолчанию `'none'`.
-- `setActiveSeason(season)` — переключение (например, OTA-конфигом).
-- `seasonalAmbientEnabled({ preset, renderScale })` возвращает `false`, если
-  сезон `none`, пресет `econom` или `renderScale < 0.85` (включая NaN).
-- Этап 4Б использует функцию для снега/лепестков/шапок из атласа.
-
-## atlas.ts — Offscreen Sprite Atlas
-
-- Один offscreen canvas: сетка `8 × 11` ячеек по 96 px (`768 × 1056`),
-  строится один раз в конструкторе; `rebuild(foodSet)` — при смене набора еды.
-- Спрайты (87 ячеек):
-  - 4 кристалла (рубин, сапфир, изумруд, алмаз);
-  - 3 неоновые сферы;
-  - 3 фрукта (пончик, арбуз, бургер);
-  - монета;
-  - 6 колб зелий (магнит, масса, турбо, манёвр, орлиный глаз, радар);
-  - щит, крио, частица, вспышка;
-  - для каждого из 11 скинов: 3 спрайта тела, свечение, акцентный треугольник,
-    глаз (всего 66).
-- `shadowBlur` и `createRadialGradient` используются только внутри построения
-  атласа. В кадре — только `ctx.drawImage(atlas.canvas, sx, sy, sw, sh, ...)`.
-
-## background.ts — фон арены
-
-- Тайл 192×192 (тёмный градиент, сетка, звёзды, круг) рисуется один раз.
-- `ArenaBackground` создаёт один `CanvasPattern`; в кадре — `clip` по кругу
-  арены и один `fillRect` с паттерном. Матрица паттерна следует за камерой
-  (`zoom`, смещение), линии сетки в кадре не рисуются.
-
-## renderer.ts — кадр
-
-`new Renderer({ canvas, world, atlas, camera, governor, playerSkinId })`,
-контекст `getContext('2d', { alpha: false, desynchronized: true })`.
+## Боссы и эффекты в кадре (renderer.ts)
 
 Порядок кадра `render(world, dt, totalTime)`:
 
-1. обновление камеры (слежение, zoom по длине, `eagleEye`), видимый AABB;
-2. заливка `#050816` и фон-паттерн внутри круга арены;
-3. пульсирующая граница арены (два `stroke` по окружности);
-4. лут: только видимые предметы, спрайты атласа по `foodSet`/`kind`/`variant`;
-5. акторы: тело с LOD-шагом и frustum culling, 3 цвета скина по длине тела,
-   акцентный паттерн, свечение головы, глаза (спрайт с iris), щит,
-   мигание неуязвимости, шлейф буста из спрайтов свечения;
-6. частицы буста (пул `Float32Array(150)`, лимит governor);
-7. HUD в CSS-пикселях: масса, очки, место, энергия, Топ-5 (обновление 4 Гц).
+1. камера (слежение, zoom по длине, `eagleEye`), видимый AABB, частицы буста,
+   обновление сезонного ambient, скан куч лута для мини-карты/радара;
+2. заливка `#050816`, фон-паттерн, граница арены (2 дуги);
+3. `ArenaFx.drawCompression` — красноватая кромка сжатия по паттерну
+   (паттерн создан один раз в конструкторе);
+4. лужи Гидры/Титана (атласный спрайт, пульс, полупрозрачность, вращение);
+5. телеграф Тарана/Титана: спрайт `beam` длиной ~700–900 px по `aimAngle`,
+   ширина/яркость/пульс зависят от `telegraph`;
+6. лут по `world.foodSet` (`crystals`/`neon`/`fruits`);
+7. сундук: спрайт + свечение, кольцо взлома `ArenaFx.drawChestRing`
+   (arc толщиной 6, радиус 60, цвет 16 ступеней жёлтый→зелёный, при
+   обвивании — зелёное свечение);
+8. мины: пульсирующий спрайт + орбитальные искры (усиление при `pulse`);
+9. ледяные снаряды: вращающийся кристалл + шлейф;
+10. змеёныши Королевы/Титана: голова, 3 сегмента тела, свечение, глаза;
+11. акторы: LOD-тело, палитра скина, акцент (треугольник поворачивается
+    по курсу, у Artem Edition — голубые `#35d8ff`), свечение, глаза, щит,
+    мигание неуязвимости, шлейф буста, сезонная шапка (newyear);
+12. корона Bounty над целью (`bountyActive`, покачивание);
+13. босс: тело с LOD-шагом, 3 цвета палитры, уникальная деталь каждые
+    7 сегментов, голова с глазами; для Фантома — afterimage-след; над
+    головой — `armor/maxArmor` спрайтов `armor` (заполненные/пустые);
+14. частицы буста;
+15. сезонные частицы (экранные координаты, `drawImage`);
+16. стрелки радара лута (только при активном зелье);
+17. мини-карта (`minimap.ts`);
+18. HUD и баннеры.
 
-В `renderer.ts` нет `shadowBlur`, `createRadialGradient`, `.map/.filter/.slice`
-и литералов `{x, y}` на объекты лута; статистика кадра — `renderer.stats`
-(`drawnLoot`, `drawnSnakes`, `visibleSegments`, `visibleParticles`,
-`renderScale`).
+В `renderer.ts` нет `shadowBlur`, `createRadialGradient`, `.map/.filter/.slice`;
+дуг ровно 2 (граница арены). Единичные индикаторы с дугами вынесены в
+`arena-fx.ts` (кольцо сундука, кромка сжатия) и `minimap.ts` (круг арены,
+сектор метеорита, маркеры), чтобы не нарушать правило «без arc+fill для
+сотен объектов».
 
-## loop.ts — игровой цикл
+### Броня босса и HUD
 
-- `FIXED_STEP = 1/60`, accumulator, максимум 5 шагов за кадр,
-  ограничение кадра 0.25 с, `requestAnimationFrame`.
-- `visibilitychange`: скрытие вкладки — пауза, возврат — продолжение.
-- `resize`/`orientationchange`: размеры окна и `clampDpr(preset, devicePixelRatio)`.
-- В каждый кадр вызывает `host.update(dt)`, `host.render(dt, totalTime)`,
-  `host.pushFrame(frameMs)`.
-- После 20 прогревочных кадров усредняет 180 кадров, пишет
-  `window.__snakeArenaStats` и `data-avg-frame-ms`/`data-fps`/`data-render-scale`
-  на `<html>`, дублирует в `console.info`.
+- `formatArmor`, `armorSegmentCount`, `formatLives`, `formatMassProgress`,
+  `formatScore`, `formatTimer`, `formatMode`, `formatCampaignPhase`,
+  `formatBossPhase` в `hud-format.ts` (чистые функции, unit-тесты).
+- HUD: панель массы/очков/места, полоса энергии (существующая) и полоса
+  массы, Топ-5 (обновление 4 Гц), режим сверху, таймер блица `M:SS`,
+  панель кампании (уровень, фаза, полоса массы, жизни, сирена), броня
+  босса (3–5 делений + подпись), баннер события/кампании на 2 с
+  (иконка/заголовок/подзаголовок/остаток), индикатор «ЗОНА СЖАТИЯ».
+- Текст системным шрифтом, без тяжёлых теней.
 
-## input-basic.ts — ввод 4А
+### Мини-карта (minimap.ts)
 
-- WASD и стрелки задают абсолютное направление (диагонали нормализуются).
-- Мышь: угол от экранной позиции головы игрока к курсору (позиция головы
-  передаётся из камеры); приоритет у клавиатуры, иначе мышь, иначе последний
-  угол.
-- Пробел — буст (`input.boost`).
-- Касания (`pointerType === 'touch'`) игнорируются; для этапа 5 оставлен хук
-  `setTouchSteer(screenX, screenY)`.
-- Обработчики снимаются в `detach()`; `blur` сбрасывает клавиши и буст.
+- 150×150 в левом нижнем углу: круг арены, игрок (белый/циан), боты,
+  босс (красная точка + корона), 2–3 кучи лута (жёлтые пульсирующие точки),
+  метки событий (сундук/охота/искра), сектор метеорита ±35° от центра по
+  направлению метки, пунктирный круг цели сжатия, прямоугольник камеры.
+- Размеры точек/иконок пересчитываются через `1/scale`, чтобы оставаться
+  видимыми в мировом масштабе.
 
-## app.ts — сборка
+### Радар лута (radar.ts)
 
-`startApp(root)` создаёт canvas, `World({ seed: 20261214, mode: 'classic',
-botCount: 15, lootTarget: 520 })`, камеру, атлас, рендерер, ввод и цикл.
-Пресет выбирается query-параметром `?quality=auto|econom|ultra` (по умолчанию
-`auto`), скин игрока — `DEFAULT_SKIN_ID` (Common). Эмблема из `brand.ts`
-показывается в углу как DOM-марка. `index.html` и `src/style.css` задают
-полноэкранный canvas, тёмный фон `#050816`, `touch-action: none`,
-`overscroll-behavior: none`, `user-select: none`, `viewport-fit=cover`.
+- `LootHeapScanner(max 3, ячейка 420 px)` — фиксированные хеш-буферы,
+  вес `lootWeight`: кристалл = масса, монета = 1, зелье = 2, щит/крио = 3;
+  возвращает до 3 куч (центроид, вес, число предметов) без аллокаций.
+- `computeRadarArrow(playerX, playerY, targetX, targetY, width, height, margin, out)`:
+  если цель вне safe-area (`margin = 46`), луч от игрока клампится к
+  прямоугольнику экрана; `out = {x, y, angle, distance, onScreen}`.
+- В кадре стрелки `arrow` рисуются только при `eventVisualState.lootRadar`.
+- Мини-карта использует те же кучи (скан один раз за кадр).
 
-## Проверки и скриншот
+## Сезонные хуки
+
+- `activeSeason` по умолчанию `'none'`; переключается `setActiveSeason` или
+  query-параметром `?season=newyear|spring`.
+- `seasonalParticleCount(season, { preset, renderScale, particleLimit? })`:
+  `0` для `none`, `econom` или `renderScale < 0.85` (включая NaN);
+  `newyear` — до 96, `spring` — до 72, масштабируется `renderScale`
+  (на 0.85: 82 и 61) и ограничивается `particleLimit` Auto-FPS.
+- `seasonalHatEnabled` — шапочки Деда Мороза только в `newyear` при живом
+  ambient. `SeasonalAmbient` (render/seasonal.ts) — до 96 предсозданных
+  частиц, детерминированный сид, экранные координаты; снег в newyear, лепестки
+  в spring; 0 частиц при деградации/Econom.
+- Шапки рисуются на головах змеек и боссов с поворотом по курсу.
+- Спрайты `gift` и `santaSleigh` — задел (хук-спрайты без игровой логики).
+- `seasonalAmbientEnabled` из `config.ts` сохранён для OTA-переключателя.
+
+## Демо-режимы и query-параметры
+
+`app.ts` читает `window.location.search`:
+
+| Параметр | Значения | Действие |
+| --- | --- | --- |
+| `quality` | `auto` (по умолч.), `econom`, `ultra` | пресет качества и Auto-FPS |
+| `season` | `none` (по умолч.), `newyear`, `spring` | `setActiveSeason` |
+| `skin` | id из `SKINS` (напр. `legend-artem`) | скин игрока; неизвестный → `common-emerald` |
+| `food` | `crystals` (по умолч.), `neon`, `fruits` | `WorldOptions.foodSet` и атлас |
+| `demo` | `boss`, `hydra`, `campaign`, `event` | детерминированная сцена |
+
+- Сид фиксирован: `DEFAULT_SEED = 20261214`.
+- `?demo=boss` — `classic`, игрок в центре, `spawnBoss(0, 430, -40, π)`,
+  декоративные лужи/мины через публичный API, 0.3 с шага → телеграф
+  Тарана и броня 3/3; мир замораживается после подготовки.
+- `?demo=hydra` — `classic`, `spawnBoss(1, 1000, -300, …)`, 6 с шага →
+  лужи Гидры, змеёныши; заморозка.
+- `?demo=campaign` — `mode: 'campaign'`, уровень 2, игрок + масса 200 px
+  (≈73% цели), 0.5 с шага → HUD кампании (уровень, фаза, масса, жизни).
+- `?demo=event` — `classic`, `startEvent('chest')`, игрок у сундука, 1.1 с
+  шага с удержанием позиции → баннер, сундук, прогресс-кольцо.
+- В замороженных демо `loop.update` не вызывает `world.step`, камера и
+  анимации рендера продолжают работать; `window.__snakeArenaStats`
+  заполняется штатно.
+- `?demo=event` использует публичные `world.startEvent`, `world.chestState`;
+  `?demo=boss` — `world.spawnBoss`, `world.bossEffects.spawnPuddle`,
+  `world.mines.spawnAt`. Игровая логика/баланс не меняются.
+
+## Проверки и скриншоты
 
 ```bash
 npm run typecheck
@@ -201,22 +204,55 @@ npm run build
 npx vite preview --port 4173 &
 google-chrome --headless=new --disable-gpu --hide-scrollbars \
   --window-size=1280,800 --virtual-time-budget=6000 \
-  --screenshot=reports/stage4a/render.png http://127.0.0.1:4173/
+  --screenshot=reports/stage4b/boss-ram.png \
+  "http://127.0.0.1:4173/?demo=boss"
 ```
 
-Смоук-скриншот: `reports/stage4a/render.png` (1280×800, PNG, > 20 цветов,
-непустая центральная область — проверяется Pillow). Замер среднего кадра
-в headless Chrome (программный рендер, `--disable-gpu`) по данным
-`window.__snakeArenaStats` и контрольного окна `requestAnimationFrame`:
-первое окно 180 кадров — 28.15 мс (35.5 FPS, `renderScale` спустился до 0.72),
-установившийся режим — 24.44 мс (40.9 FPS, p95 33.4 мс, min 16.6 / max 50.1 мс).
-Порогов в unit-тестах нет; на устройстве с GPU значения иные.
+Скриншоты этапа 4Б (1280×800, PNG, `reports/stage4b/`):
+
+| Файл | Сцена | Цветов (Pillow) |
+| --- | --- | --- |
+| `boss-ram.png` | Таран: телеграф, броня 3/3, лужи, мины, мини-карта | 50 901 |
+| `hydra-puddles.png` | Гидра: лужи, броня 3/4 | 48 847 |
+| `campaign-hud.png` | Кампания: уровень 2, фаза сбора, 73%, жизни 3/3 | 23 632 |
+| `event-chest.png` | Сундук: баннер 2 с, кольцо взлома | 35 328 |
+| `newyear-artem.png` | Newyear + Artem Edition + fruits: снег, шапка, треугольники | 14 834 |
+
+Все пять снимков — 1280×800; Pillow подтверждает > 20 цветов и непустую
+центральную область (доля пикселей, отличных от фона, 0.05–0.19).
+`newyear-artem.png` снят через Chrome DevTools Protocol в реальном времени
+(~1.2 с после загрузки), пока Auto-FPS не снизил `renderScale`: при
+`renderScale < 0.85` сезонные частицы по правилу отключаются (0 частиц),
+поэтому снимок с `--virtual-time-budget` после деградации остаётся без снега.
+
+Замер среднего кадра в headless Chrome (`--disable-gpu`, программный
+рендер, 1280×800) по `window.__snakeArenaStats`: **33.24 мс (30.1 FPS),
+renderScale 0.72** на `?demo=boss` после 180 измеренных кадров. Это ориентир
+для headless-программного рендера, а не эталон устройства.
+
+## Тесты 4Б
+
+- `tests/render/radar.test.ts` — стрелки, clamp к краям, угол, дистанция,
+  цель на экране, нулевая дистанция; кучи (вес, центроид, top-N, пустой пул).
+- `tests/render/visual-descriptors.test.ts` — 6 уникальных палитр/паттернов
+  боссов, совпадение `kind`/`title` с `BOSS_DEFINITIONS`, 3 набора еды,
+  5 иконок событий.
+- `tests/seasons/ambient.test.ts` — число частиц от сезона/пресета/
+  `renderScale`/лимита, 0 при `econom` и `< 0.85`, шапочки только в newyear.
+- `tests/render/hud-format.test.ts` — таймер `M:SS`, броня, сегменты, жизни,
+  масса, очки, режимы и фазы.
+- `tests/game/world-visual.test.ts` — аддитивные геттеры `World`: снимок
+  босса/телеграф/afterimage, счётчики луж/снарядов/змеёнышей/мин и их
+  совпадение с пулами, события (сундук, охота, сжатие, радар), HUD
+  (classic/treasure/campaign, броня босса), переиспользование объектов.
+- `tests/render/purity.test.ts` расширен проверкой чистых модулей 4Б.
 
 ## Отложено
 
-- **4Б**: 6 боссов и их атаки, ядовитые лужи, ледяные снаряды, энерго-мины,
-  прогресс-кольцо сундука, корона Bounty, зона сжатия, радар-стрелки,
-  сезонные частицы/шапки/Санта, визуализация событий и баннеров.
-- **4В**: гараж и апгрейды, `localStorage`, звук и вибрация, splash-экран,
-  вкладка «Создатель проекта», выбор набора еды из UI.
-- **5**: сенсорный ввод (джойстик/тык и полёт), UI смартфона, мини-радар.
+- **4В**: гараж и 4 апгрейда, `localStorage`, звук и вибрация, splash-экран,
+  вкладка «Создатель проекта», выбор набора еды и скина из UI, OTA-обновления.
+- **5**: сенсорный ввод (джойстик и «тык и полёт»), UI смартфона,
+  полноэкранный мобильный layout, стресс CPU 4x.
+- **6**: Capacitor APK, иконки Android, Release Gate.
+- Тряска камеры, полноценная игровая логика Санты/подарков и весенних
+  коробок, выбор сезона из меню (пока только конфиг/query/OTA-хук).

@@ -1,34 +1,65 @@
 /**
- * Canvas 2D рендерер этапа 4А: фон-паттерн, пульсирующая граница, лут,
- * змейки с LOD-телом и палитрами скинов, свечение головы, шлейф буста,
- * частицы и лёгкий HUD. В кадре нет shadowBlur/createRadialGradient/arc+fill
- * для сотен объектов: только drawImage, один clip и несколько stroke.
+ * Canvas 2D рендерер этапа 4Б: атласные боссы с бронёй и телеграфом,
+ * лужи/снаряды/змеёныши/мины, кольцо сундука, Bounty, сжатие, сезонные
+ * эффекты, радар лута, мини-карта и расширенный HUD.
+ * В кадре нет shadowBlur/createRadialGradient/arc+fill для сотен объектов:
+ * только drawImage; единичные дуги вынесены в arena-fx/minimap.
  */
 import type { World } from '../game';
 import type { Actor } from '../game/actor';
+import type { Boss } from '../game/boss';
+import type { HudState } from '../game/visual';
+import type { EventKind } from '../game/events';
 import type { LootItem } from '../game/loot';
 import { DEFAULT_SKIN_ID, SKINS, skinIndex } from '../game/skins';
-import type { Camera, CameraBounds } from './camera';
-import type { AutoFpsGovernor } from './quality';
-import type { AtlasSprite, SkinSprites, SpriteAtlas } from './atlas';
+import { activeSeason } from '../seasons/config';
+import type { Camera, CameraBounds, CameraPoint } from './camera';
+import type { AutoFpsGovernor, QualityPreset } from './quality';
+import type { AtlasSprite, BossSprites, SkinSprites, SpriteAtlas } from './atlas';
 import { ArenaBackground } from './background';
+import { ArenaFx } from './arena-fx';
+import { drawMinimap } from './minimap';
+import { SeasonalAmbient } from './seasonal';
 import {
-  bodySegmentStep,
-  isCircleVisible,
-  isPointVisible,
-} from './lod';
+  LootHeapScanner,
+  RADAR_MAX_HEAPS,
+  RADAR_EDGE_MARGIN,
+  computeRadarArrow,
+  createRadarArrow,
+  createRadarHeap,
+} from './radar';
+import type { RadarArrow, RadarHeap } from './radar';
+import {
+  armorSegmentCount,
+  formatArmor,
+  formatBossPhase,
+  formatCampaignPhase,
+  formatLives,
+  formatMassProgress,
+  formatMode,
+  formatScore,
+  formatTimer,
+} from './hud-format';
+import { bossVisual, bossVisualIndex, eventVisual } from './visual-descriptors';
+import { bodySegmentStep, isCircleVisible, isPointVisible } from './lod';
 
 const TAU = Math.PI * 2;
 const PARTICLE_CAPACITY = 150;
 const PARTICLE_LIFE = 0.55;
 const HUD_INTERVAL = 0.25;
 const BODY_OVERSCAN = 2.2;
+const TELEGRAPH_LENGTH = 820;
+const TELEGRAPH_WIDTH = 72;
+const BOSS_ARMOR_SIZE = 18;
 
 export interface RenderStats {
   drawnLoot: number;
   drawnSnakes: number;
+  drawnBosses: number;
   visibleSegments: number;
   visibleParticles: number;
+  radarArrows: number;
+  seasonalParticles: number;
   renderScale: number;
 }
 
@@ -39,6 +70,7 @@ export interface RendererOptions {
   camera: Camera;
   governor: AutoFpsGovernor;
   playerSkinId?: string;
+  preset?: QualityPreset;
 }
 
 export class Renderer {
@@ -48,16 +80,30 @@ export class Renderer {
   readonly stats: RenderStats = {
     drawnLoot: 0,
     drawnSnakes: 0,
+    drawnBosses: 0,
     visibleSegments: 0,
     visibleParticles: 0,
+    radarArrows: 0,
+    seasonalParticles: 0,
     renderScale: 1,
   };
 
   private readonly ctx: CanvasRenderingContext2D;
   private readonly atlas: SpriteAtlas;
   private readonly background: ArenaBackground;
+  private readonly arenaFx: ArenaFx;
+  private readonly seasonal: SeasonalAmbient;
+  private readonly heapScanner = new LootHeapScanner();
+  private readonly heaps: RadarHeap[] = [
+    createRadarHeap(),
+    createRadarHeap(),
+    createRadarHeap(),
+  ];
+  private readonly arrow: RadarArrow = createRadarArrow();
+  private heapCount = 0;
   private readonly bounds: CameraBounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   private readonly point: { x: number; y: number } = { x: 0, y: 0 };
+  private readonly screenPoint: CameraPoint = { x: 0, y: 0 };
 
   private cssWidth = 1;
   private cssHeight = 1;
@@ -79,6 +125,13 @@ export class Renderer {
   private hudScore = '';
   private hudRank = '';
   private hudEnergy = 0;
+  private hudMode = '';
+  private hudTime = '';
+  private hudCampaign = '';
+  private hudLives = '';
+  private hudMassProgress = '';
+  private hudSiren = '';
+  private hudBossPhase = '';
 
   constructor(options: RendererOptions) {
     this.canvas = options.canvas;
@@ -91,6 +144,8 @@ export class Renderer {
     }
     this.ctx = ctx;
     this.background = new ArenaBackground(ctx);
+    this.arenaFx = new ArenaFx(ctx);
+    this.seasonal = new SeasonalAmbient(options.preset ?? 'auto');
     this.playerSkin = skinIndex(options.playerSkinId ?? DEFAULT_SKIN_ID);
     this.ctx.imageSmoothingEnabled = true;
   }
@@ -136,11 +191,23 @@ export class Renderer {
     );
     this.camera.getVisibleBounds(this.bounds);
     this.updateParticles(dt);
+    this.seasonal.update(
+      dt,
+      this.cssWidth,
+      this.cssHeight,
+      activeSeason,
+      this.governor.renderScale,
+      this.governor.particleLimit,
+    );
+    this.heapCount = this.heapScanner.scan(world.loot, RADAR_MAX_HEAPS, this.heaps);
 
     this.stats.drawnLoot = 0;
     this.stats.drawnSnakes = 0;
+    this.stats.drawnBosses = 0;
     this.stats.visibleSegments = 0;
     this.stats.visibleParticles = 0;
+    this.stats.radarArrows = 0;
+    this.stats.seasonalParticles = this.seasonal.particleCount;
     this.stats.renderScale = this.governor.renderScale;
 
     const ctx = this.ctx;
@@ -154,11 +221,34 @@ export class Renderer {
     this.background.draw(ctx, this.camera, this.cssWidth, this.cssHeight, world.arena.radius);
     this.setWorldTransform(ctx);
     this.drawArenaBorder(ctx, world, totalTime);
+    this.arenaFx.drawCompression(ctx, world, this.camera, totalTime);
+    this.drawPuddles(ctx, world, totalTime);
+    this.drawTelegraph(ctx, world, totalTime);
     this.drawLoot(ctx, world, totalTime);
+    this.drawChest(ctx, world, totalTime);
+    this.drawMines(ctx, world, totalTime);
+    this.drawProjectiles(ctx, world, totalTime);
+    this.drawYoung(ctx, world, totalTime);
     this.drawActors(ctx, world, totalTime);
+    this.drawBounty(ctx, world, totalTime);
+    this.drawBoss(ctx, world, totalTime);
     if (player.alive && player.boostActive) this.spawnBoostParticle(player, totalTime);
     this.drawParticles(ctx);
-    this.drawHud(ctx, world, dt);
+
+    ctx.setTransform(pixel, 0, 0, pixel, 0, 0);
+    this.seasonal.draw(ctx, this.atlas, totalTime);
+    this.drawRadar(ctx, world, totalTime);
+    drawMinimap(
+      ctx,
+      world,
+      this.camera,
+      this.atlas,
+      this.heaps,
+      this.heapCount,
+      this.cssHeight,
+      totalTime,
+    );
+    this.drawHud(ctx, world, dt, totalTime);
     return this.stats;
   }
 
@@ -186,6 +276,66 @@ export class Renderer {
     ctx.strokeStyle = `rgba(120, 225, 255, ${(0.35 + pulse * 0.35).toFixed(3)})`;
     ctx.stroke();
     ctx.restore();
+  }
+
+  private drawPuddles(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const effects = world.bossEffectsVisualState;
+    const sprite = this.atlas.effects.puddle;
+    for (let i = 0; i < effects.puddleCount; i++) {
+      const puddle = effects.puddles[i];
+      if (puddle === undefined) break;
+      const pulse = 1 + 0.06 * Math.sin(time * 3.2 + i * 1.7);
+      const size = puddle.radius * 2.5 * pulse;
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      ctx.translate(puddle.x, puddle.y);
+      ctx.rotate(puddle.age * 0.14 + i);
+      ctx.drawImage(
+        this.atlas.canvas,
+        sprite.x,
+        sprite.y,
+        sprite.w,
+        sprite.h,
+        -size * 0.5,
+        -size * 0.5,
+        size,
+        size,
+      );
+      ctx.restore();
+    }
+  }
+
+  private drawTelegraph(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const boss = world.bossVisualState;
+    if (!boss.active || boss.attackKind !== 'telegraph' || boss.telegraph <= 0) return;
+    const progress = Math.max(0, Math.min(1, boss.telegraph));
+    const pulse = 0.78 + 0.22 * Math.sin(time * 14);
+    const length = TELEGRAPH_LENGTH - 120 + progress * 120;
+    const width = TELEGRAPH_WIDTH * (0.55 + progress * 0.75);
+    const cos = Math.cos(boss.aimAngle);
+    const sin = Math.sin(boss.aimAngle);
+    const centerX = boss.x + cos * length * 0.5;
+    const centerY = boss.y + sin * length * 0.5;
+    this.drawSprite(
+      ctx,
+      this.atlas.effects.beam,
+      centerX,
+      centerY,
+      length,
+      width,
+      boss.aimAngle,
+      (0.3 + progress * 0.62) * pulse,
+    );
+    this.drawSprite(
+      ctx,
+      this.atlas.effects.beam,
+      centerX,
+      centerY,
+      length,
+      width * 0.42,
+      boss.aimAngle,
+      (0.42 + progress * 0.5) * pulse,
+    );
   }
 
   private drawLoot(ctx: CanvasRenderingContext2D, world: World, time: number): void {
@@ -225,6 +375,156 @@ export class Renderer {
         return this.atlas.cryo;
       default:
         return null;
+    }
+  }
+
+  private drawChest(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const event = world.eventVisualState;
+    if (!event.chestActive) return;
+    const bob = 0.5 + 0.5 * Math.sin(time * 3.4);
+    const glowSize = 230 + bob * 30 + (event.chestWrapped ? 70 : 0);
+    this.drawSprite(
+      ctx,
+      this.atlas.effects.chestGlow,
+      event.chestX,
+      event.chestY,
+      glowSize,
+      glowSize,
+      0,
+      0.5 + bob * 0.2,
+    );
+    const chestSize = 104;
+    this.drawSprite(
+      ctx,
+      this.atlas.effects.chest,
+      event.chestX,
+      event.chestY - 4 - bob * 3,
+      chestSize,
+      chestSize,
+      0,
+      1,
+    );
+    this.arenaFx.drawChestRing(ctx, world, time);
+  }
+
+  private drawMines(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const effects = world.bossEffectsVisualState;
+    const sprite = this.atlas.effects.mine;
+    for (let i = 0; i < effects.mineCount; i++) {
+      const mine = effects.mines[i];
+      if (mine === undefined) break;
+      const ringPulse = 0.3 + 0.25 * Math.sin(time * 3.6 + i * 1.4);
+      const pulse = Math.min(1, mine.pulse);
+      const size = mine.radius * 2.3 * (1 + ringPulse * 0.12 + pulse * 0.18);
+      this.drawSprite(
+        ctx,
+        sprite,
+        mine.x,
+        mine.y,
+        size,
+        size,
+        time * 0.6 + i,
+        0.64 + ringPulse * 0.22 + pulse * 0.14,
+      );
+      const heated = pulse > 0.08;
+      const sparkCount = heated ? 3 : 2;
+      const sparkAngle = time * (heated ? 5 : 1.8) + i;
+      for (let k = 0; k < sparkCount; k++) {
+        const angle = sparkAngle + (k / sparkCount) * TAU;
+        const distance = mine.radius * (1.15 + pulse * 0.5);
+        this.drawSprite(
+          ctx,
+          this.atlas.effects.spark,
+          mine.x + Math.cos(angle) * distance,
+          mine.y + Math.sin(angle) * distance,
+          12 + pulse * 10,
+          12 + pulse * 10,
+          angle,
+          heated ? pulse * 0.85 : 0.28 + ringPulse * 0.2,
+        );
+      }
+    }
+  }
+
+  private drawProjectiles(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const effects = world.bossEffectsVisualState;
+    for (let i = 0; i < effects.projectileCount; i++) {
+      const projectile = effects.projectiles[i];
+      if (projectile === undefined) break;
+      const cos = Math.cos(projectile.angle);
+      const sin = Math.sin(projectile.angle);
+      this.drawSprite(
+        ctx,
+        this.atlas.particle,
+        projectile.x - cos * 22,
+        projectile.y - sin * 22,
+        46,
+        46,
+        0,
+        0.35,
+      );
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.projectile,
+        projectile.x,
+        projectile.y,
+        54,
+        54,
+        projectile.angle + time * 4.5,
+        1,
+      );
+    }
+  }
+
+  private drawYoung(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const effects = world.bossEffectsVisualState;
+    for (let i = 0; i < effects.youngCount; i++) {
+      const young = effects.young[i];
+      if (young === undefined || !young.alive) continue;
+      const skin = this.atlas.skins[(i * 3 + 2) % this.atlas.skins.length];
+      if (skin === undefined) continue;
+      const body = skin.body[0] ?? skin.glow;
+      const cos = Math.cos(young.angle);
+      const sin = Math.sin(young.angle);
+      const thickness = young.thickness;
+      this.drawSprite(
+        ctx,
+        skin.glow,
+        young.x,
+        young.y,
+        thickness * 3,
+        thickness * 3,
+        0,
+        0.4 + 0.1 * Math.sin(time * 4 + i),
+      );
+      for (let k = 3; k >= 1; k--) {
+        this.drawSprite(
+          ctx,
+          body,
+          young.x - cos * thickness * k * 0.9,
+          young.y - sin * thickness * k * 0.9,
+          thickness * 1.5,
+          thickness * 1.5,
+          0,
+          0.9,
+        );
+      }
+      this.drawSprite(ctx, body, young.x, young.y, thickness * 1.8, thickness * 1.8, 0, 1);
+      const eyeSize = thickness * 1.2;
+      const sideX = -sin;
+      const sideY = cos;
+      for (let side = -1; side <= 1; side += 2) {
+        this.drawSprite(
+          ctx,
+          skin.eye,
+          young.x + cos * thickness * 0.3 + sideX * side * thickness * 0.4,
+          young.y + sin * thickness * 0.3 + sideY * side * thickness * 0.4,
+          eyeSize,
+          eyeSize,
+          young.angle,
+          0.95,
+        );
+      }
     }
   }
 
@@ -275,8 +575,8 @@ export class Renderer {
       if (bodySprite === undefined) continue;
       this.drawSprite(ctx, bodySprite, this.point.x, this.point.y, bodySize, bodySize, 0, 1);
       this.stats.visibleSegments++;
-      if (segmentIndex % 6 === 0 && sprites.accent !== undefined) {
-        const accentSize = thickness * 0.62;
+      if (segmentIndex % 5 === 0 && sprites.accent !== undefined) {
+        const accentSize = thickness * 0.76;
         this.drawSprite(
           ctx,
           sprites.accent,
@@ -284,8 +584,8 @@ export class Renderer {
           this.point.y,
           accentSize,
           accentSize,
-          0,
-          0.8,
+          actor.snake.angle,
+          0.95,
         );
       }
       segmentIndex++;
@@ -332,6 +632,190 @@ export class Renderer {
       const ex = headX + forwardX * eyeForward + sideX * side * eyeSide;
       const ey = headY + forwardY * eyeForward + sideY * side * eyeSide;
       this.drawSprite(ctx, sprites.eye, ex, ey, eyeSize, eyeSize, angle, 0.96);
+    }
+    if (this.seasonal.hatsEnabled && this.seasonal.particleCount > 0) {
+      this.drawSprite(
+        ctx,
+        this.atlas.seasonal.santaHat,
+        headX + forwardX * thickness * 0.12 + Math.sin(angle) * thickness * 0.5,
+        headY + forwardY * thickness * 0.12 - Math.cos(angle) * thickness * 0.5,
+        thickness * 1.35,
+        thickness * 1.35,
+        angle - Math.PI * 0.5,
+        0.96,
+      );
+    }
+  }
+
+  private drawBounty(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const event = world.eventVisualState;
+    if (!event.bountyActive) return;
+    const bob = Math.sin(time * 4.2) * 5;
+    const x = event.bountyX;
+    const y = event.bountyY - 54 + bob;
+    this.drawSprite(ctx, this.atlas.particle, x, y, 84, 84, 0, 0.4);
+    this.drawSprite(ctx, this.atlas.effects.crown, x, y, 52, 52, 0, 1);
+  }
+
+  private drawBoss(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const visual = world.bossVisualState;
+    if (!visual.active || visual.kind === '') return;
+    const boss = world.boss;
+    if (boss === null) return;
+    const descriptor = bossVisual(visual.kind);
+    const spriteIndex = bossVisualIndex(visual.kind);
+    const sprites = this.atlas.bosses[spriteIndex];
+    if (sprites === undefined) return;
+    this.drawBossBody(ctx, boss, sprites, descriptor.scale, descriptor.alpha, time);
+    this.drawBossArmor(ctx, visual.x, visual.y, visual.angle, visual.armor, visual.maxArmor, visual.invulnUntil > world.time, time);
+    if (this.seasonal.hatsEnabled && this.seasonal.particleCount > 0) {
+      this.drawSprite(
+        ctx,
+        this.atlas.seasonal.santaHat,
+        visual.x + Math.cos(visual.angle) * 20 + Math.sin(visual.angle) * boss.snake.thickness * 0.5,
+        visual.y + Math.sin(visual.angle) * 20 - Math.cos(visual.angle) * boss.snake.thickness * 0.5,
+        boss.snake.thickness * 1.3,
+        boss.snake.thickness * 1.3,
+        visual.angle - Math.PI * 0.5,
+        0.95,
+      );
+    }
+    this.stats.drawnBosses = 1;
+  }
+
+  private drawBossBody(
+    ctx: CanvasRenderingContext2D,
+    boss: Boss,
+    sprites: BossSprites,
+    scale: number,
+    alpha: number,
+    time: number,
+  ): void {
+    const snake = boss.snake;
+    const length = snake.length;
+    const thickness = snake.thickness;
+    const step = bodySegmentStep(thickness * scale, length, this.governor.renderScale);
+    const maxDistance = Math.floor(length / step) * step;
+    const bodySize = thickness * 1.2 * scale;
+    const ramp = sprites.body;
+    const bandCount = ramp.length;
+    let segmentIndex = 0;
+
+    if (boss.afterimage) {
+      for (let ghost = 1; ghost <= 3; ghost++) {
+        const distance = thickness * 1.5 * ghost + 40;
+        if (!snake.getBodyPointAtDistance(distance, this.point)) break;
+        this.drawSprite(
+          ctx,
+          ramp[0] ?? sprites.glow,
+          this.point.x,
+          this.point.y,
+          bodySize,
+          bodySize,
+          0,
+          alpha * (0.2 - ghost * 0.04),
+        );
+      }
+    }
+
+    for (let distance = maxDistance; distance >= 0; distance -= step) {
+      if (!snake.getBodyPointAtDistance(distance, this.point)) continue;
+      if (!isPointVisible(this.point.x, this.point.y, this.bounds, thickness * BODY_OVERSCAN)) {
+        segmentIndex++;
+        continue;
+      }
+      const t = length > 0 ? distance / length : 0;
+      const band = Math.min(bandCount - 1, Math.floor(t * bandCount));
+      const sprite = ramp[band] ?? ramp[0];
+      if (sprite === undefined) continue;
+      this.drawSprite(ctx, sprite, this.point.x, this.point.y, bodySize, bodySize, 0, alpha);
+      if (segmentIndex % 7 === 0) {
+        this.drawSprite(
+          ctx,
+          sprites.detail,
+          this.point.x,
+          this.point.y,
+          bodySize * 0.52,
+          bodySize * 0.52,
+          boss.snake.angle + time * 0.6,
+          alpha * 0.72,
+        );
+      }
+      segmentIndex++;
+    }
+
+    const headX = snake.x;
+    const headY = snake.y;
+    if (!isPointVisible(headX, headY, this.bounds, thickness * 3)) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glowSize = thickness * (3.4 + 0.3 * Math.sin(time * 2.6));
+    this.drawSprite(ctx, sprites.glow, headX, headY, glowSize, glowSize, 0, 0.5 * alpha);
+    ctx.restore();
+    this.drawSprite(ctx, ramp[0] ?? sprites.glow, headX, headY, bodySize * 1.08, bodySize * 1.08, 0, alpha);
+    this.drawSprite(
+      ctx,
+      sprites.detail,
+      headX,
+      headY,
+      bodySize * 0.9,
+      bodySize * 0.9,
+      snake.angle + Math.PI * 0.5,
+      alpha * 0.9,
+    );
+
+    const angle = snake.angle;
+    const forwardX = Math.cos(angle);
+    const forwardY = Math.sin(angle);
+    const sideX = -forwardY;
+    const sideY = forwardX;
+    const eyeSize = thickness * 0.78;
+    const eyeForward = thickness * 0.34;
+    const eyeSide = thickness * 0.36;
+    for (let side = -1; side <= 1; side += 2) {
+      this.drawSprite(
+        ctx,
+        sprites.eye,
+        headX + forwardX * eyeForward + sideX * side * eyeSide,
+        headY + forwardY * eyeForward + sideY * side * eyeSide,
+        eyeSize,
+        eyeSize,
+        angle,
+        0.98,
+      );
+    }
+  }
+
+  private drawBossArmor(
+    ctx: CanvasRenderingContext2D,
+    headX: number,
+    headY: number,
+    angle: number,
+    armor: number,
+    maxArmor: number,
+    invulnerable: boolean,
+    time: number,
+  ): void {
+    if (maxArmor <= 0) return;
+    const size = BOSS_ARMOR_SIZE;
+    const spacing = size + 5;
+    const total = maxArmor * spacing;
+    const back = size * 1.7;
+    const baseX = headX - Math.cos(angle) * back;
+    const baseY = headY - Math.sin(angle) * back - size * 2.1;
+    for (let i = 0; i < maxArmor; i++) {
+      const filled = i < armor;
+      const pulse = invulnerable ? 0.55 + 0.25 * Math.sin(time * 8 + i) : 0.9;
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.armor,
+        baseX + i * spacing - total * 0.5 + size * 0.5,
+        baseY,
+        size,
+        size,
+        0,
+        filled ? 0.95 : 0.18 + pulse * 0.12,
+      );
     }
   }
 
@@ -408,6 +892,43 @@ export class Renderer {
     ctx.restore();
   }
 
+  private drawRadar(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const event = world.eventVisualState;
+    if (!event.lootRadar || this.heapCount === 0) return;
+    const player = world.player;
+    this.camera.worldToScreen(player.snake.x, player.snake.y, this.screenPoint);
+    const playerScreenX = this.screenPoint.x;
+    const playerScreenY = this.screenPoint.y;
+    for (let i = 0; i < this.heapCount; i++) {
+      const heap = this.heaps[i];
+      if (heap === undefined) continue;
+      this.camera.worldToScreen(heap.x, heap.y, this.screenPoint);
+      computeRadarArrow(
+        playerScreenX,
+        playerScreenY,
+        this.screenPoint.x,
+        this.screenPoint.y,
+        this.cssWidth,
+        this.cssHeight,
+        RADAR_EDGE_MARGIN,
+        this.arrow,
+      );
+      if (this.arrow.onScreen) continue;
+      const pulse = 0.78 + 0.22 * Math.sin(time * 5 + i);
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.arrow,
+        this.arrow.x,
+        this.arrow.y,
+        34,
+        34,
+        this.arrow.angle,
+        pulse,
+      );
+      this.stats.radarArrows++;
+    }
+  }
+
   private drawSprite(
     ctx: CanvasRenderingContext2D,
     sprite: AtlasSprite,
@@ -458,10 +979,26 @@ export class Renderer {
     this.hudTimer = HUD_INTERVAL;
     const player = world.player;
     this.hudMass = `Масса ${Math.round(player.snake.length)}`;
-    this.hudScore = `Очки ${Math.round(player.score)}`;
+    this.hudScore = formatScore(player.score);
     const rank = world.leaderboard.playerRank;
     this.hudRank = rank > 0 ? `Место ${rank}` : 'Место —';
     this.hudEnergy = Math.round(player.energy);
+    this.hudMode = formatMode(world.mode);
+    this.hudTime = world.mode === 'treasure' ? formatTimer(world.timeLeft) : '';
+    if (world.mode === 'campaign') {
+      this.hudCampaign = `Уровень ${world.campaignLevel} · ${formatCampaignPhase(world.campaignPhase)}`;
+      this.hudLives = formatLives(world.lives);
+      this.hudMassProgress = formatMassProgress(world.massProgress);
+      this.hudSiren = world.sirenTimer > 0 ? `Сигнал ${world.sirenTimer.toFixed(1)} с` : '';
+    } else {
+      this.hudCampaign = '';
+      this.hudLives = '';
+      this.hudMassProgress = '';
+      this.hudSiren = '';
+    }
+    const boss = world.hudState;
+    this.hudBossPhase =
+      boss.bossActive || boss.bossDefeated ? formatBossPhase(boss.bossPhase) : '';
     const board = world.leaderboard;
     for (let i = 0; i < this.hudTop.length; i++) {
       if (i >= board.count) {
@@ -474,7 +1011,12 @@ export class Renderer {
     }
   }
 
-  private drawHud(ctx: CanvasRenderingContext2D, world: World, dt: number): void {
+  private drawHud(
+    ctx: CanvasRenderingContext2D,
+    world: World,
+    dt: number,
+    time: number,
+  ): void {
     this.updateHud(world, dt);
     ctx.setTransform(this.pixelScale, 0, 0, this.pixelScale, 0, 0);
     ctx.globalAlpha = 1;
@@ -482,47 +1024,220 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
 
-    ctx.fillStyle = 'rgba(4, 10, 22, 0.62)';
-    ctx.fillRect(14, 14, 202, 76);
-    ctx.strokeStyle = 'rgba(70, 190, 255, 0.25)';
+    const panelX = 14;
+    const panelY = 14;
+    const panelW = 236;
+    const panelH = world.mode === 'campaign' ? 122 : 96;
+    ctx.fillStyle = 'rgba(4, 10, 22, 0.68)';
+    ctx.fillRect(panelX, panelY, panelW, panelH);
+    ctx.strokeStyle = 'rgba(70, 190, 255, 0.28)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(14.5, 14.5, 201, 75);
+    ctx.strokeRect(panelX + 0.5, panelY + 0.5, panelW - 1, panelH - 1);
 
     ctx.font = '600 14px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.fillStyle = '#dff6ff';
-    ctx.fillText(this.hudMass, 26, 34);
+    ctx.fillText(this.hudMass, panelX + 12, panelY + 20);
     ctx.fillStyle = '#9fe7ff';
-    ctx.fillText(this.hudScore, 26, 56);
-
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.fillRect(26, 70, 176, 7);
-    const energy = this.hudEnergy / 100;
-    ctx.fillStyle = energy > 0.3 ? '#4fe0c0' : '#ff9a3d';
-    ctx.fillRect(26, 70, 176 * Math.max(0, Math.min(1, energy)), 7);
-
+    ctx.fillText(this.hudScore, panelX + 12, panelY + 42);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#7fd4ff';
-    ctx.fillText(this.hudRank, 204, 34);
+    ctx.fillText(this.hudRank, panelX + panelW - 12, panelY + 20);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(panelX + 12, panelY + 58, panelW - 24, 7);
+    const energy = this.hudEnergy / 100;
+    ctx.fillStyle = energy > 0.3 ? '#4fe0c0' : '#ff9a3d';
+    ctx.fillRect(
+      panelX + 12,
+      panelY + 58,
+      (panelW - 24) * Math.max(0, Math.min(1, energy)),
+      7,
+    );
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillRect(panelX + 12, panelY + 72, panelW - 24, 5);
+    const massRatio =
+      world.mode === 'campaign'
+        ? Math.max(0, Math.min(1, world.massProgress))
+        : Math.max(0, Math.min(1, world.player.snake.length / 1200));
+    ctx.fillStyle = '#35d8ff';
+    ctx.fillRect(panelX + 12, panelY + 72, (panelW - 24) * massRatio, 5);
+    if (world.mode === 'campaign') {
+      ctx.fillStyle = '#cfe9f7';
+      ctx.font = '600 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillText(this.hudCampaign, panelX + 12, panelY + 90);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(panelX + 12, panelY + 102, panelW - 24, 6);
+      const progress = Math.max(0, Math.min(1, world.massProgress));
+      ctx.fillStyle = progress >= 1 ? '#ffe58a' : '#35d8ff';
+      ctx.fillRect(panelX + 12, panelY + 102, (panelW - 24) * progress, 6);
+      ctx.fillStyle = '#8fd8ff';
+      ctx.font = '500 11px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillText(this.hudMassProgress, panelX + 12, panelY + 116);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#ff9a9a';
+      ctx.fillText(this.hudLives, panelX + panelW - 12, panelY + 116);
+      ctx.textAlign = 'left';
+    }
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillStyle = 'rgba(190, 236, 255, 0.9)';
+    ctx.fillText(this.hudMode, this.cssWidth * 0.5, 24);
+
+    if (this.hudTime !== '') {
+      ctx.font = '800 26px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ffe58a';
+      ctx.fillText(this.hudTime, this.cssWidth * 0.5, 56);
+    }
+    if (this.hudSiren !== '') {
+      ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ff9a8a';
+      ctx.fillText(this.hudSiren, this.cssWidth * 0.5, 78);
+    }
+
+    const boss = world.hudState;
+    if (boss.bossActive || boss.bossDefeated) {
+      this.drawBossBar(ctx, boss);
+    }
+
+    if (world.isCompressionActive) {
+      const pulse = 0.6 + 0.4 * Math.sin(time * 6);
+      ctx.font = '700 13px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillStyle = `rgba(255, 120, 90, ${(0.65 + pulse * 0.3).toFixed(3)})`;
+      ctx.fillText('ЗОНА СЖАТИЯ', this.cssWidth * 0.5, boss.bossActive ? 122 : 92);
+    }
 
     if (world.leaderboard.count > 0) {
-      const panelHeight = 22 + this.hudTop.length * 18;
-      const panelX = this.cssWidth - 208;
-      ctx.fillStyle = 'rgba(4, 10, 22, 0.62)';
-      ctx.fillRect(panelX, 14, 194, panelHeight);
-      ctx.strokeStyle = 'rgba(70, 190, 255, 0.25)';
-      ctx.strokeRect(panelX + 0.5, 14.5, 193, panelHeight - 1);
+      const topX = this.cssWidth - 208;
+      const topH = 22 + this.hudTop.length * 18;
+      ctx.fillStyle = 'rgba(4, 10, 22, 0.68)';
+      ctx.fillRect(topX, 14, 194, topH);
+      ctx.strokeStyle = 'rgba(70, 190, 255, 0.28)';
+      ctx.strokeRect(topX + 0.5, 14.5, 193, topH - 1);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#7fd4ff';
       ctx.font = '700 13px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.fillText('ТОП-5', panelX + 12, 30);
+      ctx.fillText('ТОП-5', topX + 12, 30);
       ctx.font = '500 13px system-ui, -apple-system, "Segoe UI", sans-serif';
       for (let i = 0; i < this.hudTop.length; i++) {
         const line = this.hudTop[i] as string;
         if (line === '') continue;
         const isPlayer = i === world.leaderboard.playerRank - 1;
         ctx.fillStyle = isPlayer ? '#ffe58a' : '#cfe9f7';
-        ctx.fillText(line, panelX + 12, 50 + i * 18);
+        ctx.fillText(line, topX + 12, 50 + i * 18);
       }
+    }
+
+    this.drawBanner(ctx, world);
+    if (world.campaignPhase === 'siren') {
+      const flash = 0.1 + 0.08 * Math.sin(time * 12);
+      ctx.fillStyle = `rgba(255, 40, 30, ${flash.toFixed(3)})`;
+      ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+      ctx.textAlign = 'center';
+      ctx.font = '800 20px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillStyle = '#ffd0c0';
+      ctx.fillText('ВНИМАНИЕ: БОСС!', this.cssWidth * 0.5, 154);
+    }
+  }
+
+  private drawBossBar(ctx: CanvasRenderingContext2D, boss: HudState): void {
+    const width = 360;
+    const x = this.cssWidth * 0.5 - width * 0.5;
+    const y = 36;
+    ctx.fillStyle = 'rgba(4, 10, 22, 0.7)';
+    ctx.fillRect(x, y, width, 48);
+    ctx.strokeStyle = 'rgba(255, 120, 90, 0.4)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, width - 1, 47);
+    ctx.textAlign = 'left';
+    ctx.font = '700 13px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#ffd8c8';
+    ctx.fillText(boss.bossTitle, x + 12, y + 15);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#9fe7ff';
+    ctx.font = '500 11px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText(this.hudBossPhase, x + width - 12, y + 15);
+    const maxArmor = boss.bossMaxArmor;
+    const filled = armorSegmentCount(boss.bossArmor, maxArmor);
+    const segmentW = 26;
+    const segmentH = 10;
+    const total = maxArmor * (segmentW + 6);
+    const start = this.cssWidth * 0.5 - total * 0.5;
+    for (let i = 0; i < maxArmor; i++) {
+      ctx.fillStyle = i < filled ? '#ff7a5a' : 'rgba(255, 255, 255, 0.14)';
+      ctx.fillRect(start + i * (segmentW + 6), y + 27, segmentW, segmentH);
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#b8d8e8';
+    ctx.font = '500 10px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText(formatArmor(boss.bossArmor, maxArmor), x + 12, y + 33);
+  }
+
+  private drawBanner(ctx: CanvasRenderingContext2D, world: World): void {
+    const event = world.eventVisualState;
+    let title = '';
+    let subtitle = '';
+    let timer = 0;
+    let kind: EventKind | null = null;
+    if (event.bannerTimer > 0 && event.bannerTitle !== '') {
+      title = event.bannerTitle;
+      subtitle = event.bannerSubtitle;
+      timer = event.bannerTimer;
+      kind = event.bannerKind;
+    } else {
+      const campaign = world.campaignState;
+      if (campaign.active && campaign.bannerTimer > 0 && campaign.bannerTitle !== '') {
+        title = campaign.bannerTitle;
+        subtitle = campaign.bannerSubtitle;
+        timer = campaign.bannerTimer;
+      }
+    }
+    if (title === '' || timer <= 0) return;
+    const alpha = Math.min(1, timer / 0.35);
+    const width = 620;
+    const height = 78;
+    const x = this.cssWidth * 0.5 - width * 0.5;
+    const y = 96;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.fillStyle = 'rgba(4, 10, 22, 0.82)';
+    ctx.fillRect(x, y, width, height);
+    ctx.strokeStyle = 'rgba(255, 210, 74, 0.38)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 0.75, y + 0.75, width - 1.5, height - 1.5);
+    if (kind !== null) {
+      const icon = this.eventIcon(kind);
+      if (icon !== null) {
+        this.drawSprite(ctx, icon, x + 40, y + height * 0.5, 44, 44, 0, 0.95);
+      }
+    }
+    ctx.textAlign = 'left';
+    ctx.font = '800 19px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#ffe58a';
+    ctx.fillText(title, x + 76, y + 27);
+    ctx.font = '500 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#cfe9f7';
+    ctx.fillText(subtitle, x + 76, y + 51);
+    ctx.textAlign = 'right';
+    ctx.font = '600 11px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#8fd8ff';
+    ctx.fillText(`${Math.ceil(timer)} с`, x + width - 16, y + 20);
+    ctx.restore();
+  }
+
+  private eventIcon(kind: EventKind): AtlasSprite | null {
+    const descriptor = eventVisual(kind);
+    switch (descriptor.icon) {
+      case 'crystal':
+        return this.atlas.crystals[0] ?? null;
+      case 'chest':
+        return this.atlas.effects.chest;
+      case 'crown':
+        return this.atlas.effects.crown;
+      case 'flash':
+        return this.atlas.flash;
+      case 'beam':
+        return this.atlas.effects.beam;
     }
   }
 }
