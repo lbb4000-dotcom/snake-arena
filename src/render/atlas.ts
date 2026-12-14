@@ -5,6 +5,7 @@
  * В игровом цикле используется только drawImage с областью атласа.
  */
 import { SKINS } from '../game/skins';
+import type { SkinPattern } from '../game/skins';
 import type { FoodSet } from '../game/loot';
 import { BOSS_VISUALS } from './visual-descriptors';
 import type { BossVisualDescriptor } from './visual-descriptors';
@@ -472,23 +473,156 @@ function paintGlow(ctx: CanvasRenderingContext2D, color: string): void {
   ctx.fill();
 }
 
-function paintAccentTriangle(ctx: CanvasRenderingContext2D, color: string): void {
+function paintSkinAccent(
+  ctx: CanvasRenderingContext2D,
+  pattern: SkinPattern,
+  color: string,
+): void {
   const cx = ATLAS_CELL * 0.5;
   const cy = ATLAS_CELL * 0.5;
   ctx.save();
   ctx.shadowColor = color;
   ctx.shadowBlur = 12;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 26);
-  ctx.lineTo(cx + 24, cy + 18);
-  ctx.lineTo(cx - 24, cy + 18);
-  ctx.closePath();
   ctx.fillStyle = rgba(color, 0.62);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 2.5;
   ctx.strokeStyle = rgba('#ffffff', 0.75);
-  ctx.stroke();
+  ctx.lineWidth = 2.5;
+  switch (pattern) {
+    case 'scales': {
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 3; col++) {
+          ctx.beginPath();
+          ctx.ellipse(cx - 20 + col * 20, cy - 8 + row * 18, 9, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      break;
+    }
+    case 'flames': {
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 8 + i * 16, cy + 24);
+        ctx.quadraticCurveTo(cx - 22 + i * 16, cy, cx - 2 + i * 16, cy - 26);
+        ctx.quadraticCurveTo(cx + 8 + i * 16, cy - 2, cx + 4 + i * 16, cy + 24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'waves': {
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 26, cy - 14 + i * 14);
+        ctx.bezierCurveTo(cx - 12, cy - 26 + i * 14, cx + 12, cy - 2 + i * 14, cx + 26, cy - 14 + i * 14);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'hex': {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2 - Math.PI * 0.5;
+        const x = cx + Math.cos(angle) * 24;
+        const y = cy + Math.sin(angle) * 24;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'stripes': {
+      for (let i = -1; i <= 1; i++) {
+        ctx.save();
+        ctx.translate(cx + i * 15, cy);
+        ctx.rotate(-0.6);
+        ctx.fillRect(-4, -24, 8, 48);
+        ctx.restore();
+      }
+      break;
+    }
+    case 'ice': {
+      ctx.translate(cx, cy);
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.rotate((i / 6) * Math.PI * 2);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -24);
+        ctx.moveTo(0, -14);
+        ctx.lineTo(-7, -20);
+        ctx.moveTo(0, -14);
+        ctx.lineTo(7, -20);
+        ctx.stroke();
+        ctx.restore();
+      }
+      break;
+    }
+    case 'petals': {
+      for (let i = 0; i < 5; i++) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((i / 5) * Math.PI * 2);
+        ctx.beginPath();
+        ctx.ellipse(0, -15, 7, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      break;
+    }
+    case 'dunes': {
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.arc(cx - 6 + i * 18, cy + 6, 18, Math.PI, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy - 4, 8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'triangles': {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 26);
+      ctx.lineTo(cx + 24, cy + 18);
+      ctx.lineTo(cx - 24, cy + 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'stars': {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const radius = i % 2 === 0 ? 26 : 11;
+        const angle = -Math.PI * 0.5 + (i / 10) * Math.PI * 2;
+        const x = cx + Math.cos(angle) * radius;
+        const y = cy + Math.sin(angle) * radius;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'circuits': {
+      ctx.beginPath();
+      ctx.moveTo(cx - 24, cy - 18);
+      ctx.lineTo(cx - 6, cy - 18);
+      ctx.lineTo(cx - 6, cy);
+      ctx.lineTo(cx + 16, cy);
+      ctx.lineTo(cx + 16, cy + 20);
+      ctx.lineTo(cx + 24, cy + 20);
+      ctx.stroke();
+      ctx.fillRect(cx - 28, cy - 22, 8, 8);
+      ctx.fillRect(cx + 12, cy + 16, 8, 8);
+      break;
+    }
+  }
   ctx.restore();
 }
 
@@ -1146,7 +1280,7 @@ export class SpriteAtlas {
       }
       this.paint((current) => paintGlow(current, skin.palette.glow));
       const glow = this.lastSprite();
-      this.paint((current) => paintAccentTriangle(current, skin.palette.accent));
+      this.paint((current) => paintSkinAccent(current, skin.palette.pattern, skin.palette.accent));
       const accent = this.lastSprite();
       this.paint((current) => paintEye(current, skin.palette.eye));
       const eye = this.lastSprite();

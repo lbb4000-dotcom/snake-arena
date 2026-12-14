@@ -365,7 +365,7 @@ snake-arena/
   `reports/stage4b/`): `boss-ram.png`, `hydra-puddles.png`,
   `campaign-hud.png`, `event-chest.png`, `newyear-artem.png`; проверка Pillow
   (> 20 цветов, непустая центральная область) и замер среднего кадра:
-  **33.24 мс (30.1 FPS), renderScale 0.72** в headless Chrome с `--disable-gpu`
+  **31.48 мс (31.8 FPS), renderScale 0.72** в headless Chrome с `--disable-gpu`
   на `?demo=boss`. Подробности — `docs/render-api.md`.
 
 ## Исправления ревью этапа 3 (M-1…M-4)
