@@ -1139,6 +1139,19 @@ export class World {
     const boss = this.bossValue;
     if (boss !== null && boss.alive) this.bodies.addSnake(boss.snake);
 
+    // 8.5. Змеёныши: движение и коллизия по актуальной сетке текущего шага.
+    if (boss !== null) {
+      this.bossEffects.updateYoung(
+        h,
+        this.timeValue,
+        this.player,
+        this.bodies,
+        this.loot,
+        this.arena,
+        this.rng,
+      );
+    }
+
     // 9. Поедание и магнит.
     for (let i = 0; i < this.actors.length; i++) {
       const actor = this.actors[i] as Actor;
@@ -1683,15 +1696,7 @@ export class World {
       this.bossContext.time = this.timeValue;
       boss.behavior.update(boss, this.bossContext, dt);
     }
-    this.bossEffects.update(
-      dt,
-      this.timeValue,
-      this.player,
-      this.bodies,
-      this.loot,
-      this.arena,
-      this.rng,
-    );
+    this.bossEffects.updateBeforeBodies(dt, this.timeValue, this.player);
     this.mines.update(dt, this.timeValue, active ? boss : null, this.arena, this.rng, this.player);
     const player = this.player;
     player.terrainSlow =

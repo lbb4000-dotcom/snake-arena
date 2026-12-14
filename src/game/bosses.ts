@@ -457,8 +457,33 @@ export class BossEffects implements BossEffectHost {
     arena: Arena,
     rng: Rng,
   ): void {
+    this.updateBeforeBodies(dt, time, player);
+    this.updateYoung(dt, time, player, bodies, loot, arena, rng);
+  }
+
+  /**
+   * Часть эффектов, не зависящая от сетки тел текущего шага: лужи и
+   * ледяные снаряды. Вызывается до построения `BodyGrid` (как раньше).
+   */
+  updateBeforeBodies(dt: number, time: number, player: Actor): void {
     this.puddles.update(dt);
     this.projectiles.update(dt, time, player);
+  }
+
+  /**
+   * Змеёныши: движение и проверка касания тела игрока. Должен вызываться
+   * после `BodyGrid.begin()/addSnake()` текущего шага, чтобы коллизия
+   * считалась по актуальным позициям тел, а не по прошлой сетке.
+   */
+  updateYoung(
+    dt: number,
+    time: number,
+    player: Actor,
+    bodies: BodyGrid,
+    loot: LootPool,
+    arena: Arena,
+    rng: Rng,
+  ): void {
     this.young.update(dt, time, player, bodies, loot, arena, rng);
   }
 
