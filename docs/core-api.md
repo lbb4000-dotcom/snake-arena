@@ -248,9 +248,12 @@ export class BodyGrid {
   вставленных точек. При достижении `maxPoints` вставка молча прекращается.
 - Точки вставляются и для длины 10 000 px и более (пока хватает истории пути):
   точка тела на 8000 px от головы находится `hitTest`-ом; контрольные радиусы:
-  на оси 21 px — попадание, 30 px — нет; между соседними точками (полшага 5.5 px)
-  круги перекрываются до `sqrt(22² − 5.5²) ≈ 21.30 px`, поэтому 21.2 px в середине
-  между точками — попадание, 21.4 px — уже зазор.
+  на оси 21 px — попадание, 30 px — нет. Шаг точек — `0.5·thickness`, поэтому
+  между соседними точками (полшага 5.5 px при толщине 22) эффективный порог
+  равен `sqrt((2r)² − (r/2)²)`; при `r = 11` это `sqrt(22² − 5.5²) ≈ 21.3 px`
+  при точном радиусе 22 px — допуск меньше 1 px. Поэтому 21.2 px в середине
+  между точками — попадание, 21.4 px — уже зазор. Для точной капсулы (без
+  дискретизации) нужно считать расстояние до сегментов тела, а не до точек.
 - `query` отдаёт индексы точек (не id владельцев), попавших в круг.
 - `hitTest` учитывает радиус точки (`thickness / 2`, см. `addSnake`):
   попадание при `distance <= radius + pointRadius`. Возвращает id первого найденного владельца
@@ -344,7 +347,10 @@ export function squaredDistanceToSegment(px, py, ax, ay, bx, by): number;
   голова босса против тела игрока → мины → смерти/респавн → лидерборд →
   пополнение лута.
 - `World.stateHash()` дополнительно включает босса, мины, лужи, снаряды,
-  змеёнышей, `bossDefeated` и `Actor.terrainSlow`.
+  змеёнышей, `bossDefeated` и `Actor.terrainSlow`, а также `arena.radius`,
+  `MineSystem.spawnTimer` и внутренние таймеры/стадии поведений боссов
+  (`Boss.behaviorTimer/behaviorStage/behaviorSubTimer/behaviorSubStage/
+  behaviorAimAngle`).
 
 ## Примечания этапа 3Б-2
 
@@ -358,7 +364,7 @@ export function squaredDistanceToSegment(px, py, ax, ay, bx, by): number;
   точной.
 - `World.stateHash()` дополнительно включает уровень, фазу, жизни,
   `massProgress`, `sirenTimer`, `victoryTimer`, `levelCoins`, `campaignCoins`,
-  `levelComplete`, `campaignComplete`, фанфару, `bossIndex`, `botCount` и
-  `bannerTimer`.
+  `levelComplete`, `campaignComplete`, фанфару, `bossIndex`, `botCount`,
+  `bannerTimer` и `arena.radius` текущего уровня.
 - Неоткрытый сундук закрывается через `CHEST_TIMEOUT = 20` с; прогресс и маркер
   сбрасываются, следующее событие может стартовать.

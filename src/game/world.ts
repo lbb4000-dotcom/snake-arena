@@ -387,7 +387,7 @@ export class World {
     return this.campaign === null ? 'collect' : this.campaign.phase;
   }
 
-  /** Прогресс набора массы 0..1; вне collect равен 1. */
+  /** Прогресс набора массы 0..1: вне кампании 0, после collect в кампании 1. */
   get massProgress(): number {
     return this.campaign === null ? 0 : this.campaign.massProgress;
   }
@@ -706,7 +706,11 @@ export class World {
     const config = this.levelConfig;
     config.x = 0;
     config.y = 0;
-    config.angle = boss === null ? 0 : Math.atan2(-boss.snake.y, -boss.snake.x);
+    // Игрок смотрит на босса из точки респавна, а не от него.
+    config.angle =
+      boss === null
+        ? 0
+        : Math.atan2(boss.snake.y - config.y, boss.snake.x - config.x);
     config.speed = player.baseSpeed;
     config.turnRate = player.baseTurnRate;
     config.thickness = player.snake.thickness;
@@ -980,6 +984,7 @@ export class World {
     }
     hash = this.mix(hash, this.rng.state);
     hash = this.mix(hash, this.timeValue);
+    hash = this.mix(hash, this.arena.radius);
     hash = this.mix(hash, this.treasureTimeLeft);
     hash = this.mix(hash, this.finishedValue ? 1 : 0);
     hash = this.mix(hash, this.mode === 'treasure' ? 2 : this.mode === 'campaign' ? 3 : 1);
@@ -1051,6 +1056,11 @@ export class World {
       hash = this.mix(hash, bossAttackCode(boss.attackKind));
       hash = this.mix(hash, boss.telegraph);
       hash = this.mix(hash, boss.aimAngle);
+      hash = this.mix(hash, boss.behaviorTimer);
+      hash = this.mix(hash, boss.behaviorStage);
+      hash = this.mix(hash, boss.behaviorSubTimer);
+      hash = this.mix(hash, boss.behaviorSubStage);
+      hash = this.mix(hash, boss.behaviorAimAngle);
       hash = this.mix(hash, boss.snake.x);
       hash = this.mix(hash, boss.snake.y);
       hash = this.mix(hash, boss.snake.angle);
@@ -1099,6 +1109,7 @@ export class World {
       hash = this.mix(hash, projectile.life);
     }
     const minePool = this.mines.pool;
+    hash = this.mix(hash, this.mines.spawnTimer);
     for (let i = 0; i < minePool.capacity; i++) {
       const mine = minePool.getAt(i);
       if (!mine.active) continue;

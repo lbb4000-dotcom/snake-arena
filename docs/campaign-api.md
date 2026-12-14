@@ -77,7 +77,8 @@ world.restartLevel();   // полный сброс текущего уровня
 - Смерть игрока в фазе `boss`: `lives--`, немедленный респавн в центре арены
   `(0, 0)` с `CAMPAIGN_RESPAWN_INVULN = 2.5` с неуязвимости; очки и убийства
   кампании сохраняются, броня босса и его фаза — тоже. Игрок смотрит в сторону
-  босса.
+  босса: `angle = atan2(boss.y - y_respawn, boss.x - x_respawn)` от точки
+  респавна (центр), а не от босса.
 - `lives == 0`: фаза `defeat`; игрок остаётся мёртвым, шаг заморожен.
   `restartLevel()` возвращает `collect`, 3 жизни, счёт уровня как в его начале,
   заново создаёт ботов/лут/события и убирает босса. Монеты кампании сохраняются.
@@ -107,7 +108,7 @@ world.restartLevel();   // полный сброс текущего уровня
 | `campaignState` | `CampaignState` | Снимок для UI; объект переиспользуется. |
 | `campaignLevel` | `number` | Уровень 1..6; 0 вне кампании. |
 | `campaignPhase` | `CampaignPhase` | Текущая фаза; вне кампании `'collect'`. |
-| `massProgress` | `number` | Прогресс массы 0..1; вне `collect` равен 1. |
+| `massProgress` | `number` | Прогресс массы 0..1. Вне кампании (`classic`/`treasure`) — 0; в кампании в `collect` — `length / targetMass`, после `collect` зафиксирован на 1. |
 | `lives` | `number` | Остаток жизней уровня. |
 | `sirenTimer` | `number` | Остаток сирены, секунды (0 вне `siren`). |
 | `victoryTimer` | `number` | Остаток фанфары, секунды (0 вне `victory`). |
@@ -190,8 +191,9 @@ world.restartLevel();   // полный сброс текущего уровня
 
 Хэш дополнительно включает: уровень, код фазы, жизни, `massProgress`,
 `sirenTimer`, `victoryTimer`, `levelCoins`, `campaignCoins`, `levelComplete`,
-`campaignComplete`, `fanfare`, `bossIndex`, `botCount`, `bannerTimer` и
-стартовый счёт уровня (для `restartLevel`).
+`campaignComplete`, `fanfare`, `bossIndex`, `botCount`, `bannerTimer`,
+`arena.radius` уровня, `mines.spawnTimer` и внутренние таймеры боссов
+(см. `docs/bosses-api.md`) и стартовый счёт уровня (для `restartLevel`).
 Два мира с одинаковым сидом и одинаковым сценарием дают одинаковый хэш на
 каждом шаге (проверено 300 шагов); разные уровни дают разный хэш.
 
@@ -201,7 +203,8 @@ world.restartLevel();   // полный сброс текущего уровня
   2800, 350), данные шести уровней и соответствие `BOSS_DEFINITIONS`, сирена
   (баннер 2 с, исчезновение ботов, неуязвимость), появление правильного босса
   в 1800 px, победа и награды (+500/+100), цепочка 1→6 и `complete`, три смерти
-  → `defeat` → `restartLevel()`, смерть в `collect` без потери жизни,
+  → `defeat` → `restartLevel()`, респавн в бою лицом к боссу (босс в
+  `(-1480, 0)` → `cos(angle) < 0`), смерть в `collect` без потери жизни,
   детерминизм 300 шагов и стабильность 1800 шагов с прохождением кампании.
 - `tests/game/events.test.ts` — авто-закрытие сундука через 20 с и запуск
   следующего события; `campaign` больше не бросает `RangeError`.

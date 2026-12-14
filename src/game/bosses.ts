@@ -7,6 +7,7 @@
  */
 import { Pool } from '../core/pool';
 import type { Poolable } from '../core/pool';
+import { squaredDistanceToSegment } from '../core/collision';
 import { Snake } from '../core/snake';
 import type { SnakeConfig } from '../core/snake';
 import type { Arena } from '../core/arena';
@@ -371,7 +372,12 @@ export class ProjectilePool {
     return true;
   }
 
-  /** Движение, истечение 3 с и попадание в голову игрока. */
+  /**
+   * Движение снаряда, истечение 3 с и swept-попадание в голову игрока:
+   * проверяется отрезок «старая позиция → новая позиция», поэтому снаряд,
+   * появившийся внутри радиуса попадания, замедляет игрока на первом шаге.
+   * Таймер замедления только продлевается (max), двойного наложения нет.
+   */
   update(dt: number, time: number, player: Actor): void {
     if (!Number.isFinite(dt) || dt <= 0) return;
     for (let i = 0; i < this.pool.capacity; i++) {
@@ -382,13 +388,23 @@ export class ProjectilePool {
         this.pool.release(projectile);
         continue;
       }
-      projectile.x += projectile.vx * dt;
-      projectile.y += projectile.vy * dt;
+      const startX = projectile.x;
+      const startY = projectile.y;
+      const endX = startX + projectile.vx * dt;
+      const endY = startY + projectile.vy * dt;
+      projectile.x = endX;
+      projectile.y = endY;
       if (!player.alive) continue;
-      const dx = player.snake.x - projectile.x;
-      const dy = player.snake.y - projectile.y;
       const sum = player.snake.headRadius + projectile.radius;
-      if (dx * dx + dy * dy > sum * sum) continue;
+      const hitDistanceSq = squaredDistanceToSegment(
+        player.snake.x,
+        player.snake.y,
+        startX,
+        startY,
+        endX,
+        endY,
+      );
+      if (hitDistanceSq > sum * sum) continue;
       const until = time + PROJECTILE_SLOW_DURATION;
       if (until > player.slowUntil) player.slowUntil = until;
       this.pool.release(projectile);
@@ -478,6 +494,35 @@ class IronRamBehavior implements BossBehavior {
   private timer = 0;
   private aimAngle = 0;
 
+  get behaviorTimer(): number {
+    return this.timer;
+  }
+
+  get behaviorStage(): number {
+    switch (this.state) {
+      case 'idle':
+        return 0;
+      case 'telegraph':
+        return 1;
+      case 'charge':
+        return 2;
+      case 'recover':
+        return 3;
+    }
+  }
+
+  get behaviorSubTimer(): number {
+    return 0;
+  }
+
+  get behaviorSubStage(): number {
+    return 0;
+  }
+
+  get behaviorAimAngle(): number {
+    return this.aimAngle;
+  }
+
   reset(boss: Boss): void {
     this.state = 'idle';
     this.timer = IRON_RAM_COOLDOWN;
@@ -548,6 +593,26 @@ class ToxicHydraBehavior implements BossBehavior {
   readonly kind: BossKind = 'toxic-hydra';
   private timer = 0;
 
+  get behaviorTimer(): number {
+    return this.timer;
+  }
+
+  get behaviorStage(): number {
+    return 0;
+  }
+
+  get behaviorSubTimer(): number {
+    return 0;
+  }
+
+  get behaviorSubStage(): number {
+    return 0;
+  }
+
+  get behaviorAimAngle(): number {
+    return 0;
+  }
+
   reset(boss: Boss): void {
     this.timer = 0;
     boss.attackKind = 'puddle';
@@ -571,6 +636,26 @@ class ToxicHydraBehavior implements BossBehavior {
 class SwarmQueenBehavior implements BossBehavior {
   readonly kind: BossKind = 'swarm-queen';
   private timer = 0;
+
+  get behaviorTimer(): number {
+    return this.timer;
+  }
+
+  get behaviorStage(): number {
+    return 0;
+  }
+
+  get behaviorSubTimer(): number {
+    return 0;
+  }
+
+  get behaviorSubStage(): number {
+    return 0;
+  }
+
+  get behaviorAimAngle(): number {
+    return 0;
+  }
 
   reset(boss: Boss): void {
     this.timer = 0;
@@ -612,6 +697,26 @@ class MiragePhantomBehavior implements BossBehavior {
   private timer = 0;
   private readonly point: { x: number; y: number };
 
+  get behaviorTimer(): number {
+    return this.timer;
+  }
+
+  get behaviorStage(): number {
+    return 0;
+  }
+
+  get behaviorSubTimer(): number {
+    return 0;
+  }
+
+  get behaviorSubStage(): number {
+    return 0;
+  }
+
+  get behaviorAimAngle(): number {
+    return 0;
+  }
+
   constructor() {
     this.point = { x: 0, y: 0 };
   }
@@ -652,6 +757,26 @@ class IceEmperorBehavior implements BossBehavior {
   readonly kind: BossKind = 'ice-emperor';
   private timer = 0;
 
+  get behaviorTimer(): number {
+    return this.timer;
+  }
+
+  get behaviorStage(): number {
+    return 0;
+  }
+
+  get behaviorSubTimer(): number {
+    return 0;
+  }
+
+  get behaviorSubStage(): number {
+    return 0;
+  }
+
+  get behaviorAimAngle(): number {
+    return 0;
+  }
+
   reset(boss: Boss): void {
     this.timer = 0;
     boss.attackKind = 'projectile';
@@ -684,6 +809,33 @@ class NeonTitanBehavior implements BossBehavior {
   private aimSet = false;
   private stageBurstDone = false;
   private readonly point: { x: number; y: number };
+
+  get behaviorTimer(): number {
+    return this.stageTimer;
+  }
+
+  get behaviorStage(): number {
+    return this.stage;
+  }
+
+  get behaviorSubTimer(): number {
+    return this.actionTimer;
+  }
+
+  get behaviorSubStage(): number {
+    switch (this.ramState) {
+      case 'telegraph':
+        return 0;
+      case 'charge':
+        return 1;
+      case 'coast':
+        return 2;
+    }
+  }
+
+  get behaviorAimAngle(): number {
+    return this.aimAngle;
+  }
 
   constructor() {
     this.point = { x: 0, y: 0 };

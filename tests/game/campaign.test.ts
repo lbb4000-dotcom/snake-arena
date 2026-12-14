@@ -325,6 +325,30 @@ describe('Кампания: жизни и респавн', () => {
     expect(world.lootTarget).toBe(350);
   });
 
+  it('респавн в boss-фазе смотрит на босса, а не от него', () => {
+    const world = makeCampaign(108, 1);
+    reachSiren(world);
+    reachBoss(world);
+    const boss = activeBoss(world);
+    boss.snake.reset({
+      x: -1480,
+      y: 0,
+      angle: 0,
+      speed: boss.baseSpeed,
+      turnRate: boss.definition.turnRate,
+      thickness: boss.snake.thickness,
+      startLength: boss.snake.length,
+    });
+    world.player.invulnUntil = 0;
+    world.killActor(world.player);
+
+    expect(world.player.alive).toBe(true);
+    expect(world.player.snake.x).toBeCloseTo(0, 9);
+    expect(world.player.snake.y).toBeCloseTo(0, 9);
+    expect(Math.cos(world.player.snake.angle)).toBeLessThan(0);
+    expect(world.player.snake.angle).toBeCloseTo(Math.PI, 6);
+  });
+
   it('смерть в collect не уменьшает жизни и сохраняет очки кампании', () => {
     const world = makeCampaign(106, 1);
     expect(world.lives).toBe(CAMPAIGN_LIVES);

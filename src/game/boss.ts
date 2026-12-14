@@ -125,6 +125,16 @@ export interface BossContext {
 /** Конечный автомат атаки конкретного босса; update не аллоцирует. */
 export interface BossBehavior {
   readonly kind: BossKind;
+  /** Основной таймер текущего состояния/стадии, секунды (для stateHash). */
+  readonly behaviorTimer: number;
+  /** Числовой код стадии/состояния (для stateHash); 0 — одна стадия. */
+  readonly behaviorStage: number;
+  /** Дополнительный таймер под-атаки (Титан), иначе 0. */
+  readonly behaviorSubTimer: number;
+  /** Код под-состояния (Титан: 0 телеграф, 1 рывок, 2 торможение), иначе 0. */
+  readonly behaviorSubStage: number;
+  /** Внутренний зафиксированный угол прицела поведения (для stateHash). */
+  readonly behaviorAimAngle: number;
   reset(boss: Boss): void;
   update(boss: Boss, ctx: BossContext, dt: number): void;
 }
@@ -306,6 +316,31 @@ export class Boss {
   /** Визуальный флаг фазового скачка (0.4 с после прыжка). */
   get afterimage(): boolean {
     return this.afterimageTimer > 0;
+  }
+
+  /** Внутренний таймер поведения (аддитивный геттер для stateHash). */
+  get behaviorTimer(): number {
+    return this.behavior.behaviorTimer;
+  }
+
+  /** Числовой код стадии/состояния поведения (для stateHash). */
+  get behaviorStage(): number {
+    return this.behavior.behaviorStage;
+  }
+
+  /** Дополнительный таймер под-атаки поведения (для stateHash). */
+  get behaviorSubTimer(): number {
+    return this.behavior.behaviorSubTimer;
+  }
+
+  /** Код под-состояния поведения (для stateHash). */
+  get behaviorSubStage(): number {
+    return this.behavior.behaviorSubStage;
+  }
+
+  /** Внутренний угол прицела поведения (для stateHash). */
+  get behaviorAimAngle(): number {
+    return this.behavior.behaviorAimAngle;
   }
 
   get phaseSpeedMultiplier(): number {

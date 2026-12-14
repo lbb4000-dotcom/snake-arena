@@ -54,8 +54,10 @@ world.bossDefeated;                 // true после снятия всей б�
 `Boss` (каркас): `id`, `kind`, `snake`, `armor`, `maxArmor`, `phase`, `alive`,
 `defeated`, `attackKind`, `telegraph`, `aimAngle`, `spawnedAt`, `contactCooldown`,
 `mineCooldown`, `invulnUntil`, `afterimageTimer`, `afterimage`, `victoryBurst`,
-`salute`, `state`; методы `tick`, `isVulnerable`, `hitArmor`, `move`, `clampInside`,
-`bounceBack`, `teleportTo`, `markAfterimage`, `resetForSpawn(x, y, angle, spawnedAt)`.
+`salute`, `state`; аддитивные геттеры поведения `behaviorTimer`, `behaviorStage`,
+`behaviorSubTimer`, `behaviorSubStage`, `behaviorAimAngle`; методы `tick`,
+`isVulnerable`, `hitArmor`, `move`, `clampInside`, `bounceBack`, `teleportTo`,
+`markAfterimage`, `resetForSpawn(x, y, angle, spawnedAt)`.
 `resetForSpawn` повторно инициализирует предсозданного босса (броня, фаза,
 таймеры, поведение, тело) для нового уровня кампании без создания объектов.
 
@@ -174,8 +176,13 @@ id `200..203`, в `BodyGrid` они не входят (тело игрока и�
 | `PROJECTILE_SLOW_FACTOR` | 0.5 |
 
 Каждые 2.5 с бросает снаряд в сторону игрока. Снаряд летит 600 px/с, живёт до 3 с
-или до попадания в голову игрока; попадание продлевает `player.slowUntil` до
-`time + 3` — игрок замедлен на 50%, пока действует таймер (штатная cryo-механика).
+или до попадания в голову игрока. Попадание проверяется **swept-отрезком**
+«позиция до шага → позиция после шага» против круга головы
+(`squaredDistanceToSegment`), поэтому снаряд, появившийся внутри радиуса
+попадания (голова + 10 px), замедляет игрока на первом же шаге, даже если
+улетает прочь; пролёт сквозь голову на одном шаге тоже ловится. Попадание
+продлевает `player.slowUntil` до `time + 3` только по максимуму: более длинный
+таймер не сокращается, два снаряда в одном шаге не суммируют замедление.
 Пул снарядов — 12.
 
 ### Неоновый Титан (`neon-titan`, финал)
@@ -263,19 +270,26 @@ id `200..203`, в `BodyGrid` они не входят (тело игрока и�
 
 ## `stateHash`
 
-Дополнительно к акторам, луту, `Rng`, времени, режиму и событиям хэш включает:
+Дополнительно к акторам, луту, `Rng`, времени, режиму и событиям хэш включает
+`arena.radius` и `MineSystem.spawnTimer`, а также:
 
 - босса: наличие, `id`, вид, броня/`maxArmor`, фаза, атака, `telegraph`, `aimAngle`,
   позиция/угол/длина/скорость змеи, `alive`/`defeated`, `spawnedAt`,
   `contactCooldown`, `mineCooldown`, `invulnUntil`, `afterimageTimer`,
   `victoryBurst`, `salute`;
+- внутренние таймеры и стадии поведений: `behaviorTimer`, `behaviorStage`,
+  `behaviorSubTimer`, `behaviorSubStage`, `behaviorAimAngle` (у Титана —
+  `stageTimer`/`stage`/`actionTimer`/`ramState`, у Тарана — состояние автомата
+  и зафиксированный угол, у остальных — их интервальные таймеры);
 - все активные лужи (`x`, `y`, `life`), змеёнышей (`id`, `x`, `y`, `angle`,
   `length`, `life`), снаряды (`id`, `x`, `y`, `vx`, `vy`, `life`);
 - все активные мины (`id`, `x`, `y`, `life`, `pulse`, `playerInside`);
 - `bossDefeated` и `Actor.terrainSlow` каждого актора.
 
 Два мира с одинаковым сидом, одинаковым сценарием и одинаковым `spawnBoss`
-дают одинаковый хэш на каждом шаге (проверено 600 шагов с Титаном).
+дают одинаковый хэш на каждом шаге (проверено 600 шагов с Титаном). Миры,
+различающиеся только `arena.radius`, `mines.spawnTimer` или таймером поведения
+босса, дают разные хэши (тесты `world-determinism.test.ts`).
 
 ## Кампания (этап 3Б-2)
 
@@ -301,7 +315,9 @@ id `200..203`, в `BodyGrid` они не входят (тело игрока и�
   (интервал, лимит 6, отсутствие перекрытий, жизнь 8 с, замедление 30%),
   королева (4 змеёныша, преследование, дроп за смерть и за истечение 12 с),
   фантом (скачок 400 px, 0.4 с неуязвимости, `afterimage`), император
-  (600 px/с, замедление 3 с, лимит 12, жизнь 3 с), титан (цикл 6 с, `salute`),
+  (600 px/с, замедление 3 с, лимит 12, жизнь 3 с; swept-попадание в 5 px на
+  первом шаге, промах на 40 px, пролёт сквозь голову, отсутствие двойного
+  продления таймера), титан (цикл 6 с, `salute`),
   API `bossState`/`minesState`/`bossDefeated`, мины (8 с, 500–1500 px, 40 px,
   20 с, пул 8), детерминизм 600 шагов и устойчивость 1800 шагов.
 - `tests/game/boss-combat.test.ts` — контакт (броня, кулдаун 2 с, отскок 60 px,
@@ -311,6 +327,9 @@ id `200..203`, в `BodyGrid` они не входят (тело игрока и�
   босса и респавн через 2.5 с.
 - `tests/game/campaign.test.ts` — босс уровня, дистанция 1800 px, сохранение
   брони при смерти игрока, победа → `victory` → следующий уровень.
+- `tests/game/world-determinism.test.ts` — полнота `stateHash`: разные
+  `arena.radius`, `mines.spawnTimer` и таймер поведения босса дают разные хэши,
+  одинаковый сценарий — одинаковый.
 - `tests/game/game.bench.ts` — дополнительный сценарий «15 ботов + Неоновый
   Титан + 700 лута» без wall-clock порогов.
 

@@ -18,6 +18,7 @@ import {
   PHANTOM_JUMP_INTERVAL,
   PROJECTILE_CAPACITY,
   PROJECTILE_LIFETIME,
+  PROJECTILE_SLOW_DURATION,
   PROJECTILE_SLOW_FACTOR,
   PROJECTILE_SPEED,
   PUDDLE_CAPACITY,
@@ -381,6 +382,53 @@ describe('Атаки боссов', () => {
     expect(boss.victoryBurst).toBe(true);
     expect(boss.salute).toBe(true);
     expect(boss.attackKind).toBe('salute');
+  });
+});
+
+describe('Ледяной снаряд: swept-попадание', () => {
+  it('снаряд в 5 px от головы замедляет на первом шаге, даже улетая прочь', () => {
+    const effects = new BossEffects();
+    const player = new Actor({ id: 0, isPlayer: true, x: 0, y: 0, angle: 0 });
+    expect(effects.spawnProjectile(5, 0, 0)).toBe(true);
+    effects.projectiles.update(0.05, 10, player);
+
+    expect(player.slowUntil).toBeCloseTo(10 + PROJECTILE_SLOW_DURATION, 9);
+    expect(effects.projectiles.count).toBe(0);
+  });
+
+  it('промах на 40 px не замедляет и не тратит снаряд', () => {
+    const effects = new BossEffects();
+    const player = new Actor({ id: 0, isPlayer: true, x: 0, y: 0, angle: 0 });
+    expect(effects.spawnProjectile(40, 0, 0)).toBe(true);
+    effects.projectiles.update(0.05, 20, player);
+
+    expect(player.slowUntil).toBe(0);
+    expect(effects.projectiles.count).toBe(1);
+  });
+
+  it('пересечение головы на отрезке шага ловится при пролёте мимо', () => {
+    const effects = new BossEffects();
+    const player = new Actor({ id: 0, isPlayer: true, x: 0, y: 0, angle: 0 });
+    expect(effects.spawnProjectile(-100, 0, 0)).toBe(true);
+    effects.projectiles.update(140 / PROJECTILE_SPEED, 30, player);
+
+    expect(player.slowUntil).toBeCloseTo(30 + PROJECTILE_SLOW_DURATION, 9);
+    expect(effects.projectiles.count).toBe(0);
+  });
+
+  it('таймер замедления не продлевается дважды и не сокращается', () => {
+    const effects = new BossEffects();
+    const player = new Actor({ id: 0, isPlayer: true, x: 0, y: 0, angle: 0 });
+    expect(effects.spawnProjectile(5, 0, 0)).toBe(true);
+    expect(effects.spawnProjectile(6, 0, 0)).toBe(true);
+    effects.projectiles.update(0.05, 100, player);
+    expect(player.slowUntil).toBeCloseTo(100 + PROJECTILE_SLOW_DURATION, 9);
+
+    player.slowUntil = 200;
+    expect(effects.spawnProjectile(5, 0, 0)).toBe(true);
+    effects.projectiles.update(0.05, 101, player);
+    expect(player.slowUntil).toBe(200);
+    expect(effects.projectiles.count).toBe(0);
   });
 });
 

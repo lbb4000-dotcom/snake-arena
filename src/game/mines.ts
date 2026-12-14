@@ -61,7 +61,7 @@ export class MineSystem {
   readonly pool: Pool<Mine>;
   readonly capacity = MINE_CAPACITY;
 
-  private spawnTimer = MINE_INTERVAL;
+  private spawnTimerValue = MINE_INTERVAL;
   private hitXValue = 0;
   private hitYValue = 0;
   private readonly point: { x: number; y: number };
@@ -89,6 +89,11 @@ export class MineSystem {
 
   get count(): number {
     return this.pool.activeCount;
+  }
+
+  /** Остаток таймера до следующего спавна, секунды (аддитивный геттер). */
+  get spawnTimer(): number {
+    return this.spawnTimerValue;
   }
 
   getAt(index: number): Mine {
@@ -123,13 +128,13 @@ export class MineSystem {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const bossActive = boss !== null && boss.alive && !boss.defeated;
     if (bossActive) {
-      this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0) {
-        this.spawnTimer += MINE_INTERVAL;
+      this.spawnTimerValue -= dt;
+      if (this.spawnTimerValue <= 0) {
+        this.spawnTimerValue += MINE_INTERVAL;
         this.spawnNearBoss(boss, arena, rng, time);
       }
     } else {
-      this.spawnTimer = MINE_INTERVAL;
+      this.spawnTimerValue = MINE_INTERVAL;
     }
 
     for (let i = 0; i < this.pool.capacity; i++) {
@@ -198,7 +203,7 @@ export class MineSystem {
     const active = boss !== null && boss.alive && !boss.defeated;
     value.active = active;
     value.count = this.pool.activeCount;
-    value.nextIn = active ? this.spawnTimer : 0;
+    value.nextIn = active ? this.spawnTimerValue : 0;
     value.cooldown = boss === null ? 0 : boss.mineCooldown;
     let inside = 0;
     for (let i = 0; i < this.pool.capacity; i++) {
@@ -211,7 +216,7 @@ export class MineSystem {
 
   clear(): void {
     this.pool.releaseAll();
-    this.spawnTimer = MINE_INTERVAL;
+    this.spawnTimerValue = MINE_INTERVAL;
   }
 
   private spawnNearBoss(
