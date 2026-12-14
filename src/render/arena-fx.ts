@@ -17,6 +17,7 @@ function buildDangerPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null
   tile.height = DANGER_TILE;
   const tileCtx = tile.getContext('2d');
   if (tileCtx === null) return null;
+  // Градиент строится один раз в конструкторе, не в кадре.
   const gradient = tileCtx.createRadialGradient(
     DANGER_TILE * 0.5,
     DANGER_TILE * 0.5,

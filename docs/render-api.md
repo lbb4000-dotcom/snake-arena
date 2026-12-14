@@ -202,8 +202,19 @@ Capacitor/APK остаются на этапах 5–6.
 
 ```bash
 npm run typecheck
-npm run test:run
+npm run test:run       # не требует dist/: dist-тесты пропускаются без него
 npm run build
+npm run verify:dist    # артефакты dist/ проверяются после сборки
+```
+
+`npm run test:run` не требует наличия `dist/` и не зависит от порядка
+«test → build»: тесты размеров и утечки `emblem-source` пропускаются без
+собранного `dist/`, а тест наличия WebP и иконок — без полного набора
+артефактов. Полнота `dist/` (index.html, JS, CSS, WebP < 120 КБ, `favicon.png`,
+`icon-192.png`, отсутствие `emblem-source` и файлов > 1.5 МБ) проверяется
+после сборки командой `npm run build && npm run verify:dist`.
+
+```bash
 npx vite preview --port 4173 &
 google-chrome --headless=new --disable-gpu --hide-scrollbars \
   --window-size=1280,800 --virtual-time-budget=6000 \

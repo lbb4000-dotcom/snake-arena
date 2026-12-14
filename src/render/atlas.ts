@@ -84,6 +84,7 @@ const POTION_COLORS: readonly string[] = [
   '#ff8a3d',
 ];
 
+// Построение атласа — вне кадра: parseHex вызывается только при инициализации.
 function parseHex(color: string): [number, number, number] {
   const raw = color.startsWith('#') ? color.slice(1) : color;
   const value = Number.parseInt(raw, 16);

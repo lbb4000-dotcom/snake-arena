@@ -42,7 +42,8 @@ OTA, Capacitor и APK — этапы 5–6.
 ```bash
 npm install
 npm run dev        # http://localhost:5173 — играбельная арена (этап 4C1)
-npm run build      # dist/ — production-бандл
+npm run build       # dist/ — production-бандл
+npm run verify:dist # проверка артефактов dist/ (после сборки)
 ```
 
 ## Скрипты
@@ -51,6 +52,7 @@ npm run build      # dist/ — production-бандл
 | --- | --- |
 | `npm run dev` | Vite dev-сервер |
 | `npm run build` | production-сборка в `dist/` |
+| `npm run verify:dist` | проверка артефактов `dist/`: index.html, JS, CSS, WebP < 120 КБ, иконки, отсутствие `emblem-source` и файлов > 1.5 МБ |
 | `npm run preview` | предпросмотр собранного бандла |
 | `npm run typecheck` | `tsc --noEmit` по `src`, `tests` и конфигам |
 | `npm test` | Vitest в watch-режиме |
@@ -139,7 +141,7 @@ snake-arena/
 │   ├── audio/               # 4C2: synth.test.ts, haptics.test.ts (2)
 │   ├── ui/                  # 4C2: splash-state.test.ts
 │   ├── seasons/             # config.test.ts, ambient.test.ts
-│   └── assets/              # emblem.test.ts, dist.test.ts (skip без dist/)
+│   └── assets/              # emblem.test.ts, dist.test.ts (артефактный тест skip без dist/ и его ассетов)
 ├── index.html
 ├── vite.config.ts
 ├── vitest.config.ts
@@ -513,7 +515,9 @@ snake-arena/
 ## Тесты и производительность
 
 - **402 unit-теста** (46 файлов; `npm run test:run` — 402 passed, включая
-  3 dist-теста при наличии `dist/`, без `dist/` они пропускаются: 110 ядра +
+  3 dist-теста при наличии полного `dist/`; без `dist/` они пропускаются, а при
+  устаревшем/частичном `dist/` артефактный тест skipped — `test:run` не требует
+  наличия `dist/` и не зависит от порядка «test → build»: 110 ядра +
   169 игрового слоя + 57 рендера/сезонов/ассетов + 32 сохранений + 22 аудио +
   12 UI), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
   события, сундук и его таймаут, режимы, шесть боссов и их атаки, урон/фазы/дроп,
@@ -523,7 +527,8 @@ snake-arena/
   боссов), BodyGrid по расстоянию и граничную перегрузку у стены арены.
   Тесты 4А (39): ассеты эмблемы (сигнатура WebP, 512×512, < 120 КБ, PNG
   64/192, отсутствие ссылок на `art-source`), dist-артефакт (файлы ≤ 1.5 МБ,
-  нет `emblem-source`, есть WebP и иконки; skip без `dist/`), пресеты/DPR и
+  нет `emblem-source`, есть WebP и иконки; skip без `dist/` или его ассетов;
+  полная проверка артефактов — `npm run build && npm run verify:dist`), пресеты/DPR и
   AutoFpsGovernor (деградация, гистерезис, восстановление раз в 5 с, `minIndex`),
   камера (zoom-out, Орлиный глаз, world↔screen, AABB), LOD (шаг, линия 256,
   culling), скины (11, 5 рангов, уникальность, Artem Edition), сезоны

@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
+    "verify:dist": "node scripts/verify-dist.mjs",
     "bench": "vitest bench --run",
     "assets:prepare": "python3 scripts/prepare-assets.py"
   },
