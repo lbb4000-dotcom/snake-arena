@@ -1,0 +1,216 @@
+# Garage API этапа 4C1 — апгрейды, скины, еда и оверлей
+
+Гараж состоит из четырёх слоёв: чистая логика апгрейдов
+(`src/game/upgrades.ts`), чистые функции каталога сохранений
+(`src/save/skins.ts`, `src/save/food.ts`), применение к миру
+(`WorldOptions` / `World.applyUpgradeEffects`) и DOM-оверлей
+(`src/ui/garage.ts`). `src/game/**` не импортирует UI.
+
+## 1. Апгрейды (`src/game/upgrades.ts`)
+
+| id | Название | Эффект за уровень | Уровни | Диапазон |
+| --- | --- | --- | --- | --- |
+| `startLength` | Стартовая длина | `+20 px` к длине на старте и респавне | 0..5 | 240 → 340 px |
+| `speed` | Скорость и буст | `+4%` к базовой скорости и бусту | 0..5 | ×1.00 → ×1.20 |
+| `magnet` | Радиус магнита | `+8%` к радиусу и скорости притяжения | 0..5 | ×1.00 → ×1.40 |
+| `effects` | Длительность эффектов | `+8%` к зельям и щиту | 0..5 | ×1.00 → ×1.40 |
+
+Цены переходов `UPGRADE_COSTS = [100, 200, 350, 550, 800]` (всего 5 уровней;
+суммарно 2000 монет на апгрейд). `MAX_UPGRADE_LEVEL = 5`.
+
+```ts
+UPGRADE_IDS: readonly UpgradeId[]     // ['startLength', 'speed', 'magnet', 'effects']
+UPGRADES: Record<UpgradeId, { id, title, description, unit }>
+UPGRADE_GAINS: Record<UpgradeId, number> // 20, 0.04, 0.08, 0.08
+upgradeCost(id, level): number        // цена следующего уровня; Infinity на максимуме
+upgradeLevel(data, id): number        // кламп 0..5
+canBuy(data, id): boolean             // не максимум и coins >= цена
+buy(data, id): SaveData | null        // чистая: вход не мутируется, новый объект
+upgradeEffects(levels): UpgradeEffects
+effectsFromSave(data): UpgradeEffects
+formatUpgradeGain(id, level): string  // «+60 px», «+12%», «—»
+```
+
+`buy` при отказе (не хватает монет или уровень 5) возвращает `null`; при
+успехе — новый `SaveData` с уменьшенными `coins`, скопированными вложенными
+объектами и `upgrades[id] + 1`. Исходный объект и его вложенные структуры не
+изменяются.
+
+`UpgradeEffects`:
+
+```ts
+{
+  startLength: 240 + 20 * startLength, // абсолютная длина, px
+  speedScale: 1 + 0.04 * speed,
+  magnetScale: 1 + 0.08 * magnet,
+  effectScale: 1 + 0.08 * effects,
+}
+```
+
+Нулевые уровни дают `{ startLength: 240, speedScale: 1, magnetScale: 1,
+effectScale: 1 }` — базовое поведение мира не меняется.
+
+## 2. Применение к миру
+
+`WorldOptions` дополнен аддитивными полями с нейтральными дефолтами:
+
+```ts
+new World({
+  seed,
+  // ...
+  startLength?,   // px игрока, по умолчанию 240
+  speedScale?,    // множитель baseSpeed игрока, по умолчанию 1
+  magnetScale?,   // множитель радиуса/скорости магнита, по умолчанию 1
+  effectScale?,   // множитель зелий/щита игрока, по умолчанию 1
+});
+```
+
+Что применяется:
+
+- **Длина**: `Actor` получил `startLength`; игрок создаётся с `startLength`,
+  респавн (`Actor.respawnAt`), старт уровня кампании (`resetCampaignPlayer`)
+  и респавн в кампании (`respawnCampaignPlayer`) восстанавливают эту длину.
+  Боты по-прежнему используют `ACTOR_START_LENGTH = 240`.
+- **Скорость**: `player.baseSpeed = 160 * speedScale`; буст ×1.75 и Turbo
+  ×1.6 умножаются на неё в `Actor.update`, поэтому растут и базовая скорость,
+  и буст.
+- **Магнит**: `MagnetSystem.configure(radiusScale, speedScale = radiusScale)`
+  масштабирует `MAGNET_RADIUS = 600` и `MAGNET_MAX_SPEED = 900`; геттеры
+  `radius`/`maxSpeed`. Буфер запроса фиксированный, аллокаций в `apply` нет.
+- **Зелья и щит**: `player.effects.durationScale = effectScale` (все шесть
+  зелий), `player.invulnScale = effectScale` (неуязвимость щита
+  `1.5 * effectScale` секунд). После `effects.clear()` масштаб сохраняется.
+
+`World.applyUpgradeEffects(effects)` применяет снимок в рантайме (покупка в
+гараже): обновляет `baseSpeed`, `startLength`, `invulnScale`,
+`effects.durationScale` и масштаб магнита. Текущая длина змеи не меняется —
+апгрейд `startLength` действует на старт и последующие респавны. Геттер
+`World.upgradeEffects` возвращает текущий снимок.
+
+При нулевых апгрейдах и одинаковом сиде два мира (без опций и с явными
+`240/1/1/1`) через 120 шагов дают одинаковый `stateHash` — регрессия
+базового поведения покрыта тестом.
+
+## 3. Скины
+
+Каталог — 11 скинов `src/game/skins.ts` в пяти рангах. Два скина открыты со
+старта и не продаются: `common-emerald` (базовый) и `legend-artem`
+(«Огненный Всадник (Artem Edition)»). Остальные 9 покупаются за монеты:
+
+| Ранг | Цена | Скины |
+| --- | --- | --- |
+| Common | 300 | `common-ember`, `common-ocean` |
+| Rare | 600 | `rare-violet`, `rare-toxic` |
+| Epic | 1200 | `epic-frost`, `epic-sakura` |
+| Legend | 2000 | `legend-gold` |
+| VIP | 3500 | `vip-nebula`, `vip-midnight` |
+
+API (`src/save/skins.ts`):
+
+```ts
+SKIN_PRICE_BY_RANK: Record<SkinRank, number> // 300/600/1200/2000/3500
+FREE_SKINS: readonly string[]                // ['common-emerald', 'legend-artem']
+skinPrice(id): number                        // 0 для бесплатных/неизвестных
+isSkinUnlocked(data, id): boolean
+canUnlockSkin(data, id): boolean             // известен, не открыт, хватает монет
+unlockSkin(data, id): SaveData | null        // списывает монеты, добавляет в unlockedSkins
+selectSkin(data, id): SaveData | null        // только открытый; иначе null
+```
+
+Повторная покупка отклоняется (`canUnlockSkin` = false → `null`), вход не
+мутируется. `selectedSkin` всегда остаётся открытым.
+
+## 4. Еда
+
+`src/save/food.ts`: `selectFood(data, 'crystals' | 'neon' | 'fruits')`
+возвращает новый `SaveData` или `null` для неизвестного набора. В
+приложении выбор сразу применяется к миру: `World.setFoodSet(food)` меняет
+набор для новых предметов (`LootPool.setFoodSet`), `SpriteAtlas.rebuild(food)`
+пересобирает атлас. Уже созданные предметы сохраняют свой вид.
+
+## 5. Узор Artem Edition
+
+- `src/render/atlas.ts`, `paintSkinAccent` case `triangles`: треугольник
+  размером ~70% ячейки (`reach = 0.35 * 96`), непрозрачная заливка цветом
+  акцента `#35d8ff` (`alpha = 1`), белый контур `lineWidth = 2.2`, внутренний
+  светлый треугольник `rgba(234, 255, 255, 0.92)` размером 0.34 от `reach`,
+  свечение `shadowBlur = 16` только при построении атласа.
+- `src/render/renderer.ts`: акцент рисуется каждые **3** сегмента (было 5) с
+  размером `thickness * 0.9` (было 0.76) и `alpha = 1`. Поворот — по курсу
+  змеи. Треугольник читается на оранжево-золотом теле.
+
+## 6. UI гаража (`src/ui/garage.ts`, `src/style.css`)
+
+- `GarageHudButton` — кнопка «ГАРАЖ» с числом монет в правом верхнем углу
+  (под Топ-5), `aria-expanded` отражает состояние.
+- `GarageOverlay` — модальный оверлей (`role="dialog"`, `aria-modal`):
+  - шапка: заголовок, монеты, кнопка «×»;
+  - 4 строки апгрейдов: название, накопленный эффект, 5 делений уровня,
+    `Ур. N/5`, кнопка цены / «МАКС» (disabled без денег или на максимуме);
+  - сетка 11 скинов: свотч палитры (у Artem — голубой треугольник), имя,
+    статус «Выбран»/ранг/«цена монет · ранг», классы `is-selected`,
+    `is-unlocked`, `is-locked`; клик по открытому выбирает, по закрытому
+    пытается купить;
+  - выбор набора еды: «Кристаллы», «Неоновые сферы», «Фрукты»;
+  - футер: строка рекордов и кнопка «Закрыть».
+- Управление: кнопка HUD, клавиша `G` (и русская `П`), `Esc`; клик по фону
+  закрывает. Колбэки: `onBuyUpgrade`, `onUnlockSkin`, `onSelectSkin`,
+  `onSelectFood`, `onOpen`, `onClose`.
+- Пауза: в `app.ts` `update` цикла немедленно выходит, если `garage.isOpen`
+  (и гасит буст); `world.step` не вызывается, рендер продолжает работать.
+- `?ui=garage` — демо-режим скриншота: `createGarageShowcaseSave()` (2600
+  монет, открыты 5 скинов, выбран `legend-artem`, апгрейды 2/1/0/0), мир
+  заморожен, оверлей открыт, запись в `localStorage` отключена.
+- Обычный запуск: сохранение читается через `loadSave()`, эффекты
+  применяются к `World`, выбранные скин и еда — к рендереру и миру. Покупки,
+  выбор и еда пишутся через `persistSave()`.
+
+## 7. Скриншоты и проверки
+
+Команды:
+
+```bash
+npm run build
+npx vite preview --port 4174 &
+google-chrome --headless=new --disable-gpu --hide-scrollbars \
+  --window-size=1280,800 --virtual-time-budget=6000 \
+  --screenshot=reports/stage4c1/garage.png \
+  "http://127.0.0.1:4174/?ui=garage"
+google-chrome --headless=new --disable-gpu --hide-scrollbars \
+  --window-size=1280,800 --virtual-time-budget=2500 \
+  --screenshot=reports/stage4c1/artem.png \
+  "http://127.0.0.1:4174/?skin=legend-artem&season=none"
+```
+
+| Файл | Сцена | Размер | Цветов (Pillow) |
+| --- | --- | --- | --- |
+| `reports/stage4c1/garage.png` | `?ui=garage`: 4 апгрейда, 11 скинов, еда | 1280×800 | 26 180 |
+| `reports/stage4c1/artem.png` | `?skin=legend-artem&season=none` | 1280×800 | 20 008 |
+
+Подсчёт голубых пикселей Artem: в центральной зоне экрана
+`x ∈ [240, 1040], y ∈ [200, 640]` (без HUD, мини-карты и эмблемы)
+определяется ограничивающий прямоугольник оранжевых пикселей тела
+(`r > 200, 70 < g < 230, b < 130`), затем в нём считаются голубые
+(`b > 180, g > 140, r < 130`). Фактический результат: 372 голубых пикселя
+(порог требования — > 300).
+
+## 8. Тесты
+
+- `tests/game/upgrades.test.ts` (13): цены, `upgradeCost`, чистота `buy`,
+  отказы, эффекты, `effectsFromSave`, применение длины/скорости/магнита/
+  длительности/щита, респавн с `startLength`, `MagnetSystem.configure`,
+  `applyUpgradeEffects` без изменения текущей длины, эквивалентность
+  нулевых апгрейдов базовому миру (`stateHash`), смена набора еды.
+- `tests/save/skins.test.ts` (7): 11 скинов, бесплатные, цены по рангам,
+  покупка, повторная покупка, нехватка монет, неизвестный скин, выбор
+  только открытого, выбор еды.
+
+## 9. Отложено
+
+- Звук, вибрация и splash-экран — этап 4C2.
+- Начисление монет из лута/кампании в `SaveData.coins` и обновление
+  `best.*`/`campaign.*` по итогам забегов — следующий шаг интеграции
+  экономики (в 4C1 монеты и рекорды только хранятся и показываются).
+- Экран настроек (качество в UI, mute/volume/vibration) — 4C2/5: поля
+  `settings` уже сохраняются, но UI их пока не редактирует.
+- Сенсорный UI смартфона и вкладка «Создатель проекта» — этап 5.

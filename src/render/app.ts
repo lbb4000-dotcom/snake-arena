@@ -1,16 +1,22 @@
 /**
- * Сборка браузерного приложения этапа 4Б: canvas, World, ввод, камера,
- * атлас, рендерер и фиксированный цикл. Query-параметры:
+ * Сборка браузерного приложения этапа 4C1: canvas, World, ввод, камера,
+ * атлас, рендерер, сохранения и гараж. Query-параметры:
  * ?quality=auto|econom|ultra, ?season=none|newyear|spring,
- * ?skin=<id скина>, ?food=crystals|neon|fruits,
+ * ?skin=<id скина>, ?food=crystals|neon|fruits, ?ui=garage,
  * ?demo=boss|hydra|campaign|event — детерминированные демо-сцены.
  */
 import { World } from '../game';
 import type { GameMode, WorldOptions } from '../game';
 import type { FoodSet } from '../game/loot';
-import { DEFAULT_SKIN_ID, getSkin } from '../game/skins';
+import { getSkin } from '../game/skins';
+import { buy, effectsFromSave } from '../game/upgrades';
 import { ACTIVE_SEASONS, setActiveSeason } from '../seasons/config';
 import type { ActiveSeason } from '../seasons/config';
+import { loadSave, persistSave } from '../save/local-store';
+import { selectFood } from '../save/food';
+import { selectSkin, unlockSkin } from '../save/skins';
+import type { SaveData } from '../save/schema';
+import { GarageHudButton, GarageOverlay, createGarageShowcaseSave } from '../ui/garage';
 import { SpriteAtlas } from './atlas';
 import { Camera } from './camera';
 import type { CameraPoint } from './camera';
@@ -21,10 +27,11 @@ import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
 
-export const APP_VERSION = '0.4.1';
+export const APP_VERSION = '0.4.2';
 export const DEFAULT_SEED = 20261214;
 
 export type DemoMode = 'none' | 'boss' | 'hydra' | 'campaign' | 'event';
+export type UiMode = 'none' | 'garage';
 
 export interface AppHandle {
   readonly world: World;
@@ -32,6 +39,8 @@ export interface AppHandle {
   readonly loop: GameLoop;
   readonly input: BasicInput;
   readonly camera: Camera;
+  readonly garage: GarageOverlay;
+  getSave(): SaveData;
   destroy(): void;
 }
 
@@ -53,21 +62,21 @@ function resolveSeason(search: string): ActiveSeason {
   return 'none';
 }
 
-function resolveSkin(search: string): string {
+function resolveSkin(search: string): string | null {
   const value = queryValue(search, 'skin');
-  if (value === null || value === '') return DEFAULT_SKIN_ID;
+  if (value === null || value === '') return null;
   try {
     getSkin(value);
     return value;
   } catch {
-    return DEFAULT_SKIN_ID;
+    return null;
   }
 }
 
-function resolveFoodSet(search: string): FoodSet {
+function resolveFoodSet(search: string): FoodSet | null {
   const value = queryValue(search, 'food');
   if (value === 'crystals' || value === 'neon' || value === 'fruits') return value;
-  return 'crystals';
+  return null;
 }
 
 function resolveDemo(search: string): DemoMode {
@@ -76,6 +85,10 @@ function resolveDemo(search: string): DemoMode {
     return value;
   }
   return 'none';
+}
+
+function resolveUi(search: string): UiMode {
+  return queryValue(search, 'ui') === 'garage' ? 'garage' : 'none';
 }
 
 function placePlayer(world: World, x: number, y: number, angle: number): void {
@@ -177,10 +190,17 @@ export function startApp(root: HTMLElement): AppHandle {
   const preset = resolvePreset(search);
   const season = resolveSeason(search);
   setActiveSeason(season);
-  const skinId = resolveSkin(search);
-  const foodSet = resolveFoodSet(search);
   const demo = resolveDemo(search);
+  const uiMode = resolveUi(search);
+  const isShowcase = uiMode === 'garage';
+  let saveData: SaveData = isShowcase ? createGarageShowcaseSave() : loadSave();
+  const preserveSave = !isShowcase;
+  const skinQuery = resolveSkin(search);
+  const foodQuery = resolveFoodSet(search);
+  const skinId = skinQuery ?? saveData.selectedSkin;
+  const foodSet: FoodSet = foodQuery ?? saveData.selectedFood;
   const mode: GameMode = demo === 'campaign' ? 'campaign' : 'classic';
+  const upgrades = effectsFromSave(saveData);
 
   const governor = new AutoFpsGovernor(
     initialQualityIndex(preset),
@@ -192,6 +212,10 @@ export function startApp(root: HTMLElement): AppHandle {
     botCount: 15,
     lootTarget: 520,
     foodSet,
+    startLength: upgrades.startLength,
+    speedScale: upgrades.speedScale,
+    magnetScale: upgrades.magnetScale,
+    effectScale: upgrades.effectScale,
   };
   if (mode === 'campaign') worldOptions.campaignLevel = 2;
   const world = new World(worldOptions);
@@ -207,9 +231,53 @@ export function startApp(root: HTMLElement): AppHandle {
     playerSkinId: skinId,
     preset,
   });
-  const frozen = setupDemo(world, demo);
+  const frozen = setupDemo(world, demo) || isShowcase;
   const input = new BasicInput();
   input.attach(canvas);
+
+  const hudButton = new GarageHudButton(root, () => garage.toggle());
+  let garage: GarageOverlay;
+  const saveNow = (next: SaveData): void => {
+    saveData = next;
+    if (preserveSave) persistSave(next);
+    garage.setData(next);
+    hudButton.setCoins(next.coins);
+  };
+  garage = new GarageOverlay(root, {
+    onBuyUpgrade: (id) => {
+      const next = buy(saveData, id);
+      if (next === null) return;
+      saveNow(next);
+      world.applyUpgradeEffects(effectsFromSave(next));
+    },
+    onUnlockSkin: (id) => {
+      const next = unlockSkin(saveData, id);
+      if (next === null) return;
+      saveNow(next);
+    },
+    onSelectSkin: (id) => {
+      const next = selectSkin(saveData, id);
+      if (next === null) return;
+      saveNow(next);
+      renderer.setPlayerSkin(id);
+    },
+    onSelectFood: (food) => {
+      const next = selectFood(saveData, food);
+      if (next === null) return;
+      saveNow(next);
+      world.setFoodSet(food);
+      atlas.rebuild(food);
+    },
+    onOpen: () => {
+      world.setPlayerBoost(false);
+      hudButton.setOpen(true);
+    },
+    onClose: () => {
+      hudButton.setOpen(false);
+    },
+  });
+  garage.setData(saveData);
+  hudButton.setCoins(saveData.coins);
 
   const screenPoint: CameraPoint = { x: 0, y: 0 };
   camera.snapTo(world.player.snake.x, world.player.snake.y);
@@ -218,7 +286,10 @@ export function startApp(root: HTMLElement): AppHandle {
   const loop = new GameLoop(
     {
       update: (dt) => {
-        if (frozen) return;
+        if (frozen || garage.isOpen) {
+          if (garage.isOpen) world.setPlayerBoost(false);
+          return;
+        }
         const player = world.player;
         if (player.alive) {
           camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
@@ -244,10 +315,14 @@ export function startApp(root: HTMLElement): AppHandle {
     preset,
   );
   loop.start();
+  if (isShowcase) garage.open();
 
   console.info(
-    `[snake-arena] ${APP_VERSION} · ${mode} · demo=${demo} · actors=${world.actors.length} · ` +
-      `loot=${world.loot.activeCount} · skin=${skinId} · food=${foodSet} · season=${season} · ` +
+    `[snake-arena] ${APP_VERSION} · ${mode} · demo=${demo} · ui=${uiMode} · ` +
+      `actors=${world.actors.length} · loot=${world.loot.activeCount} · skin=${skinId} · ` +
+      `food=${foodSet} · coins=${saveData.coins} · ` +
+      `upgrades=${saveData.upgrades.startLength}/${saveData.upgrades.speed}/` +
+      `${saveData.upgrades.magnet}/${saveData.upgrades.effects} · season=${season} · ` +
       `preset=${preset}${frozen ? ' · frozen' : ''}`,
   );
 
@@ -257,9 +332,13 @@ export function startApp(root: HTMLElement): AppHandle {
     loop,
     input,
     camera,
+    garage,
+    getSave: () => saveData,
     destroy: () => {
       loop.destroy();
       input.detach();
+      garage.destroy();
+      hudButton.destroy();
       brand.remove();
       hint.remove();
       canvas.remove();
