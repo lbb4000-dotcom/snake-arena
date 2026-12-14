@@ -575,8 +575,8 @@ export class Renderer {
       if (bodySprite === undefined) continue;
       this.drawSprite(ctx, bodySprite, this.point.x, this.point.y, bodySize, bodySize, 0, 1);
       this.stats.visibleSegments++;
-      if (segmentIndex % 5 === 0 && sprites.accent !== undefined) {
-        const accentSize = thickness * 0.76;
+      if (segmentIndex % 3 === 0 && sprites.accent !== undefined) {
+        const accentSize = thickness * 0.9;
         this.drawSprite(
           ctx,
           sprites.accent,
@@ -585,7 +585,7 @@ export class Renderer {
           accentSize,
           accentSize,
           actor.snake.angle,
-          0.95,
+          1,
         );
       }
       segmentIndex++;

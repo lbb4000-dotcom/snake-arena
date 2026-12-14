@@ -585,13 +585,31 @@ function paintSkinAccent(
       break;
     }
     case 'triangles': {
+      // Фирменный Artem-узор: крупный непрозрачный треугольник на ~70% ячейки,
+      // белый контур и светлый внутренний треугольник. Цвет акцента #35d8ff
+      // должен читаться на оранжево-золотом теле.
+      const reach = ATLAS_CELL * 0.35;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(cx, cy - 26);
-      ctx.lineTo(cx + 24, cy + 18);
-      ctx.lineTo(cx - 24, cy + 18);
+      ctx.moveTo(cx, cy - reach - 1);
+      ctx.lineTo(cx + reach, cy + reach - 3);
+      ctx.lineTo(cx - reach, cy + reach - 3);
       ctx.closePath();
       ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#ffffff';
       ctx.stroke();
+      const inner = reach * 0.34;
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(234, 255, 255, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - inner + 5);
+      ctx.lineTo(cx + inner, cy + inner + 1);
+      ctx.lineTo(cx - inner, cy + inner + 1);
+      ctx.closePath();
+      ctx.fill();
       break;
     }
     case 'stars': {
