@@ -125,8 +125,10 @@ selectSkin(data, id): SaveData | null        // только открытый; �
 `src/save/food.ts`: `selectFood(data, 'crystals' | 'neon' | 'fruits')`
 возвращает новый `SaveData` или `null` для неизвестного набора. В
 приложении выбор сразу применяется к миру: `World.setFoodSet(food)` меняет
-набор для новых предметов (`LootPool.setFoodSet`), `SpriteAtlas.rebuild(food)`
-пересобирает атлас. Уже созданные предметы сохраняют свой вид.
+набор (`LootPool.setFoodSet` влияет на варианты новых предметов),
+`SpriteAtlas.rebuild(food)` пересобирает атлас. Рендерер выбирает спрайт
+кристалла по текущему `world.foodSet`, поэтому все кристаллы сразу
+перерисовываются в новом стиле (вариант берётся по модулю числа спрайтов).
 
 ## 5. Узор Artem Edition
 

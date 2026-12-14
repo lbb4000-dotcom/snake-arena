@@ -107,7 +107,7 @@ export class LootPool {
     return this.foodSetValue;
   }
 
-  /** Набор еды для новых предметов; уже созданные сохраняют свой вид. */
+  /** Набор еды: влияет на варианты новых предметов; рендер берёт спрайт по текущему набору. */
   setFoodSet(foodSet: FoodSet): void {
     this.foodSetValue = foodSet;
   }
