@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
-    "bench": "vitest bench --run"
+    "bench": "vitest bench --run",
+    "assets:prepare": "python3 scripts/prepare-assets.py"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
