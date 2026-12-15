@@ -149,4 +149,66 @@ describe('Haptics: паттерны и включение', () => {
     expect(haptics.vibrate('shield')).toBe(true);
     expect(browserCalls).toBe(1);
   });
+
+  it('асинхронный нативный false откатывается на navigator.vibrate', async () => {
+    let browserCalls = 0;
+    const haptics = new Haptics({
+      vibrate: () => {
+        browserCalls++;
+        return true;
+      },
+    });
+    haptics.setNativeVibrate(() => Promise.resolve(false));
+    expect(haptics.vibrate('potion')).toBe(true);
+    expect(browserCalls).toBe(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(browserCalls).toBe(1);
+  });
+
+  it('reject асинхронного нативного пути откатывается на navigator.vibrate', async () => {
+    let browserCalls = 0;
+    const haptics = new Haptics({
+      vibrate: () => {
+        browserCalls++;
+        return true;
+      },
+    });
+    haptics.setNativeVibrate(() => Promise.reject(new Error('native failed')));
+    expect(haptics.vibrate('bossHit')).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(browserCalls).toBe(1);
+  });
+
+  it('успешный асинхронный нативный путь не вызывает браузерный fallback', async () => {
+    let browserCalls = 0;
+    const haptics = new Haptics({
+      vibrate: () => {
+        browserCalls++;
+        return true;
+      },
+    });
+    haptics.setNativeVibrate(() => Promise.resolve(true));
+    expect(haptics.vibrate('victory')).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(browserCalls).toBe(0);
+  });
+
+  it('выключенная вибрация отменяет и отложенный fallback асинхронного нативного пути', async () => {
+    let browserCalls = 0;
+    const haptics = new Haptics({
+      vibrate: () => {
+        browserCalls++;
+        return true;
+      },
+    });
+    haptics.setNativeVibrate(() => Promise.reject(new Error('native failed')));
+    expect(haptics.vibrate('kill')).toBe(true);
+    haptics.setEnabled(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(browserCalls).toBe(0);
+  });
 });

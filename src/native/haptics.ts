@@ -9,8 +9,8 @@ import type { HapticKind } from '../audio/haptics';
 /**
  * Подключает нативный вибро-выход к экземпляру `Haptics`. Вызывается на
  * старте приложения; после этого `Haptics.vibrate` предпочитает
- * `@capacitor/haptics`, а при недоступности/ошибке — откатывается на
- * `navigator.vibrate` (поведение уже заложено в классе).
+ * `@capacitor/haptics`, а при недоступности/ошибке (включая reject
+ * асинхронного `impact`/`vibrate`) — откатывается на `navigator.vibrate`.
  */
 export async function attachNativeHaptics(haptics: Haptics): Promise<void> {
   try {
@@ -19,7 +19,7 @@ export async function attachNativeHaptics(haptics: Haptics): Promise<void> {
     const { Haptics: NativeHaptics, ImpactStyle } =
       await import('@capacitor/haptics');
     haptics.setNativeVibrate(
-      (kind: HapticKind, pattern: number[]): boolean => {
+      (kind: HapticKind, pattern: number[]): Promise<boolean> => {
         const duration = pattern.length > 0 ? (pattern[0] ?? 30) : 30;
         const styleMap: Readonly<
           Record<HapticKind, import('@capacitor/haptics').ImpactStyle>
@@ -31,10 +31,11 @@ export async function attachNativeHaptics(haptics: Haptics): Promise<void> {
           victory: ImpactStyle.Medium,
         };
         const style = styleMap[kind];
-        void NativeHaptics.impact({ style })
+        return Promise.resolve()
+          .then(() => NativeHaptics.impact({ style }))
           .then(() => NativeHaptics.vibrate({ duration }))
+          .then(() => true)
           .catch(() => false);
-        return true;
       },
     );
   } catch {

@@ -38,13 +38,14 @@ export type VibrateFunction = (pattern: number | number[]) => boolean;
 
 /**
  * Нативный вибро-выход (этап 6А, @capacitor/haptics): получает вид сигнала и
- * паттерн, возвращает true, если нативная вибрация принята. При false/ошибке
- * `Haptics` откатывается на `navigator.vibrate`.
+ * паттерн. Синхронный `true` — нативная вибрация принята; `false`/исключение —
+ * откат на `navigator.vibrate`. Promise-результат (асинхронный мост) при
+ * `false`/reject также откатывается на `navigator.vibrate`.
  */
 export type NativeVibrateFunction = (
   kind: HapticKind,
   pattern: number[],
-) => boolean;
+) => boolean | Promise<boolean>;
 
 export interface HapticsOptions {
   /** Начальное состояние переключателя вибрации; по умолчанию true. */
@@ -101,19 +102,45 @@ export class Haptics {
 
   /**
    * Запускает паттерн, только если вибрация включена и функция доступна.
-   * Возвращает true, если вибрация реально сработала.
+   * Возвращает true, если вибрация запущена: синхронный нативный путь принят
+   * или сработал браузерный fallback. Для асинхронного нативного моста `true`
+   * означает запуск попытки; при её reject/`false` асинхронно вызывается
+   * `navigator.vibrate` (если вибрация всё ещё включена).
    */
   vibrate(kind: HapticKind): boolean {
     if (!this.enabledValue) return false;
     const pattern = HAPTIC_PATTERNS[kind];
     const nativeFn = this.nativeVibrateFn;
     if (nativeFn !== null) {
+      let nativeResult: boolean | Promise<boolean>;
       try {
-        if (nativeFn(kind, pattern)) return true;
+        nativeResult = nativeFn(kind, pattern);
       } catch {
         /* нативный путь недоступен — откатываемся на navigator.vibrate */
+        nativeResult = false;
+      }
+      if (typeof nativeResult === 'boolean') {
+        if (nativeResult) return true;
+      } else {
+        try {
+          void nativeResult.then(
+            (ok) => {
+              if (!ok && this.enabledValue) this.fallbackVibrate(pattern);
+            },
+            () => {
+              if (this.enabledValue) this.fallbackVibrate(pattern);
+            },
+          );
+          return true;
+        } catch {
+          /* ошибка подключения обработчика — сразу браузерный fallback */
+        }
       }
     }
+    return this.fallbackVibrate(pattern);
+  }
+
+  private fallbackVibrate(pattern: number[]): boolean {
     const fn = this.vibrateFn;
     if (fn === null) return false;
     try {
