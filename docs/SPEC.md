@@ -209,3 +209,51 @@ Sprite Atlas и рендерер обязаны иметь **отдельный 
 - Обязательный стресс: `Emulation.setCPUThrottlingRate: 4`, 16 ботов + 500+ лута + эффекты; замерить
   среднее/p95 время кадра, подтвердить срабатывание Auto-FPS (renderScale 1.0→0.85/0.72), проверить
   отсутствие утечек памяти (heap/объекты стабилизируются). Отчёт с фактическими числами.
+
+## 9. Контрольные требования Этапа 6 (уточнение владельца, 2026-12-15)
+
+### 9.1 Capacitor Android и иконки
+- Совместимые версии `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, `@capacitor/app`,
+  `@capacitor/haptics`, `@capgo/capacitor-updater` (линейка Capacitor 7.x; проверить peer-зависимости).
+- `appName: 'Snake Arena'`, `appId: 'com.kuzmin.snakearena'`, `versionName: '1.0.0'`, `versionCode: 1`.
+- `capacitor.config.ts`: `webDir: 'dist'`, плагин CapacitorUpdater `autoUpdate: false`.
+- Иконки: обычные `mipmap-*` из `art-source/emblem-source.png`; адаптивная `ic_launcher_foreground.png`
+  на фоне `#050816` с безопасным внешним отступом **~16–18% тёмного фона** вокруг круглой рамки эмблемы
+  (маски Samsung/Xiaomi/Honor не срезают неоновую рамку); `ic_launcher.xml`/`ic_launcher_round.xml`
+  + `@color/ic_launcher_background`.
+- `AndroidManifest.xml`: `INTERNET` для OTA; кнопка «Назад» через `@capacitor/app`: в игре → пауза,
+  в паузе/результатах → меню, в меню → выход/сворачивание.
+- `art-source/` и `release/` не попадают в `dist/` (проверка `verify:dist`).
+
+### 9.2 OTA (`src/updater/`)
+- `autoUpdate: false`, база `https://lbb4000-dotcom.github.io/snake-arena/`.
+- `CapacitorUpdater.notifyAppReady()` вызывается после успешной инициализации/рендера стартового
+  экрана (в `try/catch`, в браузере — no-op) для нативного авто-отката.
+- `manifest.json`: `version`, `currentVersion`, `minNativeVersion`, `date`, `changelog`,
+  прямая ссылка `url` = `https://lbb4000-dotcom.github.io/snake-arena/dist.zip`,
+  `ios`, `android`, `assets`.
+- `dist.zip`: архивируется содержимое ВНУТРИ `dist/` (`cd dist && zip -r ../dist.zip .`),
+  `index.html` строго в корне архива.
+- UI в меню и настройках: тихая проверка на старте (таймаут 3.5 с, оффлайн без ошибок), плашка
+  «Доступна версия X.Y.Z» с «Обновить»/«Позже», кнопка «Проверить обновления», список прошлых
+  пакетов и «Откатиться на предыдущую версию» (`list`/`set`/`reset`). Unit-тесты + E2E-проверка UI.
+
+### 9.3 CI/CD (`.github/workflows/release.yml`)
+- Триггеры: push тега `v*` и `workflow_dispatch`.
+- `permissions: { contents: write, pages: write, id-token: write }`.
+- `actions/setup-java@v4` (JDK 17/21 под выбранный Gradle/Capacitor) + Android SDK на `ubuntu-latest`.
+- `dist.zip` + `manifest.json` (с `url`), деплой GitHub Pages (`upload-pages-artifact` + `deploy-pages`,
+  вместе со статикой `dist/`).
+- Облачная сборка `app-debug.apk` (`./gradlew assembleDebug`): артефакт Workflow **всегда**
+  (`upload-artifact`), и прикрепление к GitHub Release при теге `v*`.
+- Валидация YAML; сезонный конфиг по умолчанию `activeSeason: 'none'`.
+
+### 9.4 Git и Release Gate
+- Ветка `main`, `origin = https://github.com/lbb4000-dotcom/snake-arena.git`; без секретов/токенов.
+  `gh` отсутствует, `ssh -T git@github.com` — `Permission denied (publickey)`: пуш только владельцем
+  либо после подтверждённой авторизации; оставить чистый коммит и точную команду.
+- Локально JDK 11 и Android SDK нет: подготовить `android/`, проверить конфигурацию/sync/валидность
+  workflow, честно зафиксировать статус локальной vs облачной APK-сборки.
+- Финал: подробный README; полный прогон `typecheck`, `test:run`, `build`, `verify:dist`, `e2e`,
+  `e2e:stress`; NIT этапа 5 (сброс `invulnUntil` при `setPlayerInvulnerable(false)`); независимый
+  `APPROVED`.
