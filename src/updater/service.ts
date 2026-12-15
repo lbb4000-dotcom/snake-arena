@@ -10,7 +10,7 @@ import { MANIFEST_TIMEOUT_MS, MANIFEST_URL } from './config';
 import { compareSemver, isNewer } from './semver';
 import { parseUpdateManifest } from './manifest';
 import type { UpdateManifest } from './manifest';
-import { capacitorUpdaterAdapter } from './native';
+import { capacitorUpdaterAdapter, resolveNativeVersion } from './native';
 import type { NativeBundleInfo, NativeUpdaterAdapter } from './native';
 
 export type UpdateCheckResult =
@@ -100,6 +100,14 @@ export class UpdateService {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Версия нативного APK (`current().native`) для `minNativeVersion`.
+   * В браузере/при ошибке/пустом значении — fallback APP_VERSION.
+   */
+  async nativeVersion(): Promise<string> {
+    return resolveNativeVersion(this.adapter);
   }
 
   /**

@@ -60,7 +60,7 @@ import { AutoFpsGovernor, initialQualityIndex } from './quality';
 import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
-import { BackButtonController } from '../native/back-button';
+import { BackButtonController, hasRunResults, resolveBackScreen } from '../native/back-button';
 import { DebugInvulnerability } from './debug-invuln';
 import { attachNativeHaptics } from '../native/haptics';
 
@@ -627,7 +627,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const updatesController = new UpdatesController({
       service: updateService,
       currentVersion: APP_VERSION,
-      nativeVersion: APP_VERSION,
+      // minNativeVersion сравнивается с версией нативного APK (current().native),
+      // а не веб-бандла; в браузере/при ошибке — fallback APP_VERSION.
+      nativeVersion: await updateService.nativeVersion(),
     });
 
     const garageHud = new GarageHudButton(root, () => garage.toggle());
@@ -968,7 +970,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     const backController = new BackButtonController(
       () => ({
-        screen: screen.current,
+        screen: resolveBackScreen(screen.current, hasRunResults(world)),
         menuOpen: menu.isOpen,
         menuTab: menu.activeTab,
         overlayOpen: garage.isOpen || settings.isOpen,

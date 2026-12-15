@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { resolveBackAction } from '../../src/native/back-button';
-import type { BackState } from '../../src/native/back-button';
+import {
+  hasRunResults,
+  resolveBackAction,
+  resolveBackScreen,
+} from '../../src/native/back-button';
+import type { BackState, BackWorldState } from '../../src/native/back-button';
 
 function state(partial: Partial<BackState>): BackState {
   return {
@@ -40,5 +44,39 @@ describe('resolveBackAction: маппинг кнопки «Назад» (эта�
 
   it('главное меню не открыто на «Игре» → выход', () => {
     expect(resolveBackAction(state({ screen: 'menu', menuOpen: false, menuTab: 'game' }))).toBe('exit');
+  });
+});
+
+describe('resolveBackScreen / hasRunResults: результаты Blitz и кампании (B-1)', () => {
+  function world(partial: Partial<BackWorldState>): BackWorldState {
+    return { mode: 'classic', finished: false, campaignPhase: 'collect', ...partial };
+  }
+
+  it('resolveBackScreen превращает playing+результаты в results, не трогая другие экраны', () => {
+    expect(resolveBackScreen('playing', true)).toBe('results');
+    expect(resolveBackScreen('playing', false)).toBe('playing');
+    expect(resolveBackScreen('paused', true)).toBe('paused');
+    expect(resolveBackScreen('menu', true)).toBe('menu');
+    expect(resolveBackScreen('results', true)).toBe('results');
+  });
+
+  it('resolveBackAction: results из playing даёт showMenu, а не pause', () => {
+    const results = state({ screen: resolveBackScreen('playing', true) });
+    expect(resolveBackAction(results)).toBe('showMenu');
+  });
+
+  it('hasRunResults: treasure только при finished, classic — никогда', () => {
+    expect(hasRunResults(world({ mode: 'treasure', finished: true }))).toBe(true);
+    expect(hasRunResults(world({ mode: 'treasure', finished: false }))).toBe(false);
+    expect(hasRunResults(world({ mode: 'classic', finished: true }))).toBe(false);
+  });
+
+  it('hasRunResults: кампания только в victory/defeat/complete', () => {
+    for (const phase of ['victory', 'defeat', 'complete']) {
+      expect(hasRunResults(world({ mode: 'campaign', campaignPhase: phase }))).toBe(true);
+    }
+    for (const phase of ['collect', 'siren', 'boss']) {
+      expect(hasRunResults(world({ mode: 'campaign', campaignPhase: phase }))).toBe(false);
+    }
   });
 });

@@ -8,6 +8,7 @@ import {
 import { UpdateService } from '../../src/updater/service';
 import type { UpdateManifest } from '../../src/updater/manifest';
 import type { NativeBundleInfo, NativeUpdaterAdapter } from '../../src/updater/native';
+import { APP_VERSION } from '../../src/version';
 
 function makeManifest(overrides: Partial<UpdateManifest> = {}): UpdateManifest {
   return {
@@ -33,6 +34,7 @@ interface FakeAdapterOptions {
   ) => Promise<NativeBundleInfo | null>;
   list?: () => Promise<NativeBundleInfo[]>;
   current?: () => Promise<NativeBundleInfo | null>;
+  nativeVersion?: string | null;
   setResult?: boolean;
   reloadResult?: boolean;
   resetResult?: boolean;
@@ -54,6 +56,10 @@ function createFakeAdapter(options: FakeAdapterOptions = {}): {
       calls.push('current');
       if (options.current) return options.current();
       return null;
+    },
+    nativeVersion: async () => {
+      calls.push('nativeVersion');
+      return options.nativeVersion ?? null;
     },
     notifyAppReady: async () => {
       calls.push('notifyAppReady');
@@ -165,6 +171,42 @@ describe('UpdateService.check: манифест и оффлайн', () => {
       status: 'blocked',
       manifest,
     });
+  });
+
+  it('N-1: minNativeVersion сравнивается с native APK из current(), а не с веб-бандлом', async () => {
+    const manifest = makeManifest({ version: '1.2.0', minNativeVersion: '1.1.0' });
+    const oldNative = createFakeAdapter({ nativeVersion: '1.0.0' });
+    const oldService = new UpdateService({
+      adapter: oldNative.adapter,
+      fetchImpl: async () => jsonResponse(manifest),
+    });
+    const oldNativeVersion = await oldService.nativeVersion();
+    expect(oldNativeVersion).toBe('1.0.0');
+    expect(oldNative.calls).toEqual(['isSupported', 'nativeVersion']);
+    // После OTA веб-бандл уже 1.1.0, но APK всё ещё 1.0.0 → обновление blocked.
+    expect(await oldService.check('1.1.0', oldNativeVersion)).toEqual({
+      status: 'blocked',
+      manifest,
+    });
+
+    const newNative = createFakeAdapter({ nativeVersion: '1.1.1' });
+    const newService = new UpdateService({
+      adapter: newNative.adapter,
+      fetchImpl: async () => jsonResponse(manifest),
+    });
+    expect(await newService.check('1.1.0', await newService.nativeVersion())).toEqual({
+      status: 'available',
+      manifest,
+    });
+
+    const browser = createFakeAdapter({ supported: false, nativeVersion: '9.9.9' });
+    expect(await new UpdateService({ adapter: browser.adapter }).nativeVersion()).toBe(
+      APP_VERSION,
+    );
+    const noNative = createFakeAdapter({ nativeVersion: null });
+    expect(await new UpdateService({ adapter: noNative.adapter }).nativeVersion()).toBe(
+      APP_VERSION,
+    );
   });
 
   it('offline: сеть/таймаут/оффлайн/не-2xx — тихий результат', async () => {

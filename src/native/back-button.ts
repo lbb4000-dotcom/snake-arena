@@ -2,7 +2,9 @@
  * Обработка системной кнопки «Назад» на нативной платформе (этап 6А).
  *
  * Чистая часть — `resolveBackAction`: маппинг состояния приложения в действие
- * (без DOM и без @capacitor) и покрывается unit-тестами. `BackButtonController`
+ * (без DOM и без @capacitor) и покрывается unit-тестами. `resolveBackScreen`
+ * и `hasRunResults` учитывают экран результатов Blitz/кампании, чтобы Back с
+ * завершённого забега вёл в меню, а не в паузу. `BackButtonController`
  * регистрирует listener `@capacitor/app` только на нативной платформе
  * (динамический импорт + try/catch); в обычном браузере — безопасный no-op.
  */
@@ -18,7 +20,10 @@ export type BackAction =
   | 'exit';
 
 export interface BackState {
-  /** Текущий экран приложения (ScreenState.current). */
+  /**
+   * Экран для обработки Back: `ScreenState.current`, пропущенный через
+   * `resolveBackScreen` (завершённый забег → `'results'`).
+   */
   readonly screen: BackScreen;
   /** Открыто ли главное меню. */
   readonly menuOpen: boolean;
@@ -26,6 +31,39 @@ export interface BackState {
   readonly menuTab: BackMenuTab;
   /** Открыт ли оверлей поверх (гараж/настройки). */
   readonly overlayOpen: boolean;
+}
+
+/** Минимальное состояние мира для определения экрана результатов. */
+export interface BackWorldState {
+  readonly mode: string;
+  readonly finished: boolean;
+  readonly campaignPhase: string;
+}
+
+/**
+ * true, если забег завершён: Blitz (`mode: 'treasure'`) с `world.finished`
+ * или кампания в терминальной фазе `victory`/`defeat`/`complete`.
+ * Classic и активные фазы кампании результатами не считаются.
+ */
+export function hasRunResults(world: BackWorldState): boolean {
+  if (world.mode === 'treasure') return world.finished === true;
+  if (world.mode === 'campaign') {
+    return (
+      world.campaignPhase === 'victory' ||
+      world.campaignPhase === 'defeat' ||
+      world.campaignPhase === 'complete'
+    );
+  }
+  return false;
+}
+
+/**
+ * Экран приложения для Back с учётом результатов: если игра ещё числится
+ * `playing`, но забег завершён, возвращается `'results'` (Back → меню, не пауза).
+ */
+export function resolveBackScreen(screen: BackScreen, results: boolean): BackScreen {
+  if (screen === 'playing' && results) return 'results';
+  return screen;
 }
 
 /**

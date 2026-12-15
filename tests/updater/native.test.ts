@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { APP_VERSION } from '../../src/version';
 import {
   CapacitorUpdaterAdapter,
   capacitorUpdaterAdapter,
   download,
   list,
+  nativeVersion,
   notifyAppReady,
   reload,
   reset,
+  resolveNativeVersion,
   set,
 } from '../../src/updater/native';
 import type { NativeModules } from '../../src/updater/native';
@@ -87,6 +90,7 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     expect(await browser.list()).toEqual([]);
     expect(await browser.reset()).toBe(false);
     expect(await browser.current()).toBeNull();
+    expect(await browser.nativeVersion()).toBeNull();
   });
 
   it('ошибка загрузки модулей и не-native платформа не вызывают плагин', async () => {
@@ -96,6 +100,7 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     expect(await failed.isSupported()).toBe(false);
     expect(await failed.list()).toEqual([]);
     expect(await failed.notifyAppReady()).toBe(false);
+    expect(await failed.nativeVersion()).toBeNull();
 
     const env = createFakeEnv();
     const web = new CapacitorUpdaterAdapter(async () => env.modules(false));
@@ -161,6 +166,57 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     expect(await downloadAdapter.download('https://example.com/dist.zip', '1.1.0')).toBeNull();
   });
 
+  it('nativeVersion() читает result.native из current(), а не версию бандла (N-1)', async () => {
+    const env = createFakeEnv();
+    const adapter = new CapacitorUpdaterAdapter(async () => env.modules());
+    expect((await adapter.current())?.version).toBe('1.1.0');
+    expect(await adapter.nativeVersion()).toBe('1.0.0');
+    expect(env.plugin.current).toHaveBeenCalled();
+
+    vi.mocked(env.plugin.current).mockResolvedValueOnce({
+      bundle: {
+        id: 'bundle-1.2.0',
+        version: '1.2.0',
+        downloaded: '2026-12-15T13:00:00Z',
+        checksum: 'sha',
+        status: 'success',
+      },
+      native: '1.1.1',
+    });
+    expect(await adapter.nativeVersion()).toBe('1.1.1');
+  });
+
+  it('nativeVersion()/resolveNativeVersion: браузер, пустое значение и ошибка → APP_VERSION', async () => {
+    const browser = new CapacitorUpdaterAdapter(async () => null);
+    expect(await browser.nativeVersion()).toBeNull();
+    expect(await resolveNativeVersion(browser)).toBe(APP_VERSION);
+
+    const env = createFakeEnv();
+    const adapter = new CapacitorUpdaterAdapter(async () => env.modules());
+    expect(await resolveNativeVersion(adapter)).toBe('1.0.0');
+
+    vi.mocked(env.plugin.current).mockResolvedValueOnce({ native: '' });
+    expect(await adapter.nativeVersion()).toBeNull();
+    expect(await resolveNativeVersion(adapter)).toBe(APP_VERSION);
+
+    vi.mocked(env.plugin.current).mockRejectedValueOnce(new Error('current failed'));
+    expect(await adapter.nativeVersion()).toBeNull();
+    expect(await resolveNativeVersion(adapter)).toBe(APP_VERSION);
+
+    const unsupported: Parameters<typeof resolveNativeVersion>[0] = {
+      isSupported: async () => false,
+      nativeVersion: async () => '9.9.9',
+      current: async () => null,
+      reload: async () => false,
+      notifyAppReady: async () => false,
+      download: async () => null,
+      set: async () => false,
+      list: async () => [],
+      reset: async () => false,
+    };
+    expect(await resolveNativeVersion(unsupported)).toBe(APP_VERSION);
+  });
+
   it('notifyAppReady/set/reload/list/reset/current работают и глотают ошибки', async () => {
     const env = createFakeEnv();
     const adapter = new CapacitorUpdaterAdapter(async () => env.modules());
@@ -197,7 +253,9 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     await expect(download('https://example.com/dist.zip', '1.1.0')).resolves.toBeNull();
     await expect(set('id')).resolves.toBe(false);
     await expect(reload()).resolves.toBe(false);
+    await expect(nativeVersion()).resolves.toBeNull();
     await expect(list()).resolves.toEqual([]);
     await expect(reset()).resolves.toBe(false);
+    await expect(resolveNativeVersion()).resolves.toBe(APP_VERSION);
   });
 });

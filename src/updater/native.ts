@@ -6,6 +6,7 @@
  * Для unit-тестов предусмотрен интерфейс `NativeUpdaterAdapter` и
  * инъекция загрузчика модулей.
  */
+import { APP_VERSION } from '../version';
 
 export type ProgressHandler = (percent: number) => void;
 
@@ -20,6 +21,11 @@ export interface NativeBundleInfo {
 export interface NativeUpdaterAdapter {
   isSupported(): Promise<boolean>;
   current(): Promise<NativeBundleInfo | null>;
+  /**
+   * Версия нативного APK (`current().native`), а не веб-бандла.
+   * `null` — браузер/недоступно/ошибка (вызывающий код подставляет APP_VERSION).
+   */
+  nativeVersion(): Promise<string | null>;
   notifyAppReady(): Promise<boolean>;
   download(
     url: string,
@@ -155,6 +161,19 @@ export class CapacitorUpdaterAdapter implements NativeUpdaterAdapter {
     }
   }
 
+  async nativeVersion(): Promise<string | null> {
+    const plugin = await this.plugin();
+    if (plugin === null) return null;
+    try {
+      const result = await plugin.current();
+      return typeof result.native === 'string' && result.native.length > 0
+        ? result.native
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   async notifyAppReady(): Promise<boolean> {
     const plugin = await this.plugin();
     if (plugin === null) return false;
@@ -276,6 +295,10 @@ export function set(id: string): Promise<boolean> {
   return capacitorUpdaterAdapter.set(id);
 }
 
+export function nativeVersion(): Promise<string | null> {
+  return capacitorUpdaterAdapter.nativeVersion();
+}
+
 export function reload(): Promise<boolean> {
   return capacitorUpdaterAdapter.reload();
 }
@@ -286,4 +309,24 @@ export function list(): Promise<NativeBundleInfo[]> {
 
 export function reset(): Promise<boolean> {
   return capacitorUpdaterAdapter.reset();
+}
+
+/**
+ * Нативная версия APK для проверки `minNativeVersion` с fallback на версию
+ * веб-бандла: в браузере/при ошибке/пустом native возвращается `fallback`
+ * (по умолчанию `APP_VERSION`).
+ */
+export async function resolveNativeVersion(
+  adapter: NativeUpdaterAdapter = capacitorUpdaterAdapter,
+  fallback: string = APP_VERSION,
+): Promise<string> {
+  try {
+    if (!(await adapter.isSupported())) return fallback;
+    const version = await adapter.nativeVersion();
+    if (version === null) return fallback;
+    const trimmed = version.trim();
+    return trimmed.length > 0 ? trimmed : fallback;
+  } catch {
+    return fallback;
+  }
 }
