@@ -21,7 +21,7 @@ export type UpdateCheckResult =
   | { readonly status: 'available'; readonly manifest: UpdateManifest };
 
 export type DownloadApplyResult =
-  | { readonly status: 'ok'; readonly bundleId: string; readonly version: string }
+  | { readonly status: 'applying'; readonly bundleId: string; readonly version: string }
   | { readonly status: 'unsupported' }
   | { readonly status: 'error'; readonly reason: string };
 
@@ -31,12 +31,12 @@ export type BundleListResult =
   | { readonly status: 'error'; readonly bundles: readonly []; readonly reason: string };
 
 export type RollbackResult =
-  | { readonly status: 'ok'; readonly bundleId: string; readonly version: string }
+  | { readonly status: 'applying'; readonly bundleId: string; readonly version: string }
   | { readonly status: 'unsupported' }
   | { readonly status: 'error'; readonly reason: string };
 
 export type ResetResult =
-  | { readonly status: 'ok' }
+  | { readonly status: 'applying' }
   | { readonly status: 'unsupported' }
   | { readonly status: 'error'; readonly reason: string };
 
@@ -77,6 +77,22 @@ function isInvalidBundleStatus(status: string): boolean {
 function timeValue(downloaded: string): number {
   const parsed = Date.parse(downloaded);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Вызывает терминальную нативную операцию (`set`/`reset`), которая
+ * перезагружает приложение: Promise плагина может не разрешиться, поэтому
+ * результат не ожидается и reject гасится. `false` — только синхронная ошибка
+ * вызова (например, отсутствующий плагин/исключение до возврата Promise).
+ */
+function invokeTerminal(call: () => Promise<boolean>): boolean {
+  try {
+    const pending = call();
+    void pending.catch(() => false);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class UpdateService {
@@ -158,8 +174,10 @@ export class UpdateService {
   }
 
   /**
-   * На native: download(url, version) с прогрессом → set(id) → reload().
-   * Ошибки → `error` с причиной; в браузере → `unsupported`.
+   * На native: download(url, version) с прогрессом → set(id) без ожидания
+   * (set терминален и перезагружает приложение) → `applying`. `reload()` не
+   * вызывается: set сам перезапускает приложение. Ошибки загрузки → `error`;
+   * в браузере → `unsupported`.
    */
   async downloadAndApply(
     manifest: UpdateManifest,
@@ -185,12 +203,11 @@ export class UpdateService {
       if (bundle === null || bundle.id.length === 0) {
         return { status: 'error', reason: 'download-failed' };
       }
-      const applied = await this.adapter.set(bundle.id);
-      if (!applied) return { status: 'error', reason: 'set-failed' };
-      const reloaded = await this.adapter.reload();
-      if (!reloaded) return { status: 'error', reason: 'reload-failed' };
+      if (!invokeTerminal(() => this.adapter.set(bundle.id))) {
+        return { status: 'error', reason: 'set-failed' };
+      }
       this.lastAppliedBundleId = bundle.id;
-      return { status: 'ok', bundleId: bundle.id, version: bundle.version };
+      return { status: 'applying', bundleId: bundle.id, version: bundle.version };
     } catch (error) {
       return { status: 'error', reason: errorReason(error) };
     }
@@ -206,7 +223,7 @@ export class UpdateService {
     }
   }
 
-  /** Выбирает предыдущий сохранённый пакет из list() и применяет set+reload. */
+  /** Выбирает предыдущий сохранённый пакет из list() и инициирует set(id). */
   async rollbackPrevious(): Promise<RollbackResult> {
     try {
       if (!(await this.adapter.isSupported())) return { status: 'unsupported' };
@@ -229,24 +246,27 @@ export class UpdateService {
         .sort((a, b) => timeValue(b.downloaded) - timeValue(a.downloaded));
       const target = candidates[0];
       if (target === undefined) return { status: 'error', reason: 'no-previous-bundle' };
-      const applied = await this.adapter.set(target.id);
-      if (!applied) return { status: 'error', reason: 'set-failed' };
-      const reloaded = await this.adapter.reload();
-      if (!reloaded) return { status: 'error', reason: 'reload-failed' };
+      if (!invokeTerminal(() => this.adapter.set(target.id))) {
+        return { status: 'error', reason: 'set-failed' };
+      }
       this.lastAppliedBundleId = target.id;
-      return { status: 'ok', bundleId: target.id, version: target.version };
+      return { status: 'applying', bundleId: target.id, version: target.version };
     } catch (error) {
       return { status: 'error', reason: errorReason(error) };
     }
   }
 
-  /** Сброс к базовой версии, зашитой в APK (reset() плагина). */
+  /**
+   * Сброс к базовой версии, зашитой в APK: reset() терминален и перезагружает
+   * приложение, поэтому его Promise не ожидается; успех — `applying`.
+   */
   async resetToBuiltin(): Promise<ResetResult> {
     try {
       if (!(await this.adapter.isSupported())) return { status: 'unsupported' };
-      const ok = await this.adapter.reset();
-      if (!ok) return { status: 'error', reason: 'reset-failed' };
-      return { status: 'ok' };
+      if (!invokeTerminal(() => this.adapter.reset())) {
+        return { status: 'error', reason: 'reset-failed' };
+      }
+      return { status: 'applying' };
     } catch (error) {
       return { status: 'error', reason: errorReason(error) };
     }

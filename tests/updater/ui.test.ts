@@ -160,7 +160,7 @@ function createFakeService(overrides: Partial<FakeServiceState> = {}): {
 } {
   const state: FakeServiceState = {
     checkResult: { status: 'offline' },
-    downloadResult: { status: 'ok', bundleId: 'bundle-1.1.0', version: '1.1.0' },
+    downloadResult: { status: 'applying', bundleId: 'bundle-1.1.0', version: '1.1.0' },
     downloadProgress: [40],
     downloadDeferred: true,
     listResult: { status: 'unsupported', bundles: [] },
@@ -326,7 +326,7 @@ describe('UpdatesController: проверка и обновление', () => {
     expect(snapshotKinds).toEqual([0, 40]);
     state.finishDownload.current?.();
     const result = await pending;
-    expect(result).toEqual({ status: 'ok', bundleId: 'bundle-1.1.0', version: '1.1.0' });
+    expect(result).toEqual({ status: 'applying', bundleId: 'bundle-1.1.0', version: '1.1.0' });
     expect(controller.state).toEqual({ kind: 'applying', manifest, percent: 40 });
     expect(state.downloadCalls).toBe(1);
   });
@@ -340,7 +340,7 @@ describe('UpdatesController: проверка и обновление', () => {
     });
     const controller = new UpdatesController({ service: ok.service });
     await controller.check();
-    expect((await controller.update())?.status).toBe('ok');
+    expect((await controller.update())?.status).toBe('applying');
     expect(controller.state).toEqual({ kind: 'applying', manifest, percent: 100 });
 
     const unsupported = createFakeService({
@@ -432,14 +432,14 @@ describe('UpdatesController: пакеты, откат и сброс', () => {
     expect(errorController.support).toBe('supported');
   });
 
-  it('rollback: ok/unsupported/error и сообщения действий', async () => {
+  it('rollback: applying/unsupported/error и сообщения действий', async () => {
     const ok = createFakeService({
-      rollbackResult: { status: 'ok', bundleId: 'b1', version: '1.0.1' },
+      rollbackResult: { status: 'applying', bundleId: 'b1', version: '1.0.1' },
       listResult: { status: 'unsupported', bundles: [] },
     });
     const controller = new UpdatesController({ service: ok.service });
     expect(await controller.rollback()).toEqual({
-      status: 'ok',
+      status: 'applying',
       bundleId: 'b1',
       version: '1.0.1',
     });
@@ -462,10 +462,10 @@ describe('UpdatesController: пакеты, откат и сброс', () => {
     expect(errorController.actionMessage).toBe('Не удалось откатиться: no-previous-bundle');
   });
 
-  it('reset: ok/unsupported/error', async () => {
-    const ok = createFakeService({ resetResult: { status: 'ok' } });
+  it('reset: applying/unsupported/error', async () => {
+    const ok = createFakeService({ resetResult: { status: 'applying' } });
     const controller = new UpdatesController({ service: ok.service });
-    expect(await controller.reset()).toEqual({ status: 'ok' });
+    expect(await controller.reset()).toEqual({ status: 'applying' });
     expect(controller.actionMessage).toBe('Сброс к базовой версии из APK…');
 
     const browser = createFakeService({ resetResult: { status: 'unsupported' } });
@@ -668,8 +668,8 @@ describe('UpdatesSlot: меню и настройки', () => {
     ];
     const { service, state } = createFakeService({
       listResult: { status: 'ok', bundles },
-      rollbackResult: { status: 'ok', bundleId: 'builtin', version: '1.0.0' },
-      resetResult: { status: 'ok' },
+      rollbackResult: { status: 'applying', bundleId: 'builtin', version: '1.0.0' },
+      resetResult: { status: 'applying' },
       supported: true,
     });
     const controller = new UpdatesController({ service });

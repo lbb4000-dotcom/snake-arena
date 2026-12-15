@@ -7,7 +7,6 @@ import {
   list,
   nativeVersion,
   notifyAppReady,
-  reload,
   reset,
   resolveNativeVersion,
   set,
@@ -23,6 +22,10 @@ interface FakeEnv {
   listeners: Map<string, DownloadListener>;
   emitDownload(percent: number): void;
   modules(native?: boolean): NativeModules;
+}
+
+function neverResolving<T>(): Promise<T> {
+  return new Promise<T>(() => undefined);
 }
 
 function createFakeEnv(): FakeEnv {
@@ -48,7 +51,6 @@ function createFakeEnv(): FakeEnv {
       version: options.version,
     })),
     set: vi.fn(async () => undefined),
-    reload: vi.fn(async () => undefined),
     list: vi.fn(async () => ({
       bundles: [
         { id: 'builtin', version: '1.0.0', downloaded: '2026-12-15T00:00:00Z', checksum: '', status: 'success' },
@@ -86,7 +88,6 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     expect(await browser.notifyAppReady()).toBe(false);
     expect(await browser.download('https://example.com/dist.zip', '1.1.0')).toBeNull();
     expect(await browser.set('id')).toBe(false);
-    expect(await browser.reload()).toBe(false);
     expect(await browser.list()).toEqual([]);
     expect(await browser.reset()).toBe(false);
     expect(await browser.current()).toBeNull();
@@ -207,7 +208,6 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
       isSupported: async () => false,
       nativeVersion: async () => '9.9.9',
       current: async () => null,
-      reload: async () => false,
       notifyAppReady: async () => false,
       download: async () => null,
       set: async () => false,
@@ -217,34 +217,54 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     expect(await resolveNativeVersion(unsupported)).toBe(APP_VERSION);
   });
 
-  it('notifyAppReady/set/reload/list/reset/current работают и глотают ошибки', async () => {
+  it('notifyAppReady/list/current работают и глотают ошибки', async () => {
     const env = createFakeEnv();
     const adapter = new CapacitorUpdaterAdapter(async () => env.modules());
     expect(await adapter.isSupported()).toBe(true);
     expect(await adapter.notifyAppReady()).toBe(true);
     expect(env.plugin.notifyAppReady).toHaveBeenCalledTimes(1);
-    expect(await adapter.set('bundle-1.1.0')).toBe(true);
-    expect(env.plugin.set).toHaveBeenCalledWith({ id: 'bundle-1.1.0' });
-    expect(await adapter.reload()).toBe(true);
-    expect(env.plugin.reload).toHaveBeenCalledTimes(1);
-    expect(await adapter.reset()).toBe(true);
-    expect(env.plugin.reset).toHaveBeenCalledTimes(1);
     const bundles = await adapter.list();
     expect(bundles.map((bundle) => bundle.id)).toEqual(['builtin', 'bundle-1.1.0']);
     expect((await adapter.current())?.id).toBe('bundle-1.1.0');
 
-    vi.mocked(env.plugin.set).mockRejectedValueOnce(new Error('set failed'));
-    vi.mocked(env.plugin.reload).mockRejectedValueOnce(new Error('reload failed'));
-    vi.mocked(env.plugin.reset).mockRejectedValueOnce(new Error('reset failed'));
     vi.mocked(env.plugin.list).mockRejectedValueOnce(new Error('list failed'));
     vi.mocked(env.plugin.current).mockRejectedValueOnce(new Error('current failed'));
     vi.mocked(env.plugin.notifyAppReady).mockRejectedValueOnce(new Error('ready failed'));
-    expect(await adapter.set('x')).toBe(false);
-    expect(await adapter.reload()).toBe(false);
-    expect(await adapter.reset()).toBe(false);
     expect(await adapter.list()).toEqual([]);
     expect(await adapter.current()).toBeNull();
     expect(await adapter.notifyAppReady()).toBe(false);
+  });
+
+  it('терминальные set/reset не ждут Promise плагина и вызывают его один раз (O-1)', async () => {
+    const env = createFakeEnv();
+    vi.mocked(env.plugin.set).mockReturnValueOnce(neverResolving<unknown>());
+    vi.mocked(env.plugin.reset).mockReturnValueOnce(neverResolving<unknown>());
+    const adapter = new CapacitorUpdaterAdapter(async () => env.modules());
+    const started = Date.now();
+    expect(await adapter.set('bundle-1.1.0')).toBe(true);
+    expect(await adapter.reset()).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(env.plugin.set).toHaveBeenCalledWith({ id: 'bundle-1.1.0' });
+    expect(env.plugin.reset).toHaveBeenCalledTimes(1);
+  });
+
+  it('set/reset: reject плагина проглатывается, синхронная ошибка даёт false', async () => {
+    const env = createFakeEnv();
+    const adapter = new CapacitorUpdaterAdapter(async () => env.modules());
+    vi.mocked(env.plugin.set).mockRejectedValueOnce(new Error('set failed'));
+    vi.mocked(env.plugin.reset).mockRejectedValueOnce(new Error('reset failed'));
+    expect(await adapter.set('id')).toBe(true);
+    expect(await adapter.reset()).toBe(true);
+    await Promise.resolve();
+
+    vi.mocked(env.plugin.set).mockImplementationOnce(() => {
+      throw new Error('set sync failed');
+    });
+    vi.mocked(env.plugin.reset).mockImplementationOnce(() => {
+      throw new Error('reset sync failed');
+    });
+    expect(await adapter.set('id')).toBe(false);
+    expect(await adapter.reset()).toBe(false);
   });
 
   it('модульные обёртки в Node/browser — безопасный no-op', async () => {
@@ -252,7 +272,6 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     await expect(notifyAppReady()).resolves.toBeTypeOf('boolean');
     await expect(download('https://example.com/dist.zip', '1.1.0')).resolves.toBeNull();
     await expect(set('id')).resolves.toBe(false);
-    await expect(reload()).resolves.toBe(false);
     await expect(nativeVersion()).resolves.toBeNull();
     await expect(list()).resolves.toEqual([]);
     await expect(reset()).resolves.toBe(false);

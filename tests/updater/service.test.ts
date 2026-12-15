@@ -7,7 +7,8 @@ import {
 } from '../../src/updater/config';
 import { UpdateService } from '../../src/updater/service';
 import type { UpdateManifest } from '../../src/updater/manifest';
-import type { NativeBundleInfo, NativeUpdaterAdapter } from '../../src/updater/native';
+import type { NativeUpdaterAdapter } from '../../src/updater/native';
+import type { NativeBundleInfo } from '../../src/updater/native';
 import { APP_VERSION } from '../../src/version';
 
 function makeManifest(overrides: Partial<UpdateManifest> = {}): UpdateManifest {
@@ -36,7 +37,6 @@ interface FakeAdapterOptions {
   current?: () => Promise<NativeBundleInfo | null>;
   nativeVersion?: string | null;
   setResult?: boolean;
-  reloadResult?: boolean;
   resetResult?: boolean;
   notifyResult?: boolean;
   notifyThrows?: boolean;
@@ -80,10 +80,6 @@ function createFakeAdapter(options: FakeAdapterOptions = {}): {
     set: async (id) => {
       calls.push(`set:${id}`);
       return options.setResult ?? true;
-    },
-    reload: async () => {
-      calls.push('reload');
-      return options.reloadResult ?? true;
     },
     list: async () => {
       calls.push('list');
@@ -308,7 +304,7 @@ describe('UpdateService.check: манифест и оффлайн', () => {
 });
 
 describe('UpdateService.downloadAndApply', () => {
-  it('native: download → set → reload с прогрессом', async () => {
+  it('native: download → set, статус applying, без reload (O-1)', async () => {
     const { adapter, calls } = createFakeAdapter({
       download: async (_url, version, onProgress) => {
         onProgress?.(-5);
@@ -325,9 +321,13 @@ describe('UpdateService.downloadAndApply', () => {
     const result = await service.downloadAndApply(makeManifest(), (percent) =>
       percents.push(percent),
     );
-    expect(result).toEqual({ status: 'ok', bundleId: 'bundle-1.1.0', version: '1.1.0' });
+    expect(result).toEqual({
+      status: 'applying',
+      bundleId: 'bundle-1.1.0',
+      version: '1.1.0',
+    });
     expect(percents).toEqual([0, 51, 100]);
-    expect(calls).toEqual(['isSupported', 'download', 'set:bundle-1.1.0', 'reload']);
+    expect(calls).toEqual(['isSupported', 'download', 'set:bundle-1.1.0']);
   });
 
   it('передаёт в download url и version из манифеста', async () => {
@@ -346,7 +346,7 @@ describe('UpdateService.downloadAndApply', () => {
     expect(seenVersion).toBe('2.0.0');
   });
 
-  it('ошибки download/set/reload → error с причиной', async () => {
+  it('ошибки download и синхронного set → error с причиной', async () => {
     const nullDownload = createFakeAdapter({
       download: async () => null,
     });
@@ -363,16 +363,37 @@ describe('UpdateService.downloadAndApply', () => {
       await new UpdateService({ adapter: throwDownload.adapter }).downloadAndApply(makeManifest()),
     ).toEqual({ status: 'error', reason: 'boom' });
 
-    const setFail = createFakeAdapter({ setResult: false });
+    const base = createFakeAdapter();
+    const setThrows: NativeUpdaterAdapter = {
+      ...base.adapter,
+      set: () => {
+        throw new Error('set sync failed');
+      },
+    };
     expect(
-      await new UpdateService({ adapter: setFail.adapter }).downloadAndApply(makeManifest()),
+      await new UpdateService({ adapter: setThrows }).downloadAndApply(makeManifest()),
     ).toEqual({ status: 'error', reason: 'set-failed' });
-    expect(setFail.calls).not.toContain('reload');
+  });
 
-    const reloadFail = createFakeAdapter({ reloadResult: false });
-    expect(
-      await new UpdateService({ adapter: reloadFail.adapter }).downloadAndApply(makeManifest()),
-    ).toEqual({ status: 'error', reason: 'reload-failed' });
+  it('O-1: set не разрешается — downloadAndApply не зависает и возвращает applying', async () => {
+    const base = createFakeAdapter();
+    const adapter: NativeUpdaterAdapter = {
+      ...base.adapter,
+      set: (id) => {
+        base.calls.push(`set:${id}`);
+        return new Promise<boolean>(() => undefined);
+      },
+    };
+    const service = new UpdateService({ adapter });
+    const started = Date.now();
+    const result = await service.downloadAndApply(makeManifest());
+    expect(result).toEqual({
+      status: 'applying',
+      bundleId: 'bundle-1.1.0',
+      version: '1.1.0',
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(base.calls).toContain('set:bundle-1.1.0');
   });
 
   it('в браузере (unsupported) возвращает unsupported без вызовов плагина', async () => {
@@ -394,7 +415,7 @@ describe('UpdateService.downloadAndApply', () => {
     const result = await service.downloadAndApply(makeManifest(), () => {
       throw new Error('listener failed');
     });
-    expect(result.status).toBe('ok');
+    expect(result.status).toBe('applying');
   });
 });
 
@@ -426,7 +447,7 @@ describe('UpdateService.listBundles / rollbackPrevious / resetToBuiltin', () => 
     });
   });
 
-  it('rollbackPrevious: выбирает предыдущий сохранённый пакет (не текущий и не builtin)', async () => {
+  it('rollbackPrevious: выбирает предыдущий сохранённый пакет и вызывает set без reload', async () => {
     const list = [
       bundle('builtin', '1.0.0', 'success', '2026-12-15T00:00:00Z'),
       bundle('b1', '1.0.1', 'success', '2026-12-15T10:00:00Z'),
@@ -439,39 +460,32 @@ describe('UpdateService.listBundles / rollbackPrevious / resetToBuiltin', () => 
     });
     const service = new UpdateService({ adapter });
     const result = await service.rollbackPrevious();
-    expect(result).toEqual({ status: 'ok', bundleId: 'b1', version: '1.0.1' });
-    expect(calls).toEqual(['isSupported', 'list', 'current', 'set:b1', 'reload']);
+    expect(result).toEqual({ status: 'applying', bundleId: 'b1', version: '1.0.1' });
+    expect(calls).toEqual(['isSupported', 'list', 'current', 'set:b1']);
   });
 
-  it('rollbackPrevious: нечего откатывать / ошибки set и reload / browser', async () => {
+  it('rollbackPrevious: нечего откатывать / синхронная ошибка set / browser', async () => {
     const builtin = [bundle('builtin', '1.0.0', 'success', '2026-12-15T00:00:00Z')];
     const noPrevious = createFakeAdapter({ list: async () => builtin });
     expect(
       await new UpdateService({ adapter: noPrevious.adapter }).rollbackPrevious(),
     ).toEqual({ status: 'error', reason: 'no-previous-bundle' });
 
-    const setFail = createFakeAdapter({
+    const setFailBase = createFakeAdapter({
       list: async () => [
         bundle('builtin', '1.0.0', 'success', '2026-12-15T00:00:00Z'),
         bundle('b1', '1.0.1', 'success', '2026-12-15T10:00:00Z'),
       ],
-      setResult: false,
     });
-    expect(await new UpdateService({ adapter: setFail.adapter }).rollbackPrevious()).toEqual({
+    const setFail: NativeUpdaterAdapter = {
+      ...setFailBase.adapter,
+      set: () => {
+        throw new Error('set sync failed');
+      },
+    };
+    expect(await new UpdateService({ adapter: setFail }).rollbackPrevious()).toEqual({
       status: 'error',
       reason: 'set-failed',
-    });
-
-    const reloadFail = createFakeAdapter({
-      list: async () => [
-        bundle('builtin', '1.0.0', 'success', '2026-12-15T00:00:00Z'),
-        bundle('b1', '1.0.1', 'success', '2026-12-15T10:00:00Z'),
-      ],
-      reloadResult: false,
-    });
-    expect(await new UpdateService({ adapter: reloadFail.adapter }).rollbackPrevious()).toEqual({
-      status: 'error',
-      reason: 'reload-failed',
     });
 
     const browser = createFakeAdapter({ supported: false });
@@ -493,20 +507,54 @@ describe('UpdateService.listBundles / rollbackPrevious / resetToBuiltin', () => 
         bundle('b2', version, 'success', '2026-12-15T12:00:00Z'),
     });
     const service = new UpdateService({ adapter });
-    expect((await service.downloadAndApply(makeManifest())).status).toBe('ok');
+    expect((await service.downloadAndApply(makeManifest())).status).toBe('applying');
     const rollback = await service.rollbackPrevious();
-    expect(rollback).toEqual({ status: 'ok', bundleId: 'b1', version: '1.0.1' });
+    expect(rollback).toEqual({ status: 'applying', bundleId: 'b1', version: '1.0.1' });
+  });
+
+  it('O-1: rollbackPrevious не зависает при неразрешающемся set', async () => {
+    const list = [
+      bundle('builtin', '1.0.0', 'success', '2026-12-15T00:00:00Z'),
+      bundle('b1', '1.0.1', 'success', '2026-12-15T10:00:00Z'),
+      bundle('b2', '1.1.0', 'success', '2026-12-15T12:00:00Z'),
+    ];
+    const base = createFakeAdapter({
+      list: async () => list,
+      current: async () => list[2] ?? null,
+    });
+    const adapter: NativeUpdaterAdapter = {
+      ...base.adapter,
+      set: (id) => {
+        base.calls.push(`set:${id}`);
+        return new Promise<boolean>(() => undefined);
+      },
+    };
+    const service = new UpdateService({ adapter });
+    const started = Date.now();
+    expect(await service.rollbackPrevious()).toEqual({
+      status: 'applying',
+      bundleId: 'b1',
+      version: '1.0.1',
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(base.calls).toContain('set:b1');
   });
 
   it('resetToBuiltin: успех, ошибка, browser', async () => {
     const ok = createFakeAdapter();
     expect(await new UpdateService({ adapter: ok.adapter }).resetToBuiltin()).toEqual({
-      status: 'ok',
+      status: 'applying',
     });
     expect(ok.calls).toEqual(['isSupported', 'reset']);
 
-    const failed = createFakeAdapter({ resetResult: false });
-    expect(await new UpdateService({ adapter: failed.adapter }).resetToBuiltin()).toEqual({
+    const failedBase = createFakeAdapter();
+    const failed: NativeUpdaterAdapter = {
+      ...failedBase.adapter,
+      reset: () => {
+        throw new Error('reset sync failed');
+      },
+    };
+    expect(await new UpdateService({ adapter: failed }).resetToBuiltin()).toEqual({
       status: 'error',
       reason: 'reset-failed',
     });
@@ -515,6 +563,22 @@ describe('UpdateService.listBundles / rollbackPrevious / resetToBuiltin', () => 
     expect(await new UpdateService({ adapter: browser.adapter }).resetToBuiltin()).toEqual({
       status: 'unsupported',
     });
+  });
+
+  it('O-1: resetToBuiltin не зависает при неразрешающемся reset', async () => {
+    const base = createFakeAdapter();
+    const adapter: NativeUpdaterAdapter = {
+      ...base.adapter,
+      reset: () => {
+        base.calls.push('reset');
+        return new Promise<boolean>(() => undefined);
+      },
+    };
+    const service = new UpdateService({ adapter });
+    const started = Date.now();
+    expect(await service.resetToBuiltin()).toEqual({ status: 'applying' });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(base.calls).toEqual(['isSupported', 'reset']);
   });
 });
 

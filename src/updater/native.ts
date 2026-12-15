@@ -32,9 +32,16 @@ export interface NativeUpdaterAdapter {
     version: string,
     onProgress?: ProgressHandler,
   ): Promise<NativeBundleInfo | null>;
+  /**
+   * Терминальная операция: `set` сразу перезагружает приложение, и Promise
+   * плагина может не разрешиться. Возвращает `true`, если вызов инициирован.
+   */
   set(id: string): Promise<boolean>;
-  reload(): Promise<boolean>;
   list(): Promise<NativeBundleInfo[]>;
+  /**
+   * Терминальная операция: `reset` перезагружает приложение, и Promise
+   * плагина может не разрешиться. Возвращает `true`, если вызов инициирован.
+   */
   reset(): Promise<boolean>;
 }
 
@@ -54,7 +61,6 @@ interface NativePluginLike {
   notifyAppReady(): Promise<unknown>;
   download(options: { url: string; version: string }): Promise<PluginBundleLike>;
   set(options: { id: string }): Promise<unknown>;
-  reload(): Promise<unknown>;
   list(options?: { raw?: boolean }): Promise<{ bundles?: unknown }>;
   reset(options?: { toLastSuccessful?: boolean; usePendingBundle?: boolean }): Promise<unknown>;
   current(): Promise<{ bundle?: PluginBundleLike; native?: unknown }>;
@@ -85,7 +91,6 @@ function isNativePluginLike(value: unknown): value is NativePluginLike {
     typeof value.notifyAppReady === 'function' &&
     typeof value.download === 'function' &&
     typeof value.set === 'function' &&
-    typeof value.reload === 'function' &&
     typeof value.list === 'function' &&
     typeof value.reset === 'function' &&
     typeof value.current === 'function' &&
@@ -228,18 +233,10 @@ export class CapacitorUpdaterAdapter implements NativeUpdaterAdapter {
     const plugin = await this.plugin();
     if (plugin === null) return false;
     try {
-      await plugin.set({ id });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async reload(): Promise<boolean> {
-    const plugin = await this.plugin();
-    if (plugin === null) return false;
-    try {
-      await plugin.reload();
+      const pending = plugin.set({ id });
+      // set — терминальная операция: приложение перезагружается, и Promise
+      // плагина может не разрешиться. Не ждём его и гасим возможный reject.
+      void pending.catch(() => undefined);
       return true;
     } catch {
       return false;
@@ -268,7 +265,10 @@ export class CapacitorUpdaterAdapter implements NativeUpdaterAdapter {
     const plugin = await this.plugin();
     if (plugin === null) return false;
     try {
-      await plugin.reset();
+      const pending = plugin.reset();
+      // reset @capgo/capacitor-updater перезагружает приложение; Promise может
+      // не разрешиться, поэтому не ожидаем его.
+      void pending.catch(() => undefined);
       return true;
     } catch {
       return false;
@@ -297,10 +297,6 @@ export function set(id: string): Promise<boolean> {
 
 export function nativeVersion(): Promise<string | null> {
   return capacitorUpdaterAdapter.nativeVersion();
-}
-
-export function reload(): Promise<boolean> {
-  return capacitorUpdaterAdapter.reload();
 }
 
 export function list(): Promise<NativeBundleInfo[]> {

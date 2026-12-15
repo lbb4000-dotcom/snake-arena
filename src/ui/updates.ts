@@ -209,7 +209,7 @@ export class UpdatesController {
     } catch (error) {
       result = { status: 'error', reason: errorText(error) };
     }
-    if (result.status === 'ok') {
+    if (result.status === 'applying') {
       if (this.machine.setApplying()) this.emit();
     } else if (result.status === 'unsupported') {
       this.machine.setUnsupported();
@@ -275,7 +275,7 @@ export class UpdatesController {
     } catch (error) {
       result = { status: 'error', reason: errorText(error) };
     }
-    if (result.status === 'ok') {
+    if (result.status === 'applying') {
       this.actionValue = `Откат на версию ${result.version}…`;
     } else if (result.status === 'unsupported') {
       this.supportValue = 'unsupported';
@@ -286,7 +286,6 @@ export class UpdatesController {
       this.actionValue = `Не удалось откатиться: ${result.reason}`;
     }
     this.emit();
-    if (result.status === 'ok') await this.refreshBundles();
     return result;
   }
 
@@ -297,7 +296,7 @@ export class UpdatesController {
     } catch (error) {
       result = { status: 'error', reason: errorText(error) };
     }
-    if (result.status === 'ok') {
+    if (result.status === 'applying') {
       this.actionValue = 'Сброс к базовой версии из APK…';
     } else if (result.status === 'unsupported') {
       this.supportValue = 'unsupported';
