@@ -3,7 +3,7 @@
  * «Создатель проекта». Вкладка «Игра» — карточки Classic/Blitz/Campaign и
  * компактный выбор скина/еды; вкладка Создателя — эмблема, подпись, бейдж
  * Creator Edition и живая статистика `creatorStats`; вкладки Гараж/Настройки
- * открывают существующие оверлеи. Слот OTA — заглушка без сети.
+ * открывают существующие оверлеи. Слот OTA этапа 6Б работает через UpdatesController.
  */
 import { SKINS } from '../game/skins';
 import { createDefaultSave } from '../save/defaults';
@@ -21,7 +21,7 @@ import {
 import { MenuState, isMenuTabId } from './menu-state';
 import type { MenuTabId } from './menu-state';
 import { UpdatesSlot } from './updates';
-import type { UpdateCheckHook } from './updates';
+import type { UpdatesController } from './updates';
 
 export type MenuGameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -31,7 +31,7 @@ export interface MenuCallbacks {
   onOpenSettings(): void;
   onSelectSkin(id: string): void;
   onSelectFood(food: FoodSetId): void;
-  onCheckUpdates: UpdateCheckHook;
+  updates: UpdatesController;
   onUiClick(): void;
 }
 
@@ -382,12 +382,13 @@ export class MenuOverlay {
     const updatesWrap = document.createElement('div');
     updatesWrap.className = 'menu-updates';
     this.updates = new UpdatesSlot({
+      controller: callbacks.updates,
+      variant: 'menu',
       version: APP_VERSION,
-      onCheckUpdates: callbacks.onCheckUpdates,
       onUiClick: callbacks.onUiClick,
     });
     updatesWrap.append(this.updates.element);
-    settingsSection.append(settingsTitle, settingsText, settingsButton, updatesWrap);
+    settingsSection.append(settingsTitle, settingsText, settingsButton);
 
     body.append(gameSection, creatorSection, garageSection, settingsSection);
     this.sections.push(gameSection, creatorSection, garageSection, settingsSection);
@@ -402,7 +403,7 @@ export class MenuOverlay {
     hint.textContent = 'Быстрый старт: выбери режим и нажми «Играть»';
     footer.append(version, hint);
 
-    panel.append(header, tabs, body, footer);
+    panel.append(header, tabs, updatesWrap, body, footer);
     overlay.append(panel);
     host.append(overlay);
 

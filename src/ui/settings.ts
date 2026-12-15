@@ -9,7 +9,7 @@ import { createDefaultSave } from '../save/defaults';
 import { CONTROL_MODES, FOOD_SET_IDS, QUALITY_SETTINGS } from '../save/schema';
 import type { ControlMode, FoodSetId, QualitySetting, SaveData } from '../save/schema';
 import { UpdatesSlot } from './updates';
-import type { UpdateCheckHook } from './updates';
+import type { UpdatesController } from './updates';
 
 export interface SettingsCallbacks {
   onSetMute(mute: boolean): void;
@@ -18,7 +18,7 @@ export interface SettingsCallbacks {
   onSetQuality(quality: QualitySetting): void;
   onSetControlMode(mode: ControlMode): void;
   onSelectFood(food: FoodSetId): void;
-  onCheckUpdates: UpdateCheckHook;
+  updates: UpdatesController;
   onUiClick(): void;
   onOpen(): void;
   onClose(): void;
@@ -228,9 +228,10 @@ export class SettingsOverlay {
     const updatesSection = document.createElement('section');
     updatesSection.className = 'settings-section settings-section-updates';
     const updatesTitle = document.createElement('h3');
-    updatesTitle.textContent = 'Обновления';
+    updatesTitle.textContent = 'Обновления / Версия';
     this.updates = new UpdatesSlot({
-      onCheckUpdates: callbacks.onCheckUpdates,
+      controller: callbacks.updates,
+      variant: 'settings',
       onUiClick: callbacks.onUiClick,
     });
     updatesSection.append(updatesTitle, this.updates.element);
@@ -325,6 +326,7 @@ export class SettingsOverlay {
     this.panel.classList.add('is-open');
     this.setData(this.data);
     this.closeButton.focus();
+    this.updates.refresh();
     this.callbacks.onUiClick();
     this.callbacks.onOpen();
   }

@@ -1604,7 +1604,7 @@ body {
 }
 
 .menu-updates {
-  margin-top: 12px;
+  padding: 10px 16px 0;
 }
 
 /* Вкладка «Создатель проекта» */
@@ -1802,6 +1802,155 @@ body {
   border-color: #35d8ff;
   box-shadow: 0 0 14px rgba(53, 216, 255, 0.28);
   outline: none;
+}
+
+.updates-slot-button:disabled,
+.updates-action-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+  box-shadow: none;
+}
+
+/* Этап 6Б: плашка доступного обновления, прогресс, пакеты и откат */
+.updates-slot-settings {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.updates-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 209, 102, 0.42);
+  border-radius: 10px;
+  background: rgba(255, 209, 102, 0.08);
+}
+
+.updates-banner[hidden],
+.updates-progress[hidden],
+.updates-native-note[hidden],
+.updates-action-status[hidden] {
+  display: none;
+}
+
+.updates-banner-text {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #ffe9b0;
+}
+
+.updates-progress {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 10px;
+  border-radius: 999px;
+  background: rgba(53, 216, 255, 0.12);
+  overflow: hidden;
+}
+
+.updates-progress-fill {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #35d8ff, #8cff5a);
+  transition: width 0.15s linear;
+}
+
+.updates-progress-label {
+  font-size: 10.5px;
+  color: #c9f3ff;
+}
+
+.updates-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.updates-action-button {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid rgba(53, 216, 255, 0.42);
+  border-radius: 10px;
+  background: rgba(53, 216, 255, 0.12);
+  color: #c9f3ff;
+  font: 700 11.5px/1.1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.updates-action-button:hover,
+.updates-action-button:focus-visible {
+  border-color: #35d8ff;
+  box-shadow: 0 0 14px rgba(53, 216, 255, 0.28);
+  outline: none;
+}
+
+.updates-update-button {
+  border-color: rgba(140, 255, 90, 0.55);
+  background: rgba(140, 255, 90, 0.12);
+  color: #d8ffc2;
+}
+
+.updates-later-button {
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(200, 230, 247, 0.78);
+}
+
+.updates-native-note {
+  align-self: flex-start;
+  padding: 4px 9px;
+  border: 1px dashed rgba(53, 216, 255, 0.32);
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: rgba(180, 226, 247, 0.82);
+}
+
+.updates-bundles-title {
+  font-size: 12px;
+  color: #e6f7ff;
+}
+
+.updates-bundles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.updates-bundle {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid rgba(53, 216, 255, 0.16);
+  border-radius: 9px;
+  background: rgba(9, 20, 38, 0.45);
+  font-size: 11px;
+}
+
+.updates-bundle-version {
+  color: #d8f5ff;
+  font-weight: 700;
+}
+
+.updates-bundle-status {
+  color: rgba(180, 226, 247, 0.68);
+}
+
+.updates-bundles-empty {
+  font-size: 11px;
+  color: rgba(180, 226, 247, 0.62);
+}
+
+.updates-action-status {
+  font-size: 11px;
+  color: #ffe9b0;
 }
 
 @media (max-width: 520px) {

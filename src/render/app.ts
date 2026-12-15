@@ -43,8 +43,9 @@ import { BoostButton } from '../ui/controls';
 import { ScreenState } from '../ui/pause-state';
 import type { PlayScreen } from '../ui/pause-state';
 import type { MenuTabId } from '../ui/menu-state';
-import { UPDATES_PLACEHOLDER_STATUS } from '../version';
-import type { UpdateCheckResult } from '../ui/updates';
+import { UpdateService } from '../updater/service';
+import { UpdatesController } from '../ui/updates';
+import type { UpdatesDebugSnapshot } from '../ui/updates';
 import { SplashOverlay } from '../ui/splash';
 import { PointerRouter } from '../input/pointer-router';
 import { TouchInput } from '../input/touch';
@@ -110,6 +111,13 @@ export interface DebugUpdateSlotState {
   buttonText: string;
   status: string;
   version: string;
+}
+
+export interface DebugUpdatesApi {
+  simulate(manifest?: unknown): boolean;
+  setStatus(kind: string, payload?: unknown): boolean;
+  status(): UpdatesDebugSnapshot;
+  check(): void;
 }
 
 export interface DebugBossState {
@@ -238,6 +246,7 @@ export interface SnakeArenaDebug {
   openTab(tab: MenuTabId): void;
   openPause(): boolean;
   openGarage(): boolean;
+  updates: DebugUpdatesApi;
 }
 
 declare global {
@@ -613,6 +622,13 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let debugPlayerInvulnerable = false;
     let destroyed = false;
 
+    const updateService = new UpdateService();
+    const updatesController = new UpdatesController({
+      service: updateService,
+      currentVersion: APP_VERSION,
+      nativeVersion: APP_VERSION,
+    });
+
     const garageHud = new GarageHudButton(root, () => garage.toggle());
     const settingsHud = new SettingsHudButton(root, () => settings.toggle());
     const pauseHud = new PauseHudButton(root, () => pauseGame());
@@ -700,11 +716,6 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       renderer.setPlayerSkin(id);
     };
 
-    const checkUpdates = (): UpdateCheckResult => ({
-      status: 'none',
-      message: UPDATES_PLACEHOLDER_STATUS,
-    });
-
     garage = new GarageOverlay(root, {
       onBuyUpgrade: (id) => {
         const next = buy(session.data, id);
@@ -754,7 +765,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       onSelectFood: (food) => {
         selectFoodFromUi(food);
       },
-      onCheckUpdates: checkUpdates,
+      updates: updatesController,
       onUiClick: () => audio.play('ui-click'),
       onOpen: () => {
         garage.close();
@@ -786,7 +797,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       onSelectFood: (food) => {
         selectFoodFromUi(food);
       },
-      onCheckUpdates: checkUpdates,
+      updates: updatesController,
       onUiClick: () => audio.play('ui-click'),
     });
 
@@ -1454,6 +1465,15 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           garage.open();
           return garage.isOpen;
         },
+        updates: {
+          simulate: (manifest?: unknown): boolean => updatesController.simulate(manifest),
+          setStatus: (kind: string, payload?: unknown): boolean =>
+            updatesController.setStatus(kind, payload),
+          status: (): UpdatesDebugSnapshot => updatesController.snapshot(),
+          check: (): void => {
+            void updatesController.check().catch(() => undefined);
+          },
+        },
       };
       debugApi = api;
       window.__snakeArenaDebug = api;
@@ -1485,6 +1505,26 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     }
 
     splash?.markReady();
+
+    const notifyReadyAndCheck = (): void => {
+      try {
+        void updateService.notifyAppReady().catch(() => false);
+      } catch {
+        // notifyAppReady не должен ломать запуск
+      }
+      try {
+        void updatesController.check().catch(() => undefined);
+      } catch {
+        // тихая проверка обновлений не должна ломать запуск
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (!destroyed) notifyReadyAndCheck();
+      });
+    } else if (!destroyed) {
+      notifyReadyAndCheck();
+    }
 
     console.info(
       `[snake-arena] ${APP_VERSION} · ${mode} · demo=${demo} · ui=${uiMode} · ` +
