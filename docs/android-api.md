@@ -183,9 +183,12 @@ round и foreground существуют, имеют PNG-сигнатуру и �
   Явного сообщения AGP об ошибке не получено; `android/app/build/outputs/apk`
   не создан, `.apk` отсутствует. Сеть до `dl.google.com` и Maven Central
   проверена через `curl` (HTTP 200), часть кэша Gradle (~42 МБ) заполнена.
-- Вывод: `.apk` собирается в облаке (этап 6В, `ubuntu-latest` с JDK 17 и
-  Android SDK: `npm ci`, `npm run build`, `npx cap sync android`,
-  `./gradlew assembleDebug`) и/или на машине с JDK 17 + Android SDK.
+- Вывод: `.apk` собирается в облаке (этап 6В реализован:
+  `.github/workflows/release.yml`, job `android` на `ubuntu-latest` с JDK 21
+  Temurin и Android SDK: `npm ci`, `npm run build`, `npx cap sync android`,
+  `./gradlew assembleDebug --no-daemon`, артефакт `snake-arena-debug-apk` и
+  GitHub Release на теге `v*`; см. `docs/ci-cd.md`) и/или на машине с JDK 17+
+  и Android SDK.
   Локально на JDK 11 — только подготовка проекта, `cap sync` и диагностика.
 
 ## 8. Команды

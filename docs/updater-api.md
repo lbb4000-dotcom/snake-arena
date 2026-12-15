@@ -2,9 +2,10 @@
 
 Документ фиксирует OTA-модуль `src/updater/**`, UI обновлений в меню и
 настройках, интеграцию `notifyAppReady()` и тихой проверки на старте, а также
-E2E-проверку сценария `09-updates`. Этап 6В (GitHub Actions, публикация
-`dist.zip`/`manifest.json`, облачная сборка APK, Release Gate) в этот этап не
-входит; приложение использует self-hosted
+E2E-проверку сценария `09-updates`. Этап 6В добавляет GitHub Actions
+(`.github/workflows/release.yml`), публикацию `dist.zip`/`manifest.json` на
+GitHub Pages, облачную сборку APK и Release Gate (см. `docs/ci-cd.md`,
+`docs/release.md`); приложение использует self-hosted
 `https://lbb4000-dotcom.github.io/snake-arena/` и `autoUpdate: false`.
 
 Версия приложения приведена к **`1.0.0`** (`package.json`, `package-lock.json`,
