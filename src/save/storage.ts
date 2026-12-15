@@ -9,6 +9,7 @@ import { SKINS, DEFAULT_SKIN_ID } from '../game/skins';
 import { BASE_UNLOCKED_SKINS, createDefaultSave, createEmptyStats } from './defaults';
 import {
   CAMPAIGN_MAX_LEVEL,
+  DEFAULT_CONTROL_MODE,
   DEFAULT_FOOD_SET,
   DEFAULT_QUALITY,
   MAX_COINS,
@@ -17,6 +18,7 @@ import {
   MAX_UPGRADE_LEVEL,
   SAVE_VERSION,
   UPGRADE_IDS,
+  isControlMode,
   isFoodSetId,
   isQualitySetting,
 } from './schema';
@@ -88,11 +90,15 @@ function normalizeBest(raw: unknown): SaveData['best'] {
 function normalizeSettings(raw: unknown): SaveData['settings'] {
   const source: Record<string, unknown> = isRecord(raw) ? raw : {};
   const quality = isQualitySetting(source.quality) ? source.quality : DEFAULT_QUALITY;
+  const controlMode = isControlMode(source.controlMode)
+    ? source.controlMode
+    : DEFAULT_CONTROL_MODE;
   return {
     quality,
     mute: boolOr(source.mute, false),
     volume: clampNumber(source.volume, 0, 1, 0.8),
     vibration: boolOr(source.vibration, true),
+    controlMode,
   };
 }
 

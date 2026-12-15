@@ -19,7 +19,13 @@ describe('Сохранение: схема v2, нормализация и ми�
     expect(save.selectedFood).toBe('crystals');
     expect(save.upgrades).toEqual({ startLength: 0, speed: 0, magnet: 0, effects: 0 });
     expect(save.best).toEqual({ classicMass: 0, blitzScore: 0, campaignLevel: 0 });
-    expect(save.settings).toEqual({ quality: 'auto', mute: false, volume: 0.8, vibration: true });
+    expect(save.settings).toEqual({
+      quality: 'auto',
+      mute: false,
+      volume: 0.8,
+      vibration: true,
+      controlMode: 'joystick',
+    });
     expect(save.campaign).toEqual({ level: 1, complete: false });
     expect(save.stats).toEqual({ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 });
     expect(save.lastRunId).toBe('');
@@ -34,7 +40,13 @@ describe('Сохранение: схема v2, нормализация и ми�
     save.selectedFood = 'neon';
     save.upgrades = { startLength: 3, speed: 1, magnet: 5, effects: 2 };
     save.best = { classicMass: 1840.5, blitzScore: 12600, campaignLevel: 4 };
-    save.settings = { quality: 'ultra', mute: true, volume: 0.35, vibration: false };
+    save.settings = {
+      quality: 'ultra',
+      mute: true,
+      volume: 0.35,
+      vibration: false,
+      controlMode: 'follow',
+    };
     save.campaign = { level: 4, complete: false };
     save.stats = { kills: 17, bosses: 3, maxLength: 960.5, crystals: 204, runs: 9 };
     save.lastRunId = 'run-abc-1';
@@ -83,7 +95,13 @@ describe('Сохранение: схема v2, нормализация и ми�
     expect(parsed.selectedFood).toBe('crystals');
     expect(parsed.upgrades).toEqual({ startLength: 0, speed: 0, magnet: 0, effects: 0 });
     expect(parsed.best).toEqual({ classicMass: 0, blitzScore: 0, campaignLevel: 0 });
-    expect(parsed.settings).toEqual({ quality: 'auto', mute: false, volume: 0.8, vibration: true });
+    expect(parsed.settings).toEqual({
+      quality: 'auto',
+      mute: false,
+      volume: 0.8,
+      vibration: true,
+      controlMode: 'joystick',
+    });
     expect(parsed.campaign).toEqual({ level: 1, complete: false });
     expect(parsed.stats).toEqual({ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 });
     expect(parsed.lastRunId).toBe('');
@@ -198,7 +216,7 @@ describe('Сохранение: схема v2, нормализация и ми�
     expect(parsed.selectedFood).toBe('neon');
     expect(parsed.upgrades).toEqual(v1.upgrades);
     expect(parsed.best).toEqual(v1.best);
-    expect(parsed.settings).toEqual(v1.settings);
+    expect(parsed.settings).toEqual({ ...v1.settings, controlMode: 'joystick' });
     expect(parsed.campaign).toEqual(v1.campaign);
     expect(parsed.updatedAt).toBe(v1.updatedAt);
     expect(parsed.stats).toEqual({ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 });

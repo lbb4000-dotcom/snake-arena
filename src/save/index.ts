@@ -1,6 +1,8 @@
 /** Публичный API слоя сохранений этапа 5А (схема v2). */
 export {
   CAMPAIGN_MAX_LEVEL,
+  CONTROL_MODES,
+  DEFAULT_CONTROL_MODE,
   DEFAULT_FOOD_SET,
   DEFAULT_QUALITY,
   FOOD_SET_IDS,
@@ -13,12 +15,14 @@ export {
   SAVE_STORAGE_KEY,
   SAVE_VERSION,
   UPGRADE_IDS,
+  isControlMode,
   isFoodSetId,
   isQualitySetting,
   isRunMode,
   isUpgradeId,
 } from './schema';
 export type {
+  ControlMode,
   FoodSetId,
   QualitySetting,
   RunMode,
@@ -52,7 +56,7 @@ export {
   unlockSkin,
 } from './skins';
 export { foodSetIds, selectFood } from './food';
-export { setMute, setQuality, setVibration, setVolume } from './settings';
+export { setControlMode, setMute, setQuality, setVibration, setVolume } from './settings';
 export { creatorStats, recordRun } from './progress';
 export type { CreatorStats, RunSummary, RunSummaryMode } from './progress';
 export { PERSIST_INTERVAL_MS, SaveSession } from './session';

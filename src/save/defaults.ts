@@ -4,7 +4,7 @@
  * фирменный скин проекта). Монеты на старте не начисляются.
  */
 import { ARTEM_SKIN_ID, DEFAULT_SKIN_ID } from '../game/skins';
-import { DEFAULT_FOOD_SET, DEFAULT_QUALITY, SAVE_VERSION } from './schema';
+import { DEFAULT_CONTROL_MODE, DEFAULT_FOOD_SET, DEFAULT_QUALITY, SAVE_VERSION } from './schema';
 import type { SaveData, SaveStats, UpgradeLevels } from './schema';
 
 export const BASE_UNLOCKED_SKINS: readonly string[] = [DEFAULT_SKIN_ID, ARTEM_SKIN_ID];
@@ -26,7 +26,13 @@ export function createDefaultSave(): SaveData {
     selectedFood: DEFAULT_FOOD_SET,
     upgrades: createEmptyUpgrades(),
     best: { classicMass: 0, blitzScore: 0, campaignLevel: 0 },
-    settings: { quality: DEFAULT_QUALITY, mute: false, volume: 0.8, vibration: true },
+    settings: {
+      quality: DEFAULT_QUALITY,
+      mute: false,
+      volume: 0.8,
+      vibration: true,
+      controlMode: DEFAULT_CONTROL_MODE,
+    },
     campaign: { level: 1, complete: false },
     stats: createEmptyStats(),
     lastRunId: '',

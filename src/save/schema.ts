@@ -22,6 +22,7 @@ export type UpgradeLevels = Readonly<Record<UpgradeId, number>>;
 
 export type FoodSetId = 'crystals' | 'neon' | 'fruits';
 export type QualitySetting = 'auto' | 'econom' | 'ultra';
+export type ControlMode = 'joystick' | 'follow';
 
 export interface SaveBest {
   /** Лучшая масса в classic, px. */
@@ -38,6 +39,8 @@ export interface SaveSettings {
   /** Громкость 0..1. */
   volume: number;
   vibration: boolean;
+  /** Режим сенсорного управления: плавающий джойстик или «тык и полёт». */
+  controlMode: ControlMode;
 }
 
 export interface SaveCampaign {
@@ -77,8 +80,10 @@ export interface SaveData {
 
 export const DEFAULT_FOOD_SET: FoodSetId = 'crystals';
 export const DEFAULT_QUALITY: QualitySetting = 'auto';
+export const DEFAULT_CONTROL_MODE: ControlMode = 'joystick';
 export const FOOD_SET_IDS: readonly FoodSetId[] = ['crystals', 'neon', 'fruits'];
 export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', 'econom', 'ultra'];
+export const CONTROL_MODES: readonly ControlMode[] = ['joystick', 'follow'];
 export type RunMode = 'classic' | 'treasure' | 'campaign';
 export const RUN_MODES: readonly RunMode[] = ['classic', 'treasure', 'campaign'];
 
@@ -88,6 +93,10 @@ export function isFoodSetId(value: unknown): value is FoodSetId {
 
 export function isQualitySetting(value: unknown): value is QualitySetting {
   return value === 'auto' || value === 'econom' || value === 'ultra';
+}
+
+export function isControlMode(value: unknown): value is ControlMode {
+  return value === 'joystick' || value === 'follow';
 }
 
 export function isUpgradeId(value: unknown): value is UpgradeId {

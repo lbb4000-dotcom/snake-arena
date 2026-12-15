@@ -4,8 +4,8 @@
  * новая копия с обновлённым вложенным `settings`.
  */
 import { cloneSave } from './storage';
-import { isQualitySetting } from './schema';
-import type { QualitySetting, SaveData } from './schema';
+import { isControlMode, isQualitySetting } from './schema';
+import type { ControlMode, QualitySetting, SaveData } from './schema';
 
 function clampVolume(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -34,5 +34,12 @@ export function setVibration(data: SaveData, enabled: boolean): SaveData {
 export function setQuality(data: SaveData, quality: QualitySetting): SaveData {
   const next = cloneSave(data);
   if (isQualitySetting(quality)) next.settings.quality = quality;
+  return next;
+}
+
+/** Режим управления: допустимые значения сохраняются, неизвестные игнорируются. */
+export function setControlMode(data: SaveData, mode: ControlMode): SaveData {
+  const next = cloneSave(data);
+  if (isControlMode(mode)) next.settings.controlMode = mode;
   return next;
 }

@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   createDefaultSave,
+  parseSave,
+  serializeSave,
+  setControlMode,
   setMute,
   setQuality,
   setVibration,
   setVolume,
 } from '../../src/save';
-import type { QualitySetting, SaveData } from '../../src/save';
+import type { ControlMode, QualitySetting, SaveData } from '../../src/save';
 
 function snapshot(data: SaveData): string {
   return JSON.stringify(data);
@@ -68,5 +71,56 @@ describe('Настройки сохранения: чистые операции
     expect(next.unlockedSkins).not.toBe(input.unlockedSkins);
     expect(next.settings.volume).toBeCloseTo(0.3, 9);
     expect(next.settings.mute).toBe(true);
+  });
+});
+
+describe('controlMode: дефолт, миграция и клампы (этап 5Б)', () => {
+  it('по умолчанию controlMode = joystick и возвращается в дефолтном сохранении', () => {
+    const input = createDefaultSave();
+    expect(input.settings.controlMode).toBe('joystick');
+    expect(setControlMode(input, 'follow').settings.controlMode).toBe('follow');
+    expect(input.settings.controlMode).toBe('joystick');
+    expect(setControlMode(input, 'follow')).not.toBe(input);
+  });
+
+  it('setControlMode не мутирует вход и игнорирует неизвестный режим', () => {
+    const input = createDefaultSave();
+    const before = snapshot(input);
+    const next = setControlMode(input, 'follow');
+    expect(next.settings.controlMode).toBe('follow');
+    expect(next.settings.volume).toBe(input.settings.volume);
+    expect(snapshot(input)).toBe(before);
+    const invalid = setControlMode(next, 'gyro' as ControlMode);
+    expect(invalid.settings.controlMode).toBe('follow');
+    expect(invalid).not.toBe(next);
+    expect(setControlMode(input, 'joystick').settings.controlMode).toBe('joystick');
+  });
+
+  it('parseSave мигрирует v1/v2 без controlMode в joystick, валидный сохраняет, битый клампит', () => {
+    const migratedV1 = parseSave(
+      JSON.stringify({ version: 1, coins: 10, settings: { quality: 'ultra', mute: true } }),
+    );
+    expect(migratedV1.settings.controlMode).toBe('joystick');
+    expect(migratedV1.settings.quality).toBe('ultra');
+
+    const migratedV2 = parseSave(
+      JSON.stringify({ version: 2, settings: { quality: 'auto', mute: false, volume: 0.5, vibration: true } }),
+    );
+    expect(migratedV2.settings.controlMode).toBe('joystick');
+    expect(migratedV2.settings.volume).toBe(0.5);
+
+    const follow = parseSave(
+      JSON.stringify({ version: 2, settings: { controlMode: 'follow', volume: 0.7 } }),
+    );
+    expect(follow.settings.controlMode).toBe('follow');
+
+    const broken = parseSave(
+      JSON.stringify({ version: 2, settings: { controlMode: 'gyro', volume: 'loud' } }),
+    );
+    expect(broken.settings.controlMode).toBe('joystick');
+    expect(broken.settings.volume).toBe(0.8);
+
+    const roundtrip = parseSave(serializeSave(setControlMode(createDefaultSave(), 'follow')));
+    expect(roundtrip.settings.controlMode).toBe('follow');
   });
 });

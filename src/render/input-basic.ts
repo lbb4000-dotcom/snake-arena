@@ -27,6 +27,19 @@ export class BasicInput {
     return this.pointerActive;
   }
 
+  /** Клавиатурное управление активно (имеет приоритет над сенсором). */
+  get hasKeyboard(): boolean {
+    return this.keyboardActive;
+  }
+
+  /** Полный сброс ввода (пауза, оверлей, смена управления). */
+  reset(): void {
+    this.bits = 0;
+    this.keyboardActive = false;
+    this.pointerActive = false;
+    this.boostHeld = false;
+  }
+
   attach(element: HTMLElement): void {
     if (this.attached) this.detach();
     this.element = element;
