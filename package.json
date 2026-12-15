@@ -15,12 +15,21 @@
     "e2e": "node scripts/e2e-cdp.mjs",
     "e2e:stress": "node scripts/stress-cdp.mjs",
     "bench": "vitest bench --run",
-    "assets:prepare": "python3 scripts/prepare-assets.py"
+    "assets:prepare": "python3 scripts/prepare-assets.py",
+    "assets:icons": "python3 scripts/prepare-android-icons.py"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
     "@types/node": "^22.10.2",
     "typescript": "^5.6.3",
     "vite": "^6.0.5",
     "vitest": "^3.0.0"
+  },
+  "dependencies": {
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/haptics": "^7.0.5",
+    "@capgo/capacitor-updater": "^7.53.0"
   }
 }
