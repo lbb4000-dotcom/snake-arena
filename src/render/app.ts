@@ -157,6 +157,31 @@ export interface DebugFollowIndicatorState {
   progress: number;
 }
 
+export interface DebugStressState {
+  enabled: boolean;
+  worldTime: number;
+  renderScale: number;
+  averageFrameMs: number;
+  sampleElapsedMs: number;
+  actors: number;
+  aliveActors: number;
+  loot: number;
+  lootCapacity: number;
+  lootTarget: number;
+  bossKind: string;
+  bossActive: boolean;
+  bossArmor: number;
+  bossLength: number;
+  playerLength: number;
+  playerX: number;
+  playerY: number;
+  playerAlive: boolean;
+  playerShield: number;
+  magnetActive: boolean;
+  frenzyActive: boolean;
+  boostActive: boolean;
+}
+
 export interface DebugState {
   mode: GameMode;
   paused: boolean;
@@ -195,6 +220,9 @@ export interface DebugState {
 /** Отладочный API E2E: выставляется только при `?e2e=1`. */
 export interface SnakeArenaDebug {
   state(): DebugState;
+  stress(): DebugStressState;
+  resetQuality(): void;
+  stopLoop(): void;
   advance(seconds: number): number;
   spawnCoinsAhead(count: number, distanceStep?: number): number;
   spawnCrystalsAhead(count: number, distanceStep?: number): number;
@@ -329,6 +357,22 @@ function stepFor(world: World, seconds: number): void {
   for (let i = 0; i < steps; i++) world.step(1 / 60);
 }
 
+/** Стресс-режим 5В-2 (`?e2e=1&stress=1`): цель лута и активный босс. */
+export const STRESS_LOOT_TARGET = 700;
+export const STRESS_BOSS_INDEX = 5;
+export const STRESS_CIRCLE_RADIUS = 420;
+export const STRESS_CIRCLE_RATE = 0.65;
+const STRESS_BOSS_RETRY_SECONDS = 5;
+
+/** Реальная экипировка стресс-игрока: магнит, щит, лихорадка и босс. */
+function applyStressSetup(world: World): void {
+  const player = world.player;
+  player.effects.apply('magnet');
+  player.shieldCharges = 1;
+  world.startEvent('frenzy');
+  world.spawnBoss(STRESS_BOSS_INDEX);
+}
+
 /** Детерминированная подготовка демо-сцены; возвращает true для заморозки. */
 function setupDemo(world: World, demo: DemoMode): boolean {
   if (demo === 'boss') {
@@ -411,6 +455,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
   const search = window.location.search;
   const e2eEnabled = queryValue(search, 'e2e') === '1';
+  const stressEnabled = e2eEnabled && queryValue(search, 'stress') === '1';
   const skipSplash = queryValue(search, 'skipSplash') === '1';
   const holdSplash = queryValue(search, 'splash') === 'hold';
   let splash: SplashOverlay | null = null;
@@ -485,7 +530,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       seed: DEFAULT_SEED,
       mode,
       botCount: 15,
-      lootTarget: 520,
+      lootTarget: stressEnabled ? STRESS_LOOT_TARGET : 520,
       foodSet: currentFoodSet,
       startLength: initialUpgrades.startLength,
       speedScale: initialUpgrades.speedScale,
@@ -505,6 +550,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     await nextFrame();
 
     let world = new World(worldOptions);
+    if (stressEnabled) applyStressSetup(world);
     let worldSeedOffset = 1;
     const camera = new Camera();
     const renderer = new Renderer({
@@ -814,7 +860,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         seed: DEFAULT_SEED + worldSeedOffset,
         mode: targetMode,
         botCount: 15,
-        lootTarget: 520,
+        lootTarget: stressEnabled ? STRESS_LOOT_TARGET : 520,
         foodSet: currentFoodSet,
         startLength: upgrades.startLength,
         speedScale: upgrades.speedScale,
@@ -825,7 +871,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         options.campaignLevel = campaignLevel ?? data.campaign.level;
       }
       worldSeedOffset++;
-      return new World(options);
+      const created = new World(options);
+      if (stressEnabled) applyStressSetup(created);
+      return created;
     };
 
     const startMode = (targetMode: GameMode): void => {
@@ -1033,6 +1081,20 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     camera.snapTo(world.player.snake.x, world.player.snake.y);
     camera.setViewport(window.innerWidth || 1, window.innerHeight || 1);
 
+    const maintainStress = (target: World): void => {
+      const stressPlayer = target.player;
+      stressPlayer.effects.apply('magnet');
+      stressPlayer.shieldCharges = 1;
+      if (!target.isFrenzyActive) target.startEvent('frenzy');
+      const boss = target.boss;
+      if (
+        (boss === null || boss.defeated) &&
+        (boss === null || target.time - boss.spawnedAt >= STRESS_BOSS_RETRY_SECONDS)
+      ) {
+        target.spawnBoss(STRESS_BOSS_INDEX);
+      }
+    };
+
     const updateSimulation = (dt: number): void => {
       touchInput.update(dt);
       session.tick();
@@ -1046,12 +1108,23 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         return;
       }
       updateRunLifecycle();
+      if (stressEnabled) maintainStress(world);
       const player = world.player;
       if (player.alive) {
         camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
         const fallback = player.snake.angle;
         let angle: number;
-        if (basicInput.hasKeyboard) {
+        if (stressEnabled) {
+          const orbit = world.time * STRESS_CIRCLE_RATE;
+          const targetX = Math.cos(orbit) * STRESS_CIRCLE_RADIUS;
+          const targetY = Math.sin(orbit) * STRESS_CIRCLE_RADIUS;
+          const dx = targetX - player.snake.x;
+          const dy = targetY - player.snake.y;
+          angle =
+            dx * dx + dy * dy < 1e-6
+              ? fallback + Math.PI * 0.5
+              : Math.atan2(dy, dx);
+        } else if (basicInput.hasKeyboard) {
           angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
         } else if (router.steering) {
           angle = router.resolveAngle(fallback);
@@ -1059,7 +1132,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
         }
         world.setPlayerSteer(angle);
-        const boosting = basicInput.boost || router.boost;
+        const boosting = stressEnabled || basicInput.boost || router.boost;
         world.setPlayerBoost(boosting);
         boostButton.setActive(boosting);
       } else {
@@ -1265,6 +1338,39 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     if (e2eEnabled) {
       const api: SnakeArenaDebug = {
         state: debugSnapshot,
+        stress: (): DebugStressState => {
+          const boss = world.boss;
+          return {
+            enabled: stressEnabled,
+            worldTime: world.time,
+            renderScale: governor.renderScale,
+            averageFrameMs: governor.averageFrameMs,
+            sampleElapsedMs: governor.sampleElapsedMs,
+            actors: world.actors.length,
+            aliveActors: world.aliveCount,
+            loot: world.loot.activeCount,
+            lootCapacity: world.loot.capacity,
+            lootTarget: world.lootTarget,
+            bossKind: boss === null ? '' : boss.kind,
+            bossActive: boss !== null && boss.alive && !boss.defeated,
+            bossArmor: boss === null ? 0 : boss.armor,
+            bossLength: boss === null ? 0 : boss.snake.length,
+            playerLength: world.player.snake.length,
+            playerX: world.player.snake.x,
+            playerY: world.player.snake.y,
+            playerAlive: world.player.alive,
+            playerShield: world.player.shieldCharges,
+            magnetActive: world.player.effects.magnet,
+            frenzyActive: world.isFrenzyActive,
+            boostActive: world.player.boostActive,
+          };
+        },
+        resetQuality: (): void => {
+          governor.reset();
+        },
+        stopLoop: (): void => {
+          loop.stop();
+        },
         advance: (seconds: number): number => {
           if (!Number.isFinite(seconds) || seconds <= 0) return 0;
           const steps = Math.round(seconds * 60);

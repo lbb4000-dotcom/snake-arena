@@ -1,4 +1,4 @@
-# E2E API этапа 5В-1 — CDP-харнесс, отладочный API и функциональные сценарии
+# E2E API этапов 5В-1/5В-2 — CDP-харнесс, отладочный API, сценарии и стресс
 
 Этап 5В-1 добавляет сквозной E2E-прогон в headless Google Chrome через
 Chrome DevTools Protocol (CDP) без внешних зависимостей: только встроенные
@@ -6,19 +6,25 @@ Chrome DevTools Protocol (CDP) без внешних зависимостей: �
 `node:fs`, `node:net`). В прогон входят функциональные сценарии 1–8 из ТЗ
 5В-1: загрузка/splash, вкладка Создателя, мультитач джойстик+BOOST,
 «тык и полёт», пауза/рестарт/автопауза, экономика и покупки, режимы
-Classic/Blitz/Campaign, ландшафт и скриншоты. Стресс CPU 4x и проверка
-утечек памяти в 5В-1 не входят и отложены на 5В-2.
+Classic/Blitz/Campaign, ландшафт и скриншоты. Этап 5В-2 добавляет отдельный
+стресс-харнесс `scripts/stress-cdp.mjs` (`npm run e2e:stress`): CPU 4x,
+16 акторов + 700 лута + босс/эффекты, замер rAF-кадров и renderScale,
+проверка кучи/объектов и стабильности пулов.
 
 ## Файлы
 
 | Файл | Назначение |
 | --- | --- |
-| `src/render/app.ts` | отладочный API `window.__snakeArenaDebug` (только при `?e2e=1`), типы `SnakeArenaDebug`/`DebugState`, хук `updateSimulation` для `advance` |
-| `scripts/e2e-cdp.mjs` | харнесс: сборка при необходимости, `vite preview`, Chrome, CDP-клиент на `WebSocket`, сценарии, отчёты, очистка |
-| `package.json` | скрипт `npm run e2e` → `node scripts/e2e-cdp.mjs` |
+| `src/render/app.ts` | отладочный API `window.__snakeArenaDebug` (только при `?e2e=1`), типы `SnakeArenaDebug`/`DebugState`/`DebugStressState`, хук `updateSimulation` для `advance`, режим `?stress=1` |
+| `scripts/e2e-cdp.mjs` | харнесс 5В-1: сборка при необходимости, `vite preview`, Chrome, CDP-клиент на `WebSocket`, сценарии, отчёты, очистка |
+| `scripts/stress-cdp.mjs` | харнесс 5В-2: сборка (`npm run build`), `vite preview :4176 --strictPort`, Chrome, CPU 4x, in-page rAF-сборщик и sendBeacon-телеметрия, CDP-метрики памяти до/после, скриншот, отчёты, очистка |
+| `package.json` | скрипты `npm run e2e` → `node scripts/e2e-cdp.mjs`, `npm run e2e:stress` → `node scripts/stress-cdp.mjs` |
 | `reports/stage5c/e2e.json` | машиночитаемые результаты: окружение, сценарии, проверки, метрики, скриншоты, ошибки |
 | `reports/stage5c/E2E-REPORT.md` | человекочитаемый отчёт: таблица сценариев, фактические значения, время, проверки, скриншоты |
 | `reports/stage5c/*.png` | `menu-portrait.png`, `creator-portrait.png`, `game-landscape-touch.png`; при падении — `fail-<id>.png` |
+| `reports/stage5c2/stress.json` | машиночитаемые результаты стресса: окружение, сцена, кадры, Auto-FPS, память, сущности, проверки, ошибки |
+| `reports/stage5c2/STRESS-REPORT.md` | человекочитаемый стресс-отчёт: фактические числа, таблицы, ограничения |
+| `reports/stage5c2/stress.png` | скриншот стресс-сцены 390×844 (Pillow > 20 цветов) |
 
 ## Запуск
 
@@ -93,6 +99,9 @@ npm run e2e
 | Метод | Назначение |
 | --- | --- |
 | `state()` | снимок состояния приложения (см. ниже); `save` — глубокая копия (`cloneSave`) |
+| `stress()` | снимок стресс-сцены: `enabled`, `worldTime`, `renderScale`, `averageFrameMs`, `sampleElapsedMs`, `actors`, `aliveActors`, `loot`, `lootCapacity`, `lootTarget`, `bossKind`, `bossActive`, `bossArmor`, `bossLength`, `playerLength`, `playerX`, `playerY`, `playerAlive`, `playerShield`, `magnetActive`, `frenzyActive`, `boostActive` (только при `?e2e=1`) |
+| `resetQuality()` | сбрасывает ступень `AutoFpsGovernor` в стартовую (1.0 для Auto); используется стресс-харнессом перед окном замера |
+| `stopLoop()` | останавливает rAF-цикл `GameLoop` (диагностика/стресс: освобождает CDP после замера); игровой цикл после этого не возобновляется |
 | `advance(seconds)` | синхронно прокручивает `world.step(1/60)` `round(seconds*60)` раз через тот же `updateSimulation`, что и `GameLoop.update`: `touchInput.update`, `session.tick`, проверка frozen/экрана/оверлеев, `updateRunLifecycle`, `setPlayerSteer/Boost`, `world.step`, `signals.drain(onSignal)`, `updateRunLifecycle`, `session.tick`; без рендера. Возвращает число выполненных шагов. Если экран не `playing` или открыт гараж/настройки, ведёт себя как цикл (мир не шагает, сигналы очищаются) |
 | `spawnCoinsAhead(count, distanceStep = 0.5)` | тестовый хук экономики: очищает пул лута (чтобы ёмкость 900 вместила `count`), затем раскладывает монеты по прямой впереди игрока от 24 px с шагом `distanceStep` (по умолчанию 0.5 px, пока точка внутри арены с отступом 16 px). Возвращает фактически созданное число монет. Сбор идёт обычным движением и реальными сигналами `coin` (по +1 монете) |
 | `spawnCrystalsAhead(count, distanceStep = 0.5)` | дополнительный тестовый хук для сценария кампании: то же самое для кристаллов массы 4 (рост массы +20 px за кристалл, реальные сигналы `crystal`); возвращает число созданных кристаллов |
@@ -173,13 +182,111 @@ npm run e2e
 height, scale: 0.5 }` при `deviceScaleFactor: 2`, поэтому PNG получаются в
 CSS-пикселях: портрет `390×844`, ландшафт `844×390`.
 
+## Стресс-харнесс 5В-2 (`npm run e2e:stress`)
+
+```bash
+npm run e2e:stress
+```
+
+Последовательность:
+
+1. `npm run build` — всегда собирает свежий `dist/`.
+2. `vite preview --port 4176 --strictPort --host 127.0.0.1`. Порт занят чужим
+   процессом — харнесс падает с понятной ошибкой, не трогая чужой процесс.
+3. Headless Chrome: `--headless=new --disable-gpu --remote-debugging-port=9223
+   --user-data-dir=<tmp> --hide-scrollbars --window-size=390,844
+   --js-flags=--expose-gc` и флаги стабильности замера (без фоновых таймеров,
+   `--mute-audio`, `--disable-dev-shm-usage`). Если 9223 занят, используется
+   следующий свободный CDP-порт (в отчёте фиксируется фактический порт и
+   fallback).
+4. CDP подключается к page-цели из `/json/list`; включаются `Page`, `Runtime`,
+   `Log`, `Performance`, `HeapProfiler`; ставятся слушатели ошибок
+   `window.__stressRejectionErrors`; эмуляция 390×844, DPR 2, mobile, touch.
+5. `Storage.clearDataForOrigin` очищает сохранение, затем открывается точный
+   URL `/?skipSplash=1&e2e=1&stress=1`. Проверяется готовность приложения,
+   Classic запускается реальным touch-тапом по карточке (user gesture для
+   audio/vibrate).
+6. Прогрев 2 с, сброс `AutoFpsGovernor` в 1.0, чтение стартового сценария и
+   базовый замер памяти CDP (`HeapProfiler.collectGarbage` +
+   `Runtime.getHeapUsage` + `Performance.getMetrics`).
+7. `Emulation.setCPUThrottlingRate(4)`, затем в странице запускается
+   rAF-сборщик `runStressCollector` (окно 30000 мс, сэмплы каждые 5000 мс).
+   Сборщик фиксирует времена кадров, траекторию `renderScale` из governor,
+   счётчики акторов/лута/босса/эффектов, путь игрока и page-side память
+   (`gc()` + `performance.memory` + число DOM-элементов). Сэмплы и итог
+   отправляются `navigator.sendBeacon` на локальный HTTP-сервер харнесса.
+8. В конце окна сборщик вычисляет avg/p50/p95/p99/max/FPS, останавливает
+   игровой rAF-цикл через `stopLoop()` и отправляет финальный JSON. Харнесс
+   ждёт его через HTTP, не занимая CDP.
+9. После остановки цикла CDP снова доступен: снимается CPU-троттлинг,
+   выполняется финальный `HeapProfiler.collectGarbage` + `Runtime.getHeapUsage`
+   + `Performance.getMetrics`, снимается `stress.png` (390×844, clip scale 0.5)
+   и проверяются ошибки страницы/консоли.
+10. Отчёты пишутся всегда (включая фатальные ошибки); Chrome/preview
+    завершаются по сохранённым PID, tmp-профиль удаляется. Exit 0 — все
+    проверки пройдены и fatalError нет, иначе 1.
+
+Сцена `?stress=1` (только при `?e2e=1`): `World` Classic с 15 ботами +
+игроком, `lootTarget = 700`; босс `neon-titan` (`spawnBoss(5)`), лихорадка
+(`startEvent('frenzy')`), магнит и щит игрока, бесплатный буст; автопилот
+кругового движения. Все сущности реальные, рендер штатный; при поражении босс
+спавнится заново не чаще раза в 5 с. Вне `stress=1` логика и баланс не
+меняются. `resetQuality()`/`stopLoop()`/`stress()` — отладочные методы
+`window.__snakeArenaDebug`.
+
+Методика памяти: до и после окна — CDP `HeapProfiler.collectGarbage` +
+`Runtime.getHeapUsage` + `Performance.getMetrics` (`JSHeapUsedSize`, `Nodes`,
+`Documents`); внутри окна каждые ~5 с — `gc()` в странице
+(`--js-flags=--expose-gc`) + `performance.memory` + DOM-элементы. Причина:
+под CPU 4x CDP-задачи рендерера могут «залипать» на десятки секунд. Тренд
+финальных 20 с оценивается по page-side heap после `gc()`; критерий — рост
+≤ 10% или < 5 МБ, объекты (DOM-элементы, CDP Nodes/Documents) стабильны.
+Page-side `performance.memory` систематически выше CDP `usedSize`
+(≈9.5–9.68 МБ против ≈2.40–2.52 МБ в факт. прогоне), что отражено в отчёте.
+
+Переменная окружения `STRESS_DURATION_MS` (30000–60000, по умолчанию 30000)
+задаёт целевое окно замера.
+
+Проверки харнесса (20): Classic/stress активны; 16 акторов; `lootTarget=700`;
+стартовый лут ≥ 500; босс `neon-titan` активен; лихорадка/буст/магнит/щит;
+пресет Auto и renderScale 1.0; rAF-кадры собраны; Auto-FPS снижает
+renderScale при avg > 19 мс; рост heap за финальные 20 с; стабильность
+DOM-элементов и CDP Nodes/Documents; финальные CDP-метрики; доступность
+`gc()`; стабильность 16 акторов и живых 1..16; стабильность лута (500..900,
+финал ≥ 500, разброс ≤ 20% цели); движение игрока; босс активен на старте;
+остановка rAF-цикла; скриншот и Pillow > 20 цветов; отсутствие ошибок.
+
+Фактический прогон 5В-2 (headless Chrome 156, `--disable-gpu`, CPU 4x,
+390×844 DPR 2, preview 4176, CDP-порт 9224 из-за занятого 9223; 58.1 с):
+106 кадров за 30315 мс, FPS 3.497, avg/p50/p95/p99/max =
+285.994/283.3/366.7/466.6/633.4 мс, min 150 мс; renderScale
+1→0.85 за 1176 мс→0.72 за 2809 мс (итог 0.72); CDP heap 2.405→2.512 МБ,
+Nodes 554→554, Documents 1→1; page-side heap после GC за финальные 20 с
+(10.1→30.6 с) 9.546→9.676 МБ (+0.131 МБ, +1.37%), DOM-элементы 332→332;
+акторы 16 на всех 8 сэмплах, живые 15–16; лут 699–733 (финал 703); босс
+`neon-titan` активен 8/8 сэмплов, броня 5→3; магнит/щит/лихорадка/буст
+активны; путь игрока 3889.5 px, игровое время 2.10→12.18 с; `stress.png`
+390×844, 255350 Б, 24613 цвета (Pillow); ошибок страницы/консоли 0.
+
+Ограничения: headless `--disable-gpu` = программный Canvas 2D; CPU-троттлинг
+не эмулирует слабый GPU/память Android; абсолютные 3.5 FPS не эталон
+устройства; на загруженной машине под 4x возможны длительные паузы главного
+потока (отражаются в max/p99 и могут растянуть окно); штатный
+`__snakeArenaStats` за 30-секундное окно не сформировался (нужно 180
+измеренных кадров) — траектория renderScale снята напрямую из governor.
+
 ## Ограничения и отложенное
 
-- **5В-2 (не входит в этот прогон):** стресс `Emulation.setCPUThrottlingRate: 4`,
-  16 ботов + 500+ лута + эффекты, замеры среднего/p95 кадра, подтверждение
-  срабатывания Auto-FPS (`renderScale 1.0→0.85/0.72`), проверка отсутствия
-  утечек памяти (heap/объекты). В 5В-1 проверяются только функциональные
-  сценарии; `state().autoFps`/`frameStats` уже доступны для будущих замеров.
+- **5В-2 — отдельный стресс-харнесс** `npm run e2e:stress` (`scripts/stress-cdp.mjs`):
+  CPU 4x, 16 акторов + 700 лута + `neon-titan` + лихорадка/буст/магнит/щит,
+  rAF-кадры (avg/p50/p95/p99/max/FPS), траектория renderScale, память и пулы.
+  Результаты — `reports/stage5c2/stress.json`, `STRESS-REPORT.md`, `stress.png`.
+  Headless `--disable-gpu` даёт программный рендеринг; CPU-троттлинг не
+  эмулирует слабый GPU/память Android. Под 4x CDP-задачи рендерера на
+  загруженной машине могут блокироваться на десятки секунд, поэтому кадры,
+  renderScale и сэмплы сущностей собирает in-page сборщик, а CDP-метрики
+  памяти снимаются до и после замера. Подробности — раздел «Стресс-харнесс
+  5В-2» ниже.
 - `Input.dispatchTouchEvent` с `touchCancel` всегда отменяет все касания;
   отмена одного `pointerId` проверяется синтетическим `PointerEvent`.
 - `Emulation.setDeviceMetricsOverride`/`touch` не эмулируют реальные
@@ -202,7 +309,14 @@ CSS-пикселях: портрет `390×844`, ландшафт `844×390`.
 
 ## Тесты
 
-- Unit-тесты не менялись: **471 тест в 55 файлах** (`npm run test:run` после
+- Unit-тесты: **471 тест в 55 файлах** (`npm run test:run` после
   `npm run build` — 471 passed; без `dist/` 3 dist-теста пропускаются).
+  В 5В-2 тяжёлым тестам выставлены явные таймауты 20000 мс
+  (`signals.test.ts` — блиц-финиш 3600 шагов; `events.test.ts` — 900 шагов
+  с хешированием; `world-determinism.test.ts` — 2×600 шагов 15 ботов + 520
+  лута); ассерты не менялись.
 - E2E: **8 сценариев, 115 проверок** (`npm run e2e`), фактические значения и
   время — в `reports/stage5c/E2E-REPORT.md` и `reports/stage5c/e2e.json`.
+- Стресс 5В-2: **20/20 проверок** (`npm run e2e:stress`, exit 0), фактические
+  числа — в `reports/stage5c2/STRESS-REPORT.md` и `reports/stage5c2/stress.json`.
+

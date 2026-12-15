@@ -3,7 +3,7 @@
 Мобильная змейка-арена в духе Worms Zone.io / Snake Clash. Цель — стабильные 15 ботов
 + игрок (до 16 змей) и 500+ объектов лута на не самом новом Android, финальная сборка — Capacitor APK.
 
-**Текущий статус: этап 5В-1 — Chrome CDP E2E (функциональные сценарии): отладочный API `?e2e=1`, харнесс `npm run e2e`, мультитач/меню/пауза/экономика/режимы/ландшафт, отчёты и скриншоты.**
+**Текущий статус: этап 5В-2 — Chrome CDP E2E (8 сценариев, 115 проверок) и стресс слабого смартфона: `Emulation.setCPUThrottlingRate(4)`, 16 акторов + 700 лута + босс neon-titan + эффекты, замер rAF-кадров и renderScale, проверка кучи/объектов и пулов, отчёты `reports/stage5c2/`.**
 Готовы детерминированное ядро, AI-боты четырёх архетипов, лут и дроп, шесть зелий,
 щит, крио-волна, буст, лидерборд Топ-5, пять событий (метеорит, сундук, охота,
 лихорадка, сжатие), режимы `classic`/`treasure`/`campaign`, каркас `Boss` с
@@ -51,7 +51,19 @@ v1 → v2), `recordRun` идемпотентно обновляет рекорд
 `Input.dispatchTouchEvent`, 8 сценариев (115 проверок), отчёты
 `reports/stage5c/e2e.json` и `E2E-REPORT.md`, скриншоты
 `menu-portrait.png`, `creator-portrait.png`, `game-landscape-touch.png`.
-Стресс CPU 4x и утечки памяти — 5В-2; OTA-логика, Capacitor и APK — этап 6.
+Этап 5В-2 добавил стресс слабого смартфона: режим `?e2e=1&stress=1`
+(`World` Classic, 15 ботов + игрок, `lootTarget` 700, босс `neon-titan`,
+лихорадка/буст, магнит/щит, автопилот по кругу), харнесс
+`scripts/stress-cdp.mjs` (`npm run e2e:stress`: сборка → `vite preview :4176`
+→ headless Chrome → CDP → CPU 4x → in-page rAF-сборщик и телеметрия →
+CDP-метрики памяти до/после → скриншот), отчёты
+`reports/stage5c2/stress.json`, `STRESS-REPORT.md`, `stress.png`. Фактические
+числа: 3.497 FPS (avg 286.0 мс, p50 283.3 мс, p95 366.7 мс, p99 466.6 мс,
+max 633.4 мс), Auto-FPS 1.0→0.85 за 1176 мс →0.72 за 2809 мс,
+CDP heap 2.405→2.512 МБ, Nodes 554→554, Documents 1→1, page-side heap после
+GC +1.37% за финальные 20 с, лут 699–733, 16 акторов, босс активен на всех
+8 сэмплах.
+Тяжёлые unit-тесты получили явные таймауты 20000 мс. OTA-логика, Capacitor и APK — этап 6.
 
 ## Стек
 
@@ -68,6 +80,7 @@ npm run dev        # http://localhost:5173 — меню и играбельна�
 npm run build       # dist/ — production-бандл
 npm run verify:dist # проверка артефактов dist/ (после сборки)
 npm run e2e         # Chrome CDP E2E: сборка (если нужно) → preview → Chrome → отчёты
+npm run e2e:stress  # стресс CPU 4x + утечки: сборка → preview :4176 → Chrome → reports/stage5c2/
 ```
 
 ## Скрипты
@@ -78,6 +91,7 @@ npm run e2e         # Chrome CDP E2E: сборка (если нужно) → pre
 | `npm run build` | production-сборка в `dist/` |
 | `npm run verify:dist` | проверка артефактов `dist/`: index.html, JS, CSS, WebP < 120 КБ, иконки, отсутствие `emblem-source` и файлов > 1.5 МБ |
 | `npm run e2e` | Chrome CDP E2E (5В-1): сборка при необходимости, `vite preview`, headless Chrome, 8 сценариев; отчёты `reports/stage5c/e2e.json` и `E2E-REPORT.md`, exit 0/1 |
+| `npm run e2e:stress` | Стресс слабого смартфона (5В-2): `npm run build`, `vite preview :4176`, headless Chrome, CPU 4x, 16 акторов + 700 лута + босс/эффекты; rAF-кадры, Auto-FPS, память, пулы; отчёты `reports/stage5c2/stress.json`, `STRESS-REPORT.md`, `stress.png`, exit 0/1 |
 | `npm run preview` | предпросмотр собранного бандла |
 | `npm run typecheck` | `tsc --noEmit` по `src`, `tests` и конфигам |
 | `npm test` | Vitest в watch-режиме |
@@ -103,10 +117,11 @@ snake-arena/
 │   ├── audio-api.md         # 4C2/5Б: сигналы, Web Audio синтез, вибро, настройки, пауза
 │   ├── splash-api.md        # 4C2: машина состояний splash, тайминги, скриншоты
 │   ├── input-api.md         # 5Б: PointerRouter, pointerId, режимы, буст, тесты
-│   └── e2e-api.md           # 5В-1: CDP-харнесс, отладочный API ?e2e=1, сценарии, ограничения
+│   └── e2e-api.md           # 5В-1/5В-2: CDP-харнесс, отладочный API ?e2e=1, сценарии, стресс, ограничения
 ├── scripts/
 │   ├── prepare-assets.py    # идемпотентная подготовка emblem-512.webp и иконок
-│   └── e2e-cdp.mjs          # 5В-1: CDP-харнесс без внешних зависимостей (Node 22)
+│   ├── e2e-cdp.mjs          # 5В-1: CDP-харнесс без внешних зависимостей (Node 22)
+│   └── stress-cdp.mjs       # 5В-2: стресс CPU 4x, rAF/память/пулы, отчёты stage5c2
 ├── public/
 │   ├── favicon.png          # 64×64
 │   └── icon-192.png         # 192×192
@@ -776,6 +791,77 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 - **Документация**: новый `docs/e2e-api.md` (харнесс, запуск, очистка,
   отладочный API, сценарии, ограничения); обновлены README.
 
+## Что готово на этапе 5В-2
+
+- **Флейк unit-тестов**: `tests/game/signals.test.ts` («финиш блиц-режима даёт
+  victory со счётом») получил явный таймаут 20000 мс — цикл 3600 шагов мира под
+  нагрузкой занимал ~5–6 с при лимите Vitest 5 с; также 20000 мс выставлены
+  близким к лимиту тяжёлым циклам `events.test.ts` (900 шагов с хешированием
+  каждый шаг) и `world-determinism.test.ts` (2×600 шагов, 15 ботов + 520 лута).
+  Проверяемое поведение и ассерты не менялись; остальные тяжёлые циклы уже имели
+  явные таймауты 30000/60000 мс.
+- **Режим `?e2e=1&stress=1`** (`src/render/app.ts`, только отладка):
+  `World` Classic с 15 ботами + игрок, `lootTarget = 700`; через публичный API
+  запускаются босс `neon-titan` (`spawnBoss(5)`), лихорадка
+  (`startEvent('frenzy')`), магнит/щит игрока и бесплатный буст; автопилот ведёт
+  игрока по кругу. При поражении босс спавнится заново не чаще раза в 5 с.
+  Вне `stress=1` игровой баланс и логика не менялись. Отладочный API дополнен
+  `stress()` (счётчики акторов/лута, босс, эффекты, `worldTime`, `renderScale`,
+  `averageFrameMs`, длина/координаты игрока), `resetQuality()` и `stopLoop()`
+  (остановка rAF-цикла после замера для финальных CDP-команд).
+- **Стресс-харнесс** (`scripts/stress-cdp.mjs`, `npm run e2e:stress`,
+  `docs/e2e-api.md`): `npm run build` → `vite preview --port 4176 --strictPort` →
+  headless Chrome (`--headless=new --disable-gpu --remote-debugging-port=9223…`
+  с fallback на свободный порт, если 9223 занят чужим процессом) → CDP →
+  `Emulation.setDeviceMetricsOverride` 390×844 DPR 2 + touch → очистка
+  сохранения → `/?skipSplash=1&e2e=1&stress=1` → Classic touch-тапом → прогрев
+  2 с → сброс governor → `Emulation.setCPUThrottlingRate(4)`.
+  Из-за «залипаний» CDP под CPU 4x кадры, renderScale-траектория, счётчики
+  сущностей и page-side память собираются rAF-сборщиком в странице и
+  передаются `navigator.sendBeacon` на локальный HTTP-сервер харнесса; CDP
+  используется для базовых/финальных метрик памяти
+  (`HeapProfiler.collectGarbage` + `Runtime.getHeapUsage` +
+  `Performance.getMetrics`), финального состояния, скриншота и ошибок. В конце
+  замера сборщик останавливает игровой rAF-цикл. Очистка — по сохранённым PID
+  Chrome/preview и удаление tmp-профиля; при провале проверок exit 1.
+- **Фактический прогон** (Chrome 156, `--headless=new --disable-gpu`,
+  программный рендеринг, CPU 4x, 390×844 DPR 2, порт preview 4176, CDP-порт
+  9224 из-за занятого 9223; прогон 58.1 с, окно кадров 30.32 с, 20/20 проверок):
+
+  | Показатель | Значение |
+  | --- | ---: |
+  | Кадров rAF | 106 |
+  | FPS (по среднему) | 3.497 |
+  | Среднее / p50 / p95 / p99 / max, мс | 285.994 / 283.3 / 366.7 / 466.6 / 633.4 |
+  | min, мс | 150 |
+  | Кадров > 50 мс / > 100 мс | 106 / 106 |
+  | renderScale | 1.0 → 0.85 (1176 мс) → 0.72 (2809 мс), итог 0.72 |
+  | CDP heap до/после (GC), МБ | 2.405 → 2.512 |
+  | CDP Nodes / Documents до→после | 554→554 / 1→1 |
+  | Page-side heap после GC, финальные 20 с (10.1→30.6 с) | 9.546 → 9.676 МБ (+0.131 МБ, +1.37%) |
+  | DOM-элементы (page-side) | 332 → 332 |
+  | Акторы / живые | 16 на всех 8 сэмплах / 15–16 |
+  | Лут | 699–733 (цель 700, ёмкость 900), финал 703 |
+  | Босс `neon-titan` | активен 8/8 сэмплов, броня 5→3 |
+  | Магнит / щит / лихорадка / буст | активны на финале |
+  | Путь игрока по кругу | 3889.5 px; игровое время 2.10→12.18 с |
+  | Скриншот `stress.png` | 390×844, 255 350 Б, 24 613 цвета (Pillow) |
+  | Ошибки страницы/консоли | 0 |
+- **Методика памяти**: до и после замера — CDP `HeapProfiler.collectGarbage` +
+  `Runtime.getHeapUsage` + `Performance.getMetrics`; каждые ~5 с внутри окна —
+  `gc()` в странице (флаг `--js-flags=--expose-gc`) + `performance.memory` +
+  число DOM-элементов. Причина разделения: под CPU 4x CDP-задачи рендерера
+  могли блокироваться на десятки секунд (в headless/soft-render на загруженной
+  машине). Значения page-side `performance.memory` выше CDP `usedSize`
+  (9.5–9.68 МБ против 2.40–2.52 МБ), но тренд стабилен; это явно отражено в
+  отчёте.
+- **Ограничения headless**: `--disable-gpu` = программный Canvas 2D;
+  CPU-троттлинг не эмулирует слабый GPU/память Android; абсолютные 3.5 FPS не
+  являются эталоном устройства. Штатный `__snakeArenaStats` (180 измеренных
+  кадров) за 30-секундное окно не сформировался из-за низкого FPS — траектория
+  renderScale снята напрямую из governor. Подробности и ограничения —
+  `docs/e2e-api.md`.
+
 ## Тесты и производительность
 
 - **471 unit-тест** (55 файлов; `npm run test:run` — 468 passed + 3 skipped
@@ -853,7 +939,10 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 - **E2E 5В-1**: `npm run e2e` — 8 сценариев, 115 проверок, exit 0, отчёты
   `reports/stage5c/e2e.json` и `reports/stage5c/E2E-REPORT.md`; запускается
   после `npm run build` (или собирает `dist/` сам). Unit-тесты не менялись
-  (471 тест в 55 файлах).
+  (471 тест в 55 файлах), кроме явных таймаутов тяжёлых тестов 5В-2.
+- **Стресс 5В-2**: `npm run e2e:stress` — 20/20 проверок, exit 0, отчёты
+  `reports/stage5c2/stress.json`, `STRESS-REPORT.md`, `stress.png`; фактические
+  числа — в разделе «Что готово на этапе 5В-2» и в отчёте.
 - `world.step` в unit-тестах проверяется на отсутствие NaN/Infinity, живость
   акторов и переполнение пулов; замер времени вынесен в `tests/game/game.bench.ts`
   (включая сценарий с Титаном) и `tests/core/bench.perf.test.ts` и не влияет на
@@ -861,17 +950,18 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 - `npm run bench` отдельно печатает мс/шаг ядра, `world.step` и `world.step`
   с боссом.
 
-## Ограничения после этапа 5В-1 (остаются 5В-2 и 6)
+## Ограничения после этапа 5В-2 (остаётся этап 6)
 
 - **5В-1 сделано**: Chrome CDP E2E (мультитач, «тык и полёт», меню/вкладка
   Создателя, пауза/рестарт/автопауза, экономика/гараж, Classic/Blitz/Campaign,
   ландшафт, splash), отладочный API только при `?e2e=1` — см.
   `docs/e2e-api.md` и `reports/stage5c/E2E-REPORT.md`.
-- **5В-2 (отложено)**: стресс `Emulation.setCPUThrottlingRate: 4`, 16 ботов +
-  500+ лута + эффекты, среднее/p95 время кадра, подтверждение Auto-FPS
-  (`renderScale 1.0→0.85/0.72`), отсутствие утечек памяти (heap/объекты);
-  счётчик комбо для готового звука `combo` (хук `AudioEngine.play('combo', { value })`
-  уже есть).
+- **5В-2 сделано**: стресс `Emulation.setCPUThrottlingRate: 4`, 16 ботов +
+  500+ лута (700) + босс/эффекты, среднее/p95/p99/max время кадра, подтверждение
+  Auto-FPS (`renderScale 1.0→0.85→0.72`), проверка heap/объектов и пулов —
+  см. `reports/stage5c2/STRESS-REPORT.md` и `docs/e2e-api.md`.
+- Отдельно остаётся счётчик комбо для готового звука `combo` (хук
+  `AudioEngine.play('combo', { value })` уже есть).
 - **6**: OTA-обновления через GitHub (`src/updater/`,
   `@capgo/capacitor-updater`, `manifest.json`), Capacitor APK, Android-иконки,
   Android Back, Release Gate. Сейчас в UI только слот «Обновления» и хук

@@ -13,6 +13,7 @@
     "test:run": "vitest run",
     "verify:dist": "node scripts/verify-dist.mjs",
     "e2e": "node scripts/e2e-cdp.mjs",
+    "e2e:stress": "node scripts/stress-cdp.mjs",
     "bench": "vitest bench --run",
     "assets:prepare": "python3 scripts/prepare-assets.py"
   },
