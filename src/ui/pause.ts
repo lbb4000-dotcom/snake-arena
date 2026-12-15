@@ -184,8 +184,15 @@ export class PauseOverlay {
     this.callbacks.onSetControlMode(mode);
   }
 
+  /**
+   * Тап по фону оверлея — та же семантика, что у кнопки «Продолжить»:
+   * приложение должно вернуть экран в игру (ScreenState.resume), а не просто
+   * скрыть разметку. Иначе игра остаётся в 'paused' без видимого меню паузы.
+   */
   private readonly onBackdropClick = (event: MouseEvent): void => {
-    if (event.target === this.overlay) this.close();
+    if (event.target !== this.overlay) return;
+    this.callbacks.onUiClick();
+    this.callbacks.onResume();
   };
 
   private readonly onActionClick = (event: MouseEvent): void => {
