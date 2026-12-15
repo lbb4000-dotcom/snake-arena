@@ -27,6 +27,7 @@ import {
 } from '../save/settings';
 import { SaveSession } from '../save/session';
 import type { SaveChangeReason } from '../save/session';
+import { cloneSave } from '../save/storage';
 import type { ControlMode, QualitySetting, SaveData } from '../save/schema';
 import { AudioEngine, SIGNAL_SOUND, Haptics, SIGNAL_HAPTIC } from '../audio';
 import { GarageHudButton, GarageOverlay, createGarageShowcaseSave } from '../ui/garage';
@@ -53,6 +54,7 @@ import { Camera } from './camera';
 import type { CameraPoint } from './camera';
 import { BasicInput } from './input-basic';
 import { GameLoop } from './loop';
+import type { FrameStats } from './loop';
 import { AutoFpsGovernor, initialQualityIndex } from './quality';
 import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
@@ -83,9 +85,129 @@ export interface AppHandle {
   destroy(): void;
 }
 
+export type DebugPhase = 'menu' | 'game' | 'pause';
+
+export interface DebugPlayerState {
+  x: number;
+  y: number;
+  angle: number;
+  length: number;
+  score: number;
+}
+
+export interface DebugAutoFpsState {
+  qualityIndex: number;
+  renderScale: number;
+  averageFrameMs: number;
+  sampleElapsedMs: number;
+}
+
+export interface DebugUpdateSlotState {
+  present: boolean;
+  visible: boolean;
+  buttonText: string;
+  status: string;
+  version: string;
+}
+
+export interface DebugBossState {
+  kind: string;
+  armor: number;
+  maxArmor: number;
+  defeated: boolean;
+  x: number;
+  y: number;
+}
+
+export interface DebugCampaignState {
+  active: boolean;
+  level: number;
+  phase: string;
+  mass: number;
+  targetMass: number;
+  lives: number;
+  boss: DebugBossState | null;
+  complete: boolean;
+  levelCoins: number;
+}
+
+export interface DebugResultState {
+  score: number;
+  mass: number;
+  rank: number;
+  kills: number;
+}
+
+export interface DebugJoystickState {
+  active: boolean;
+  originX: number;
+  originY: number;
+  knobX: number;
+  knobY: number;
+  angle: number;
+  strength: number;
+}
+
+export interface DebugFollowIndicatorState {
+  active: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  remaining: number;
+  progress: number;
+}
+
+export interface DebugState {
+  mode: GameMode;
+  paused: boolean;
+  phase: DebugPhase;
+  tab: MenuTabId;
+  touchMode: ControlMode;
+  player: DebugPlayerState;
+  boostActive: boolean;
+  steer: boolean;
+  steerAngle: number | null;
+  coins: number;
+  save: SaveData;
+  runId: string | null;
+  renderScale: number;
+  autoFps: DebugAutoFpsState;
+  frameStats: FrameStats | null;
+  menuOpen: boolean;
+  garageOpen: boolean;
+  settingsOpen: boolean;
+  creatorOpen: boolean;
+  updateSlot: DebugUpdateSlotState;
+  worldTime: number;
+  timeLeft: number;
+  finished: boolean;
+  result: DebugResultState;
+  campaign: DebugCampaignState;
+  coinsCollected: number;
+  crystalsCollected: number;
+  activePointers: number;
+  joystick: DebugJoystickState;
+  followIndicator: DebugFollowIndicatorState;
+  boostInput: boolean;
+  pauseOpen: boolean;
+}
+
+/** Отладочный API E2E: выставляется только при `?e2e=1`. */
+export interface SnakeArenaDebug {
+  state(): DebugState;
+  advance(seconds: number): number;
+  spawnCoinsAhead(count: number, distanceStep?: number): number;
+  spawnCrystalsAhead(count: number, distanceStep?: number): number;
+  setTouchMode(mode: ControlMode): void;
+  openTab(tab: MenuTabId): void;
+  openPause(): boolean;
+  openGarage(): boolean;
+}
+
 declare global {
   interface Window {
     __snakeArenaSplashDone?: boolean;
+    __snakeArenaDebug?: SnakeArenaDebug;
   }
 }
 
@@ -288,6 +410,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
   root.append(canvas, brand, hint);
 
   const search = window.location.search;
+  const e2eEnabled = queryValue(search, 'e2e') === '1';
   const skipSplash = queryValue(search, 'skipSplash') === '1';
   const holdSplash = queryValue(search, 'splash') === 'hold';
   let splash: SplashOverlay | null = null;
@@ -430,6 +553,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let pause!: PauseOverlay;
     let session!: SaveSession;
     let lastDeathMass = -1;
+    let debugCoinSignals = 0;
+    let debugCrystalSignals = 0;
 
     const garageHud = new GarageHudButton(root, () => garage.toggle());
     const settingsHud = new SettingsHudButton(root, () => settings.toggle());
@@ -775,6 +900,10 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       const haptic = SIGNAL_HAPTIC[kind];
       if (haptic !== undefined) haptics.vibrate(haptic);
       if (kind === 'death') lastDeathMass = value;
+      if (e2eEnabled) {
+        if (kind === 'coin') debugCoinSignals++;
+        else if (kind === 'crystal') debugCrystalSignals++;
+      }
       session.handleSignal(kind);
     };
 
@@ -904,45 +1033,49 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     camera.snapTo(world.player.snake.x, world.player.snake.y);
     camera.setViewport(window.innerWidth || 1, window.innerHeight || 1);
 
+    const updateSimulation = (dt: number): void => {
+      touchInput.update(dt);
+      session.tick();
+      const overlayOpen = garage.isOpen || settings.isOpen;
+      if (frozen || !screen.playing || overlayOpen) {
+        if (!screen.playing || overlayOpen) {
+          world.setPlayerBoost(false);
+          boostButton.setActive(false);
+        }
+        world.signals.clear();
+        return;
+      }
+      updateRunLifecycle();
+      const player = world.player;
+      if (player.alive) {
+        camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
+        const fallback = player.snake.angle;
+        let angle: number;
+        if (basicInput.hasKeyboard) {
+          angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
+        } else if (router.steering) {
+          angle = router.resolveAngle(fallback);
+        } else {
+          angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
+        }
+        world.setPlayerSteer(angle);
+        const boosting = basicInput.boost || router.boost;
+        world.setPlayerBoost(boosting);
+        boostButton.setActive(boosting);
+      } else {
+        world.setPlayerBoost(false);
+        boostButton.setActive(false);
+      }
+      world.step(dt);
+      world.signals.drain(onSignal);
+      updateRunLifecycle();
+      session.tick();
+    };
+
     const loop: GameLoop = new GameLoop(
       {
         update: (dt) => {
-          touchInput.update(dt);
-          session.tick();
-          const overlayOpen = garage.isOpen || settings.isOpen;
-          if (frozen || !screen.playing || overlayOpen) {
-            if (!screen.playing || overlayOpen) {
-              world.setPlayerBoost(false);
-              boostButton.setActive(false);
-            }
-            world.signals.clear();
-            return;
-          }
-          updateRunLifecycle();
-          const player = world.player;
-          if (player.alive) {
-            camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
-            const fallback = player.snake.angle;
-            let angle: number;
-            if (basicInput.hasKeyboard) {
-              angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
-            } else if (router.steering) {
-              angle = router.resolveAngle(fallback);
-            } else {
-              angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
-            }
-            world.setPlayerSteer(angle);
-            const boosting = basicInput.boost || router.boost;
-            world.setPlayerBoost(boosting);
-            boostButton.setActive(boosting);
-          } else {
-            world.setPlayerBoost(false);
-            boostButton.setActive(false);
-          }
-          world.step(dt);
-          world.signals.drain(onSignal);
-          updateRunLifecycle();
-          session.tick();
+          updateSimulation(dt);
         },
         render: (dt, totalTime) => {
           renderer.render(world, dt, totalTime);
@@ -970,6 +1103,205 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       settings.open();
     }
     updateChrome();
+
+    const readUpdateSlot = (): DebugUpdateSlotState => {
+      const slots = Array.from(document.querySelectorAll<HTMLElement>('.updates-slot'));
+      let visibleSlot: HTMLElement | null = null;
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i] as HTMLElement;
+        if (slot.offsetParent !== null) {
+          visibleSlot = slot;
+          break;
+        }
+      }
+      const target = visibleSlot ?? slots[0] ?? null;
+      if (target === null) {
+        return { present: false, visible: false, buttonText: '', status: '', version: '' };
+      }
+      const button = target.querySelector<HTMLButtonElement>('.updates-slot-button');
+      const status = target.querySelector<HTMLElement>('.updates-slot-status');
+      const version = target.querySelector<HTMLElement>('.updates-slot-version');
+      return {
+        present: true,
+        visible: target.offsetParent !== null,
+        buttonText: button?.textContent?.trim() ?? '',
+        status: status?.textContent?.trim() ?? '',
+        version: version?.textContent?.trim() ?? '',
+      };
+    };
+
+    const spawnLootLine = (
+      kind: 'coin' | 'crystal',
+      count: number,
+      distanceStep: number | undefined,
+    ): number => {
+      if (!Number.isFinite(count) || count <= 0) return 0;
+      const step =
+        distanceStep !== undefined && Number.isFinite(distanceStep) && distanceStep > 0
+          ? distanceStep
+          : 0.5;
+      const player = world.player;
+      const startX = player.snake.x;
+      const startY = player.snake.y;
+      const angle = player.snake.angle;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const total = Math.min(Math.floor(count), world.loot.capacity);
+      world.loot.clear();
+      let spawned = 0;
+      for (let i = 0; i < total; i++) {
+        const distance = 24 + i * step;
+        const x = startX + cos * distance;
+        const y = startY + sin * distance;
+        if (!world.arena.isInside(x, y, 16)) break;
+        const item =
+          kind === 'coin'
+            ? world.loot.spawnCoin(x, y, world.time)
+            : world.loot.spawnCrystal(x, y, 4, 40, world.time);
+        if (item === null) break;
+        spawned++;
+      }
+      return spawned;
+    };
+
+    const debugSnapshot = (): DebugState => {
+      const player = world.player;
+      const phase: DebugPhase =
+        screen.current === 'menu' ? 'menu' : screen.current === 'paused' ? 'pause' : 'game';
+      const inputAllowed = screen.playing && !garage.isOpen && !settings.isOpen;
+      const boostInput = router.boost || basicInput.boost;
+      const steerAngle = router.steering ? router.resolveAngle(player.snake.angle) : null;
+      const boss = world.boss;
+      const finiteAngle = Number.isFinite(steerAngle) ? steerAngle : null;
+      const stats = window.__snakeArenaStats;
+      return {
+        mode: world.mode,
+        paused: screen.paused,
+        phase,
+        tab: menu.activeTab,
+        touchMode: currentControlMode,
+        player: {
+          x: player.snake.x,
+          y: player.snake.y,
+          angle: player.snake.angle,
+          length: player.snake.length,
+          score: player.score,
+        },
+        boostActive: inputAllowed && boostInput,
+        steer: router.steering,
+        steerAngle: finiteAngle,
+        coins: session.data.coins,
+        save: cloneSave(session.data),
+        runId: session.activeRunId,
+        renderScale: governor.renderScale,
+        autoFps: {
+          qualityIndex: governor.qualityIndex,
+          renderScale: governor.renderScale,
+          averageFrameMs: governor.averageFrameMs,
+          sampleElapsedMs: governor.sampleElapsedMs,
+        },
+        frameStats: stats === undefined ? null : { ...stats },
+        menuOpen: menu.isOpen,
+        garageOpen: garage.isOpen,
+        settingsOpen: settings.isOpen,
+        creatorOpen: menu.isOpen && menu.activeTab === 'creator',
+        updateSlot: readUpdateSlot(),
+        worldTime: world.time,
+        timeLeft: world.timeLeft,
+        finished: world.finished,
+        result: {
+          score: world.result.score,
+          mass: world.result.mass,
+          rank: world.result.rank,
+          kills: world.result.kills,
+        },
+        campaign: {
+          active: world.mode === 'campaign',
+          level: world.mode === 'campaign' ? world.campaignLevel : 0,
+          phase: world.mode === 'campaign' ? world.campaignPhase : 'none',
+          mass: player.snake.length,
+          targetMass: world.mode === 'campaign' ? world.campaignState.targetMass : 0,
+          lives: world.mode === 'campaign' ? world.lives : 0,
+          boss:
+            boss !== null && world.mode === 'campaign'
+              ? {
+                  kind: boss.kind,
+                  armor: boss.armor,
+                  maxArmor: boss.maxArmor,
+                  defeated: boss.defeated,
+                  x: boss.snake.x,
+                  y: boss.snake.y,
+                }
+              : null,
+          complete: world.mode === 'campaign' ? world.campaignComplete : false,
+          levelCoins: world.mode === 'campaign' ? world.levelCoins : 0,
+        },
+        coinsCollected: debugCoinSignals,
+        crystalsCollected: debugCrystalSignals,
+        activePointers: router.activePointers,
+        joystick: {
+          active: router.joystick.active,
+          originX: router.joystick.originX,
+          originY: router.joystick.originY,
+          knobX: router.joystick.knobX,
+          knobY: router.joystick.knobY,
+          angle: router.joystick.angle,
+          strength: router.joystick.strength,
+        },
+        followIndicator: {
+          active: router.followIndicator.active,
+          x: router.followIndicator.x,
+          y: router.followIndicator.y,
+          angle: router.followIndicator.angle,
+          remaining: router.followIndicator.remaining,
+          progress: router.followIndicator.progress,
+        },
+        boostInput,
+        pauseOpen: pause.isOpen,
+      };
+    };
+
+    let debugApi: SnakeArenaDebug | null = null;
+    if (e2eEnabled) {
+      const api: SnakeArenaDebug = {
+        state: debugSnapshot,
+        advance: (seconds: number): number => {
+          if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+          const steps = Math.round(seconds * 60);
+          for (let i = 0; i < steps; i++) updateSimulation(1 / 60);
+          return steps;
+        },
+        spawnCoinsAhead: (count: number, distanceStep?: number): number =>
+          spawnLootLine('coin', count, distanceStep),
+        spawnCrystalsAhead: (count: number, distanceStep?: number): number =>
+          spawnLootLine('crystal', count, distanceStep),
+        setTouchMode: (mode: ControlMode): void => {
+          if (mode !== 'joystick' && mode !== 'follow') return;
+          session.commit(setControlMode(session.data, mode));
+        },
+        openTab: (tab: MenuTabId): void => {
+          if (tab !== 'game' && tab !== 'garage' && tab !== 'settings' && tab !== 'creator') return;
+          if (!menu.isOpen) {
+            if (screen.current !== 'menu') return;
+            menu.open(tab);
+          } else {
+            menu.showTab(tab);
+          }
+          if (tab === 'garage') garage.open();
+          else if (tab === 'settings') settings.open();
+        },
+        openPause: (): boolean => {
+          pauseGame();
+          return pause.isOpen;
+        },
+        openGarage: (): boolean => {
+          garage.open();
+          return garage.isOpen;
+        },
+      };
+      debugApi = api;
+      window.__snakeArenaDebug = api;
+    }
 
     if (demo === 'touch') {
       const width = window.innerWidth || 844;
@@ -1029,6 +1361,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       splash,
       getSave: () => session.data,
       destroy: () => {
+        if (debugApi !== null && window.__snakeArenaDebug === debugApi) {
+          delete window.__snakeArenaDebug;
+        }
         flushRunForPageHide();
         document.removeEventListener('visibilitychange', onVisibilityChange);
         window.removeEventListener('pagehide', onPageHide);

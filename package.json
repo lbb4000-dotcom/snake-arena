@@ -12,6 +12,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "verify:dist": "node scripts/verify-dist.mjs",
+    "e2e": "node scripts/e2e-cdp.mjs",
     "bench": "vitest bench --run",
     "assets:prepare": "python3 scripts/prepare-assets.py"
   },
