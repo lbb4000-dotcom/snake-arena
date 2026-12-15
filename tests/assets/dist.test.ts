@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -50,6 +50,14 @@ describe('Артефакт сборки dist/', () => {
   it.skipIf(!hasDist)('исходник emblem-source не попадает в dist', () => {
     const files = collect(DIST);
     const leaked = files.filter((file) => file.path.toLowerCase().includes('emblem-source'));
+    expect(leaked.map((file) => relative(ROOT, file.path))).toEqual([]);
+  });
+
+  it.skipIf(!hasDist)('в dist нет каталогов art-source и release (6А)', () => {
+    const files = collect(DIST);
+    const leaked = files.filter((file) =>
+      file.path.split(sep).some((part) => part === 'art-source' || part === 'release'),
+    );
     expect(leaked.map((file) => relative(ROOT, file.path))).toEqual([]);
   });
 

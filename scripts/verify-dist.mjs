@@ -90,6 +90,17 @@ function main() {
   const leaked = files.filter((f) => f.path.toLowerCase().includes('emblem-source'));
   check(leaked.length === 0, 'исходник emblem-source не попал в dist', `в dist попал исходник emblem-source: ${leaked.map((f) => relative(ROOT, f.path)).join(', ')}`);
 
+  // Этап 6А: art-source/ и release/ ни в каком виде не должны попадать в dist/.
+  const leakedFolders = files.filter((f) => {
+    const parts = relative(ROOT, f.path).split('/');
+    return parts.includes('art-source') || parts.includes('release');
+  });
+  check(
+    leakedFolders.length === 0,
+    'в dist нет каталогов art-source и release',
+    `в dist попали art-source/release: ${leakedFolders.map((f) => relative(ROOT, f.path)).join(', ')}`,
+  );
+
   const oversized = files.filter((f) => f.size > MAX_FILE_BYTES);
   check(
     oversized.length === 0,
