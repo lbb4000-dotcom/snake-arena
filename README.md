@@ -3,7 +3,7 @@
 Мобильная змейка-арена в духе Worms Zone.io / Snake Clash. Цель — стабильные 15 ботов
 + игрок (до 16 змей) и 500+ объектов лута на не самом новом Android, финальная сборка — Capacitor APK.
 
-**Текущий статус: этап 5В-2 — Chrome CDP E2E (8 сценариев, 115 проверок) и стресс слабого смартфона: `Emulation.setCPUThrottlingRate(4)`, 16 акторов + 700 лута + босс neon-titan + эффекты, замер rAF-кадров и renderScale, проверка кучи/объектов и пулов, отчёты `reports/stage5c2/`.**
+**Текущий статус: этап 5В-2 — Chrome CDP E2E (8 сценариев, 119 проверок) и стресс слабого смартфона: `Emulation.setCPUThrottlingRate(4)`, 16 акторов + 700 лута + босс neon-titan + эффекты, замер rAF-кадров и renderScale, проверка кучи/объектов и пулов, отчёты `reports/stage5c2/`.**
 Готовы детерминированное ядро, AI-боты четырёх архетипов, лут и дроп, шесть зелий,
 щит, крио-волна, буст, лидерборд Топ-5, пять событий (метеорит, сундук, охота,
 лихорадка, сжатие), режимы `classic`/`treasure`/`campaign`, каркас `Boss` с
@@ -45,10 +45,11 @@ v1 → v2), `recordRun` идемпотентно обновляет рекорд
 Этап 5В-1 добавил Chrome CDP E2E без внешних зависимостей (Node 22:
 `fetch`/`WebSocket`): отладочный API `window.__snakeArenaDebug` только при
 `?e2e=1` (`state`, `advance`, `spawnCoinsAhead`, `spawnCrystalsAhead`,
-`setTouchMode`, `openTab`, `openPause`, `openGarage`), харнесс
+`freeze`, `unfreeze`, `setPlayerInvulnerable`, `setTouchMode`, `openTab`,
+`openPause`, `openGarage`), харнесс
 `scripts/e2e-cdp.mjs` (`npm run e2e`: сборка при необходимости → `vite preview`
 → headless Chrome → CDP), мобильную эмуляцию 390×844/844×390 DPR 2 и
-`Input.dispatchTouchEvent`, 8 сценариев (115 проверок), отчёты
+`Input.dispatchTouchEvent`, 8 сценариев (119 проверок), отчёты
 `reports/stage5c/e2e.json` и `E2E-REPORT.md`, скриншоты
 `menu-portrait.png`, `creator-portrait.png`, `game-landscape-touch.png`.
 Этап 5В-2 добавил стресс слабого смартфона: режим `?e2e=1&stress=1`
@@ -689,7 +690,9 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   на `<600 px` переносится/скрывается, баннер и полоса босса по ширине).
 - **Пауза и жизненный цикл**: кнопка паузы в HUD (safe-area), `Esc`/`P`,
   меню паузы (Продолжить, Заново, В меню, Настройки, Гараж, переключатель
-  управления); при паузе `World.step` не вызывается, сигналы очищаются,
+  управления); тап по фону оверлея паузы возобновляет игру (та же семантика,
+  что у «Продолжить», а не только скрытие разметки); при паузе `World.step`
+  не вызывается, сигналы очищаются,
   `AudioEngine.setPaused` приглушает master gain ×0.35. `visibilitychange`
   переводит игру в паузу (возврат — только «Продолжить»). «Заново» завершает
   активный забег один раз (`SaveSession.finishRun`), создаёт свежий `World`
@@ -735,10 +738,13 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 ## Что готово на этапе 5В-1
 
 - **Отладочный API (`src/render/app.ts`, только `?e2e=1`)**:
-  `window.__snakeArenaDebug` (`state()`, `advance(seconds)`,
-  `spawnCoinsAhead(count, distanceStep?)`, `spawnCrystalsAhead(count,
-  distanceStep?)`, `setTouchMode`, `openTab`, `openPause`, `openGarage`) и
-  типы `DebugState`/`SnakeArenaDebug`. `state()` отдаёт снимок режима,
+  `window.__snakeArenaDebug` (`state()`, `advance(seconds)`, `freeze()`,
+  `unfreeze()`, `setPlayerInvulnerable(enabled)`, `spawnCoinsAhead(count,
+  distanceStep?)`, `spawnCrystalsAhead(count, distanceStep?)`, `setTouchMode`,
+  `openTab`, `openPause`, `openGarage`) и типы `DebugState`/`SnakeArenaDebug`.
+  `freeze()`/`unfreeze()` временно останавливают/возобновляют rAF-цикл для
+  детерминированного синхронного ввода-драйвера; `setPlayerInvulnerable` —
+  e2e-флаг только для сценария Blitz (смерть сбрасывает его счёт). `state()` отдаёт снимок режима,
   экрана/вкладки, ввода, игрока, монет, копии `save`, `runId`, `autoFps`/
   `frameStats`, оверлеев, OTA-слота, `worldTime`, кампании и Blitz-результата.
   `advance` крутит тот же `updateSimulation`, что и `GameLoop.update`, без
@@ -756,7 +762,7 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   `pointerId` в Pointer Events. Отдельные PID Chrome/preview (группа
   процессов) завершаются штатно, tmp-профиль удаляется; при падении —
   `reports/stage5c/fail-<id>.png` и exit 1.
-- **Сценарии 5В-1**: 8 сценариев, **115 проверок**, прогон ~80 с:
+- **Сценарии 5В-1**: 8 сценариев, **119 проверок**, прогон ~90 с:
   01 загрузка/splash (меню, вкладка «Игра», API, без `?e2e=1` объекта нет;
   splash 1705 мс ≤ 3000); 02 вкладка «Создатель проекта» (`emblem-512.webp`
   `naturalWidth=512`, подпись, Creator Edition, 10 живых статистик, OTA-слот
@@ -768,15 +774,17 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   курс, индикатор 0.35 → 0.1 через 250 мс → погас через 360 мс, `pointercancel`
   BOOST снимает только свой pointerId: activePointers 2→1); 05 пауза/рестарт
   (`worldTime` delta 0 на паузе и автопаузе `visibilitychange`, resume delta
-  0.3, «Заново» → новый `runId`, `stats.runs` 0→1, лишних монет 0);
-  06 экономика (`spawnCoinsAhead(700)` → 700 сигналов и +700 монет; покупки
-  «Стартовая длина» 100 + `common-ember` 300 → баланс 700→300, уровень 1,
-  скин в `unlockedSkins`, reload сохранил 300/уровень/скин; два «Заново»
-  после reload: `runs` 1→2→3, лишних монет 0); 07 режимы (Blitz: таймер
-  179.92→179.42, `advance` 10763 шага → финиш, score 25, `best.blitzScore` 25,
+  0.3; тап по фону паузы (10,10) → `phase=game`, `pauseOpen=false`, HUD
+  вернулись, `worldTime` +0.32 с (замер в странице); «Заново» → новый `runId`,
+  `stats.runs` 0→1, лишних монет 0); 06 экономика (`spawnCoinsAhead(700)` →
+  700 сигналов и +700 монет; покупки «Стартовая длина» 100 + `common-ember`
+  300 → баланс 700→300, уровень 1, скин в `unlockedSkins`, reload сохранил
+  300/уровень/скин; два «Заново» после reload: `runs` 1→2→3, лишних монет 0);
+  07 режимы (Blitz с замороженным rAF: таймер 180→179.5, `advance` 10770
+  шагов → финиш, `result.score` 613, `best.blitzScore` 613, собрано 10 монет,
   `runs` 1, повторный `advance` не меняет; Campaign: 10 кристаллов → масса
   440, `siren` → `boss` `iron-ram` armor 3, рестарт в бою и поражение
-  `defeat` (3 жизни, 110 чанков) без двойных наград, рестарт после поражения
+  `defeat` (3 жизни, 111 чанков) без двойных наград, рестарт после поражения
   без прироста `runs`; Classic: старт/рестарт); 08 ландшафт 844×390
   (`scrollWidth` 844 на html/body/#app, BOOST 104×104 в (724,268), пауза
   48×48 в (784,10), джойстик −0.4636, `menu-portrait.png`,
@@ -786,8 +794,10 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   время, все проверки, ошибки). Скриншоты: `creator-portrait.png` 390×844
   (186 914 Б), `menu-portrait.png` 390×844 (171 516 Б),
   `game-landscape-touch.png` 844×390 (164 545 Б).
-- **Баги**: реальных багов UX/мультитача/экономики сценарии не выявили;
-  игровая логика и баланс не менялись — добавлены только хуки `?e2e=1`.
+- **Баги**: внешнее ревью этапа 5 выявило P-1 (тап по фону оверлея паузы
+  закрывал разметку, оставляя экран в `paused`) — исправлено: фон вызывает
+  `onResume`; добавлены unit- и E2E-проверки. Игровая логика и баланс не
+  менялись — добавлены только хуки `?e2e=1`.
 - **Документация**: новый `docs/e2e-api.md` (харнесс, запуск, очистка,
   отладочный API, сценарии, ограничения); обновлены README.
 
@@ -864,12 +874,12 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 
 ## Тесты и производительность
 
-- **471 unit-тест** (55 файлов; `npm run test:run` — 468 passed + 3 skipped
-  без `dist/`, 471 passed после `npm run build`; dist-тесты при наличии полного
+- **474 unit-теста** (56 файлов; `npm run test:run` — 471 passed + 3 skipped
+  без `dist/`, 474 passed после `npm run build`; dist-тесты при наличии полного
   `dist/` проходят, без него пропускаются, а при устаревшем/частичном `dist/`
   артефактный тест skipped — `test:run` не требует наличия `dist/` и не
   зависит от порядка «test → build»: 110 ядра + 175 игрового слоя +
-  70 рендера/сезонов/ассетов + 51 сохранений + 24 аудио + 21 UI + 20 ввода 5Б), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
+  70 рендера/сезонов/ассетов + 51 сохранений + 24 аудио + 24 UI + 20 ввода 5Б), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
   события, сундук и его таймаут, режимы, шесть боссов и их атаки, урон/фазы/дроп,
   мины, swept-попадание ледяного снаряда, смерть от тела босса, кампанию
   (сирена, 1800 px, жизни, награды, цепочка 1→6, `restartLevel`, респавн лицом
@@ -935,11 +945,16 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   DOM-адаптер — фильтрация pointerType, capture, BOOST, cancel, UI-роль, blur, reset),
   `tests/save/settings.test.ts` (+3: controlMode default/миграция/кламп),
   `tests/ui/menu-state.test.ts` (3: вкладки меню), `tests/ui/pause-state.test.ts`
-  (4: экраны и автопауза), `tests/ui/updates.test.ts` (2: статус-заглушка OTA).
-- **E2E 5В-1**: `npm run e2e` — 8 сценариев, 115 проверок, exit 0, отчёты
+  (4: экраны и автопауза), `tests/ui/updates.test.ts` (2: статус-заглушка OTA),
+  `tests/ui/pause-overlay.test.ts` (3: тап по фону паузы вызывает `onResume`,
+  клик по панели — нет).
+- **E2E 5В-1**: `npm run e2e` — 8 сценариев, 119 проверок, exit 0, отчёты
   `reports/stage5c/e2e.json` и `reports/stage5c/E2E-REPORT.md`; запускается
-  после `npm run build` (или собирает `dist/` сам). Unit-тесты не менялись
-  (471 тест в 55 файлах), кроме явных таймаутов тяжёлых тестов 5В-2.
+  после `npm run build` (или собирает `dist/` сам). Сценарии с синхронным
+  драйвером стартуют с замороженным rAF (`freeze()`/`unfreeze()`), Blitz
+  использует e2e-флаг `setPlayerInvulnerable`; полный прогон — 3 раза подряд
+  8/8, exit 0. Unit-тесты: 474 теста в 56 файлах (включая 3 новых
+  `pause-overlay`).
 - **Стресс 5В-2**: `npm run e2e:stress` — 20/20 проверок, exit 0, отчёты
   `reports/stage5c2/stress.json`, `STRESS-REPORT.md`, `stress.png`; фактические
   числа — в разделе «Что готово на этапе 5В-2» и в отчёте.

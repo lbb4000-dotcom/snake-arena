@@ -223,6 +223,12 @@ export interface SnakeArenaDebug {
   stress(): DebugStressState;
   resetQuality(): void;
   stopLoop(): void;
+  /** E2E: остановить rAF-цикл без разрушения; advance продолжает работать. */
+  freeze(): void;
+  /** E2E: возобновить rAF-цикл после freeze(). */
+  unfreeze(): void;
+  /** E2E-флаг: игрок не погибает (только ?e2e=1, обычный геймплей не меняется). */
+  setPlayerInvulnerable(enabled: boolean): void;
   advance(seconds: number): number;
   spawnCoinsAhead(count: number, distanceStep?: number): number;
   spawnCrystalsAhead(count: number, distanceStep?: number): number;
@@ -601,6 +607,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let lastDeathMass = -1;
     let debugCoinSignals = 0;
     let debugCrystalSignals = 0;
+    let debugPlayerInvulnerable = false;
+    let destroyed = false;
 
     const garageHud = new GarageHudButton(root, () => garage.toggle());
     const settingsHud = new SettingsHudButton(root, () => settings.toggle());
@@ -1110,6 +1118,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       updateRunLifecycle();
       if (stressEnabled) maintainStress(world);
       const player = world.player;
+      if (debugPlayerInvulnerable && player.alive) player.invulnUntil = world.time + 1;
       if (player.alive) {
         camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
         const fallback = player.snake.angle;
@@ -1371,6 +1380,15 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         stopLoop: (): void => {
           loop.stop();
         },
+        freeze: (): void => {
+          if (!destroyed) loop.stop();
+        },
+        unfreeze: (): void => {
+          if (!destroyed) loop.start();
+        },
+        setPlayerInvulnerable: (enabled: boolean): void => {
+          debugPlayerInvulnerable = enabled === true;
+        },
         advance: (seconds: number): number => {
           if (!Number.isFinite(seconds) || seconds <= 0) return 0;
           const steps = Math.round(seconds * 60);
@@ -1467,6 +1485,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       splash,
       getSave: () => session.data,
       destroy: () => {
+        destroyed = true;
         if (debugApi !== null && window.__snakeArenaDebug === debugApi) {
           delete window.__snakeArenaDebug;
         }

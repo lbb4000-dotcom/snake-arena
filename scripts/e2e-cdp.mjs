@@ -665,13 +665,26 @@ async function getPointerLog(r) {
   return r.evaluate('Array.isArray(window.__e2ePointers) ? window.__e2ePointers.slice() : []');
 }
 
-async function startModeFromMenu(r, playMode, expectedMode) {
+async function freezeLoop(r) {
+  await r.evaluate('window.__snakeArenaDebug.freeze(); true');
+}
+
+async function unfreezeLoop(r) {
+  await r.evaluate('window.__snakeArenaDebug.unfreeze(); true');
+}
+
+async function startModeFromMenu(r, playMode, expectedMode, options = {}) {
+  const { freeze = false } = options;
+  if (freeze) await freezeLoop(r);
   await r.tapSelector(`button[data-play-mode="${playMode}"]`);
-  return r.waitState(
+  const started = await r.waitState(
     `старт режима ${expectedMode}`,
     (state) => state.phase === 'game' && state.mode === expectedMode && state.runId !== null,
     7000,
   );
+  // При freeze=true мир не шагает между touch-тапом и возвратом состояния:
+  // синхронный драйвер (advance) стартует из зафиксированного состояния.
+  return started;
 }
 
 async function scenarioLoading(r, t) {
@@ -1097,7 +1110,7 @@ async function scenarioMultitouchJoystick(r, t) {
     (state) => state.phase === 'menu' && state.menuOpen,
   );
   t.check('старт из меню (вкладка «Игра»)', started.tab === 'game', started.tab, 'game');
-  await startModeFromMenu(r, 'classic', 'classic');
+  await startModeFromMenu(r, 'classic', 'classic', { freeze: true });
 
   const boostRect = await r.waitRect('.boost-button');
   const pauseRect = await r.waitRect('.pause-hud-button');
@@ -1401,7 +1414,7 @@ async function scenarioFollow(r, t) {
     height: VIEWPORT_PORTRAIT.height,
   });
   await installPointerRecorder(r);
-  await startModeFromMenu(r, 'classic', 'classic');
+  await startModeFromMenu(r, 'classic', 'classic', { freeze: true });
   const boostRect = await r.waitRect('.boost-button');
 
   await r.tapSelector('.pause-hud-button');
@@ -1645,6 +1658,75 @@ async function scenarioPauseRestart(r, t) {
     { dt: 0, playerMoved: false },
   );
 
+  const backdropHit = await r.evaluate(
+    `(() => { const overlay = document.querySelector('.pause-overlay'); const panel = document.querySelector('.pause-panel'); ` +
+      `const el = document.elementFromPoint(10, 10); ` +
+      `return { inPanel: panel ? panel.contains(el) : null, targetIsOverlay: el === overlay, ` +
+      `tag: el ? el.tagName : null, className: el && typeof el.className === 'string' ? el.className : '', ` +
+      `overlayHidden: overlay ? overlay.hidden : null }; })()`,
+  );
+  t.check(
+    'пауза: точка (10,10) вне .pause-panel приходится на фон оверлея',
+    backdropHit.targetIsOverlay === true &&
+      backdropHit.inPanel === false &&
+      backdropHit.overlayHidden === false,
+    backdropHit,
+    { targetIsOverlay: true, inPanel: false, overlayHidden: false },
+  );
+  await r.tapAt(10, 10);
+  const backdropResumed = await r.waitState(
+    'тап по фону паузы возобновляет игру',
+    (state) => state.phase === 'game' && state.paused === false && !state.pauseOpen,
+  );
+  const backdropHud = await r.evaluate(
+    `(() => { const overlay = document.querySelector('.pause-overlay'); const pause = document.querySelector('.pause-hud-button'); ` +
+      `const boost = document.querySelector('.boost-button'); return { overlayHidden: overlay ? overlay.hidden : null, ` +
+      `pauseHidden: pause ? pause.hidden : null, boostHidden: boost ? boost.hidden : null }; })()`,
+  );
+  t.check(
+    'тап по фону паузы: phase=game, pauseOpen=false, HUD-кнопки паузы и BOOST вернулись',
+    backdropResumed.phase === 'game' &&
+      backdropResumed.paused === false &&
+      backdropResumed.pauseOpen === false &&
+      backdropHud.overlayHidden === true &&
+      backdropHud.pauseHidden === false &&
+      backdropHud.boostHidden === false,
+    {
+      phase: backdropResumed.phase,
+      paused: backdropResumed.paused,
+      pauseOpen: backdropResumed.pauseOpen,
+      overlayHidden: backdropHud.overlayHidden,
+      pauseHidden: backdropHud.pauseHidden,
+      boostHidden: backdropHud.boostHidden,
+    },
+    { phase: 'game', paused: false, pauseOpen: false, overlayHidden: true, pauseHidden: false, boostHidden: false },
+  );
+  const backdropGrowth = await r.evaluate(
+    `(() => new Promise((resolve) => { const d = window.__snakeArenaDebug; const started = performance.now(); ` +
+      `const t0 = d.state().worldTime; setTimeout(() => { const s = d.state(); ` +
+      `resolve({ phase: s.phase, pauseOpen: s.pauseOpen, worldTimeBefore: t0, worldTimeAfter: s.worldTime, ` +
+      `dt: s.worldTime - t0, elapsedMs: performance.now() - started }); }, 300); }))()`,
+  );
+  const backdropDelta = backdropGrowth.dt;
+  t.check(
+    'после тапа по фону worldTime растёт (~0.3 с за 300 мс)',
+    backdropGrowth.phase === 'game' &&
+      backdropGrowth.pauseOpen === false &&
+      backdropDelta > 0.15 &&
+      backdropDelta < 0.55,
+    {
+      phase: backdropGrowth.phase,
+      pauseOpen: backdropGrowth.pauseOpen,
+      worldTimeBefore: backdropGrowth.worldTimeBefore,
+      worldTimeAfter: backdropGrowth.worldTimeAfter,
+      dt: round(backdropDelta, 4),
+      elapsedMs: round(backdropGrowth.elapsedMs, 1),
+    },
+    { dt: '≈0.3 (0.15..0.55) за 300 мс' },
+  );
+
+  await r.tapSelector('.pause-hud-button');
+  await r.waitState('повторная пауза перед «Продолжить»', (state) => state.phase === 'pause' && state.pauseOpen);
   await r.tapSelector('.pause-overlay button[data-action="resume"]');
   const resumed = await r.waitState('«Продолжить» возвращает в игру', (state) => state.phase === 'game' && !state.pauseOpen);
   const resumeTime = resumed.worldTime;
@@ -1657,6 +1739,7 @@ async function scenarioPauseRestart(r, t) {
     { paused: false, dt: '>0.05' },
   );
 
+  await freezeLoop(r);
   const collect = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const before = d.state(); ` +
       `const spawned = d.spawnCoinsAhead(30, 0.5); d.advance(1.0); d.openPause(); const after = d.state(); ` +
@@ -1711,6 +1794,7 @@ async function scenarioPauseRestart(r, t) {
     { newRunId: '!= old', lastRunId: '= old', runsDelta: 1, extraWithoutSignal: 0 },
   );
 
+  await unfreezeLoop(r);
   const hiddenResult = await r.evaluate(
     `(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); ` +
       `document.dispatchEvent(new Event('visibilitychange')); return document.visibilityState; })()`,
@@ -1767,6 +1851,14 @@ async function scenarioPauseRestart(r, t) {
   t.metric('pause', {
     pauseWorldTimeDelta: round(pauseStill.worldTime - pauseTime1, 6),
     resumeWorldTimeDelta: round(moving.worldTime - resumeTime, 4),
+    backdropResume: {
+      point: [10, 10],
+      targetIsOverlay: backdropHit.targetIsOverlay,
+      inPanel: backdropHit.inPanel,
+      worldTimeDelta: round(backdropDelta, 4),
+      elapsedMs: round(backdropGrowth.elapsedMs, 1),
+      hud: backdropHud,
+    },
     collect: { spawned: collect.spawned, coinsDelta: coinDelta, collectedDelta },
     restart: {
       oldRunId,
@@ -1793,7 +1885,7 @@ async function scenarioEconomy(r, t) {
     width: VIEWPORT_PORTRAIT.width,
     height: VIEWPORT_PORTRAIT.height,
   });
-  await startModeFromMenu(r, 'classic', 'classic');
+  await startModeFromMenu(r, 'classic', 'classic', { freeze: true });
 
   const economy = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const before = d.state(); ` +
@@ -1936,7 +2028,7 @@ async function scenarioEconomy(r, t) {
     { phase: 'menu', coins: afterSkin.coins, upgrade: 1, unlockedSkins: 'includes common-ember', menuCoins: String(afterSkin.coins) },
   );
 
-  await startModeFromMenu(r, 'classic', 'classic');
+  await startModeFromMenu(r, 'classic', 'classic', { freeze: true });
   const restartBase = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const s0 = d.state(); const spawned = d.spawnCoinsAhead(20, 0.5); ` +
       `let steps = 0; for (let i = 0; i < 10; i++) { steps += d.advance(0.5); const s = d.state(); ` +
@@ -2035,7 +2127,25 @@ async function scenarioModes(r, t) {
   });
 
   // --- Blitz ---
-  const blitzStart = await startModeFromMenu(r, 'treasure', 'treasure');
+  const blitzStart = await startModeFromMenu(r, 'treasure', 'treasure', { freeze: true });
+  const blitzFrozenBefore = await r.state();
+  await sleep(180);
+  const blitzFrozenAfter = await r.state();
+  t.check(
+    'Blitz: rAF-цикл заморожен до синхронного драйвера (worldTime не растёт)',
+    blitzStart.phase === 'game' &&
+      blitzStart.mode === 'treasure' &&
+      blitzFrozenAfter.phase === 'game' &&
+      blitzFrozenAfter.worldTime === blitzFrozenBefore.worldTime &&
+      blitzFrozenAfter.timeLeft === blitzFrozenBefore.timeLeft,
+    {
+      worldTimeBefore: blitzFrozenBefore.worldTime,
+      worldTimeAfter: blitzFrozenAfter.worldTime,
+      timeLeftBefore: blitzFrozenBefore.timeLeft,
+      timeLeftAfter: blitzFrozenAfter.timeLeft,
+    },
+    { worldTimeDelta: 0, timeLeftDelta: 0 },
+  );
   const timerBefore = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const before = d.state(); d.advance(0.5); const after = d.state(); ` +
       `return { before: before.timeLeft, after: after.timeLeft, finished: after.finished, hudMode: after.mode }; })()`,
@@ -2056,15 +2166,18 @@ async function scenarioModes(r, t) {
     `(() => { const d = window.__snakeArenaDebug; const canvas = document.querySelector('.game-canvas'); ` +
       `const fire = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 5051, ` +
       `pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true })); ` +
-      `const ox = 100, oy = 500; const start = d.state(); fire('pointerdown', ox, oy); ` +
-      `let steps = 0, chunks = 0, spawnedCoins = 0; ` +
+      `const ox = 100, oy = 500; const start = d.state(); let steps = 0, chunks = 0, spawnedCoins = 0; ` +
+      `d.setPlayerInvulnerable(true); ` +
+      `for (let i = 0; i < 8; i++) { spawnedCoins += d.spawnCoinsAhead(10, 0.5); steps += d.advance(0.25); chunks++; ` +
+      `const s = d.state(); if (!s.player.alive || s.coinsCollected - start.coinsCollected >= 10) break; } ` +
+      `fire('pointerdown', ox, oy); ` +
       `while (chunks < 2000) { const s = d.state(); if (s.finished || s.timeLeft <= 0) break; ` +
       `const a = Math.atan2(-s.player.y, -s.player.x); ` +
       `fire('pointermove', ox + Math.cos(a) * 56, oy + Math.sin(a) * 56); ` +
       `if (s.player.alive && s.player.score === 0) spawnedCoins += d.spawnCoinsAhead(10, 0.5); ` +
       `const chunk = Math.min(0.25, s.timeLeft + 0.05); steps += d.advance(chunk); chunks++; } ` +
       `let end = d.state(); if (!end.finished) steps += d.advance(Math.max(0.1, end.timeLeft + 0.2)); ` +
-      `fire('pointerup', ox, oy); end = d.state(); ` +
+      `fire('pointerup', ox, oy); d.setPlayerInvulnerable(false); end = d.state(); ` +
       `return { steps, chunks, spawnedCoins, start: { timeLeft: start.timeLeft, runId: start.runId, coins: start.coins, ` +
       `collected: start.coinsCollected, runs: start.save.stats.runs }, end: { finished: end.finished, timeLeft: end.timeLeft, ` +
       `result: end.result, best: end.save.best, runs: end.save.stats.runs, lastRunId: end.save.lastRunId, ` +
@@ -2073,15 +2186,26 @@ async function scenarioModes(r, t) {
     180000,
   );
   const blitzReward = (blitz.end.coins - blitz.start.coins) - (blitz.end.collected - blitz.start.collected);
+  const blitzCollected = blitz.end.collected - blitz.start.collected;
   t.check(
     'Blitz: advance(181) доводит до финиша и результата',
     blitz.end.finished === true &&
       blitz.end.timeLeft === 0 &&
       blitz.steps >= 10740 &&
       blitz.end.result.score > 0 &&
-      blitz.end.result.mass > 0,
-    { steps: blitz.steps, chunks: blitz.chunks, finished: blitz.end.finished, timeLeft: blitz.end.timeLeft, result: blitz.end.result },
-    { finished: true, timeLeft: 0, steps: '>=10740', score: '>0' },
+      blitz.end.result.mass > 0 &&
+      blitz.spawnedCoins >= 10 &&
+      blitzCollected > 0,
+    {
+      steps: blitz.steps,
+      chunks: blitz.chunks,
+      finished: blitz.end.finished,
+      timeLeft: blitz.end.timeLeft,
+      result: blitz.end.result,
+      spawnedCoins: blitz.spawnedCoins,
+      coinsCollected: blitzCollected,
+    },
+    { finished: true, timeLeft: 0, steps: '>=10740', score: '>0', spawnedCoins: '>=10', coinsCollected: '>0' },
   );
   t.check(
     'Blitz: best.blitzScore записан, забег учтён один раз',
@@ -2162,7 +2286,7 @@ async function scenarioModes(r, t) {
     width: VIEWPORT_PORTRAIT.width,
     height: VIEWPORT_PORTRAIT.height,
   });
-  const campStart = await startModeFromMenu(r, 'campaign', 'campaign');
+  const campStart = await startModeFromMenu(r, 'campaign', 'campaign', { freeze: true });
   t.check(
     'Campaign стартует с уровня 1 в фазе collect',
     campStart.mode === 'campaign' &&
@@ -2371,7 +2495,7 @@ async function scenarioModes(r, t) {
     width: VIEWPORT_PORTRAIT.width,
     height: VIEWPORT_PORTRAIT.height,
   });
-  const classicStart = await startModeFromMenu(r, 'classic', 'classic');
+  const classicStart = await startModeFromMenu(r, 'classic', 'classic', { freeze: true });
   t.check(
     'Classic стартует из меню',
     classicStart.phase === 'game' && classicStart.mode === 'classic' && classicStart.runId !== null,
@@ -2433,6 +2557,7 @@ async function scenarioModes(r, t) {
     steps: blitz.steps,
     chunks: blitz.chunks,
     spawnedCoins: blitz.spawnedCoins,
+    coinsCollected: blitzCollected,
     resultScore: blitz.end.result.score,
     resultMass: round(blitz.end.result.mass, 2),
     bestBlitzScore: blitz.end.best.blitzScore,
