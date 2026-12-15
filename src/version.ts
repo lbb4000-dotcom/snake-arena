@@ -1,3 +1,4 @@
-/** Версия приложения (синхронизирована с package.json) и слот OTA этапа 6. */
-export const APP_VERSION = '0.5.0';
+/** Версия приложения (синхронизирована с package.json и Android versionName). */
+export const APP_VERSION = '1.0.0';
+/** Совместимость с этапом 5Б: статус-заглушка OTA-слота. */
 export const UPDATES_PLACEHOLDER_STATUS = 'Обновлений нет · проверка появится позже';

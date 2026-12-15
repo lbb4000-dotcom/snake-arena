@@ -10,6 +10,8 @@ const config: CapacitorConfig = {
     // обновления ставятся вручную через @capgo/capacitor-updater.
     CapacitorUpdater: {
       autoUpdate: false,
+      // Ручной откат на предыдущую версию: не удалять прошлый пакет после успешного обновления.
+      autoDeletePrevious: false,
     },
   },
 };

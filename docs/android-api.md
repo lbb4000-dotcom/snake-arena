@@ -3,9 +3,10 @@
 Документ фиксирует нативную обвязку этапа 6А: Capacitor 7 Android-проект,
 конфигурацию, adaptive-иконки с безопасным отступом, разрешение `INTERNET`,
 системную кнопку «Назад», нативный Haptics и честный статус локальной сборки.
-OTA-логика (`src/updater/`), UI обновлений и GitHub Actions — этапы 6Б/6В,
-здесь их нет; в `capacitor.config.ts` уже включён только конфиг плагина
-`CapacitorUpdater` с `autoUpdate: false`.
+OTA-логика (`src/updater/`), UI обновлений и GitHub Actions — этапы 6Б/6В
+(6Б реализован, см. `docs/updater-api.md`); в `capacitor.config.ts` включён
+конфиг плагина `CapacitorUpdater` с `autoUpdate: false` и
+`autoDeletePrevious: false`.
 
 ## 1. Версии и peer-совместимость
 
@@ -35,6 +36,7 @@ const config: CapacitorConfig = {
   plugins: {
     CapacitorUpdater: {
       autoUpdate: false,
+      autoDeletePrevious: false,
     },
   },
 };
@@ -42,6 +44,9 @@ const config: CapacitorConfig = {
 export default config;
 ```
 
+- `autoDeletePrevious: false` добавлен этапом 6Б: прошлый пакет не удаляется
+  после успешного обновления, чтобы работал ручной откат на предыдущую версию
+  (см. `docs/updater-api.md`).
 - `capacitor.config.ts` добавлен в `include` `tsconfig.json` и проверяется
   `npm run typecheck`.
 - Поля `CapacitorUpdater` сверены с `@capgo/capacitor-updater@7.53.0`
