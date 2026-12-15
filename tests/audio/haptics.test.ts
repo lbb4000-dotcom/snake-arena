@@ -99,4 +99,54 @@ describe('Haptics: паттерны и включение', () => {
     expect(SIGNAL_HAPTIC.crystal).toBeUndefined();
     expect(SIGNAL_HAPTIC.chest).toBeUndefined();
   });
+
+  it('нативный вибро-выход приоритетнее navigator.vibrate (6А)', () => {
+    let nativeCalls = 0;
+    let browserCalls = 0;
+    const haptics = new Haptics({
+      vibrate: () => {
+        browserCalls++;
+        return true;
+      },
+    });
+    haptics.setNativeVibrate((kind, pattern) => {
+      nativeCalls++;
+      expect(kind).toBe('kill');
+      expect(pattern).toEqual([20, 30, 40]);
+      return true;
+    });
+    expect(haptics.nativeSupported).toBe(true);
+    expect(haptics.vibrate('kill')).toBe(true);
+    expect(nativeCalls).toBe(1);
+    expect(browserCalls).toBe(0);
+  });
+
+  it('нативный возврат false откатывается на navigator.vibrate', () => {
+    let browserCalls = 0;
+    const haptics = new Haptics({ vibrate: () => ++browserCalls > 0 });
+    haptics.setNativeVibrate(() => false);
+    expect(haptics.vibrate('potion')).toBe(true);
+    expect(browserCalls).toBe(1);
+  });
+
+  it('исключение в нативном пути не ломает и откатывается', () => {
+    let browserCalls = 0;
+    const haptics = new Haptics({ vibrate: () => ++browserCalls > 0 });
+    haptics.setNativeVibrate(() => {
+      throw new Error('native haptics запрещён');
+    });
+    expect(haptics.vibrate('bossHit')).toBe(true);
+    expect(browserCalls).toBe(1);
+  });
+
+  it('снятие нативного выхода возвращает прежний путь', () => {
+    let browserCalls = 0;
+    const haptics = new Haptics({ vibrate: () => ++browserCalls > 0 });
+    haptics.setNativeVibrate(() => true);
+    expect(haptics.nativeSupported).toBe(true);
+    haptics.setNativeVibrate(null);
+    expect(haptics.nativeSupported).toBe(false);
+    expect(haptics.vibrate('shield')).toBe(true);
+    expect(browserCalls).toBe(1);
+  });
 });

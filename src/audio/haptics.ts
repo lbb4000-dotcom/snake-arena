@@ -36,11 +36,23 @@ export const SIGNAL_HAPTIC: Readonly<Partial<Record<SignalKind, HapticKind>>> = 
 
 export type VibrateFunction = (pattern: number | number[]) => boolean;
 
+/**
+ * Нативный вибро-выход (этап 6А, @capacitor/haptics): получает вид сигнала и
+ * паттерн, возвращает true, если нативная вибрация принята. При false/ошибке
+ * `Haptics` откатывается на `navigator.vibrate`.
+ */
+export type NativeVibrateFunction = (
+  kind: HapticKind,
+  pattern: number[],
+) => boolean;
+
 export interface HapticsOptions {
   /** Начальное состояние переключателя вибрации; по умолчанию true. */
   enabled?: boolean;
   /** Инъекция функции вибрации; null — считать API недоступным. */
   vibrate?: VibrateFunction | null;
+  /** Нативный вибро-выход; null/не задан — только браузерный путь. */
+  nativeVibrate?: NativeVibrateFunction | null;
 }
 
 function resolveNavigatorVibrate(): VibrateFunction | null {
@@ -55,11 +67,23 @@ function resolveNavigatorVibrate(): VibrateFunction | null {
 export class Haptics {
   private enabledValue: boolean;
   private readonly vibrateFn: VibrateFunction | null;
+  private nativeVibrateFn: NativeVibrateFunction | null;
 
   constructor(options: HapticsOptions = {}) {
     this.enabledValue = options.enabled ?? true;
     this.vibrateFn =
       options.vibrate === undefined ? resolveNavigatorVibrate() : options.vibrate;
+    this.nativeVibrateFn = options.nativeVibrate ?? null;
+  }
+
+  /** Подключение/снятие нативного вибро-выхода (этап 6А). */
+  setNativeVibrate(fn: NativeVibrateFunction | null): void {
+    this.nativeVibrateFn = fn;
+  }
+
+  /** Доступен ли нативный вибро-выход. */
+  get nativeSupported(): boolean {
+    return this.nativeVibrateFn !== null;
   }
 
   get enabled(): boolean {
@@ -81,10 +105,19 @@ export class Haptics {
    */
   vibrate(kind: HapticKind): boolean {
     if (!this.enabledValue) return false;
+    const pattern = HAPTIC_PATTERNS[kind];
+    const nativeFn = this.nativeVibrateFn;
+    if (nativeFn !== null) {
+      try {
+        if (nativeFn(kind, pattern)) return true;
+      } catch {
+        /* нативный путь недоступен — откатываемся на navigator.vibrate */
+      }
+    }
     const fn = this.vibrateFn;
     if (fn === null) return false;
     try {
-      return Boolean(fn(HAPTIC_PATTERNS[kind]));
+      return Boolean(fn(pattern));
     } catch {
       return false;
     }

@@ -3,7 +3,7 @@
 Мобильная змейка-арена в духе Worms Zone.io / Snake Clash. Цель — стабильные 15 ботов
 + игрок (до 16 змей) и 500+ объектов лута на не самом новом Android, финальная сборка — Capacitor APK.
 
-**Текущий статус: этап 5В-2 — Chrome CDP E2E (8 сценариев, 119 проверок) и стресс слабого смартфона: `Emulation.setCPUThrottlingRate(4)`, 16 акторов + 700 лута + босс neon-titan + эффекты, замер rAF-кадров и renderScale, проверка кучи/объектов и пулов, отчёты `reports/stage5c2/`.**
+**Текущий статус: этап 6А — Capacitor 7 Android-проект (`android/`, `com.kuzmin.snakearena`, `versionName 1.0.0`/`versionCode 1`), adaptive-иконки с safe-padding (эмблема 63.4–64.2% канвы, отступы фона 17.6–18.8%), разрешение `INTERNET`, системная кнопка «Назад» (`@capacitor/app`) и нативный Haptics (`@capacitor/haptics`), конфиг `CapacitorUpdater.autoUpdate=false`; `cap sync android` копирует `dist/` в `assets/public`. Локально APK не собран: в окружении только JDK 11 и нет Android SDK — облачная сборка APK запланирована на этап 6В. Предыдущий этап 5В-2: Chrome CDP E2E (8 сценариев, 119 проверок) и стресс слабого смартфона (`reports/stage5c2/`).**
 Готовы детерминированное ядро, AI-боты четырёх архетипов, лут и дроп, шесть зелий,
 щит, крио-волна, буст, лидерборд Топ-5, пять событий (метеорит, сундук, охота,
 лихорадка, сжатие), режимы `classic`/`treasure`/`campaign`, каркас `Boss` с
@@ -64,14 +64,14 @@ max 633.4 мс), Auto-FPS 1.0→0.85 за 1176 мс →0.72 за 2809 мс,
 CDP heap 2.405→2.512 МБ, Nodes 554→554, Documents 1→1, page-side heap после
 GC +1.37% за финальные 20 с, лут 699–733, 16 акторов, босс активен на всех
 8 сэмплах.
-Тяжёлые unit-тесты получили явные таймауты 20000 мс. OTA-логика, Capacitor и APK — этап 6.
+Тяжёлые unit-тесты получили явные таймауты 20000 мс. Capacitor 7 Android-проект и иконки — этап 6А; OTA-логика и облачная сборка APK — этапы 6Б/6В.
 
 ## Стек
 
 - TypeScript 5.9 (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`)
 - Vite 6.4 — dev-сервер и production-сборка
 - Vitest 3.2 — unit-тесты и бенчмарки
-- Runtime-зависимостей нет: `src/core/**` и `src/game/**` не импортируют DOM
+- Capacitor 7 (этап 6А): runtime-зависимости `@capacitor/core`, `@capacitor/app`, `@capacitor/haptics`, `@capgo/capacitor-updater` (динамический импорт на нативной платформе); `src/core/**` и `src/game/**` по-прежнему не импортируют DOM
 
 ## Быстрый старт
 
@@ -82,6 +82,9 @@ npm run build       # dist/ — production-бандл
 npm run verify:dist # проверка артефактов dist/ (после сборки)
 npm run e2e         # Chrome CDP E2E: сборка (если нужно) → preview → Chrome → отчёты
 npm run e2e:stress  # стресс CPU 4x + утечки: сборка → preview :4176 → Chrome → reports/stage5c2/
+npm run assets:icons # Android-иконки с safe-padding (Pillow) в android/app/src/main/res
+npx cap sync android # копирование dist/ и плагинов в Android-проект
+cd android && ./gradlew assembleDebug  # APK: нужны JDK 17 + Android SDK (локально только JDK 11)
 ```
 
 ## Скрипты
@@ -90,7 +93,7 @@ npm run e2e:stress  # стресс CPU 4x + утечки: сборка → previ
 | --- | --- |
 | `npm run dev` | Vite dev-сервер |
 | `npm run build` | production-сборка в `dist/` |
-| `npm run verify:dist` | проверка артефактов `dist/`: index.html, JS, CSS, WebP < 120 КБ, иконки, отсутствие `emblem-source` и файлов > 1.5 МБ |
+| `npm run verify:dist` | проверка артефактов `dist/`: index.html, JS, CSS, WebP < 120 КБ, иконки, отсутствие `emblem-source`, `art-source`, `release` и файлов > 1.5 МБ |
 | `npm run e2e` | Chrome CDP E2E (5В-1): сборка при необходимости, `vite preview`, headless Chrome, 8 сценариев; отчёты `reports/stage5c/e2e.json` и `E2E-REPORT.md`, exit 0/1 |
 | `npm run e2e:stress` | Стресс слабого смартфона (5В-2): `npm run build`, `vite preview :4176`, headless Chrome, CPU 4x, 16 акторов + 700 лута + босс/эффекты; rAF-кадры, Auto-FPS, память, пулы; отчёты `reports/stage5c2/stress.json`, `STRESS-REPORT.md`, `stress.png`, exit 0/1 |
 | `npm run preview` | предпросмотр собранного бандла |
@@ -99,6 +102,7 @@ npm run e2e:stress  # стресс CPU 4x + утечки: сборка → previ
 | `npm run test:run` | однократный прогон тестов |
 | `npm run bench` | бенчмарки шага ядра и `world.step` (`vitest bench --run`) |
 | `npm run assets:prepare` | `python3 scripts/prepare-assets.py`: WebP 512, favicon 64, icon-192 (Pillow) |
+| `npm run assets:icons` | `python3 scripts/prepare-android-icons.py`: mipmap-* `ic_launcher`/`ic_launcher_round`/`ic_launcher_foreground` (Pillow), adaptive XML и фон `#050816`; assert отступа ≥ 16% и диаметра ≤ 66% |
 
 ## Структура
 
@@ -118,9 +122,13 @@ snake-arena/
 │   ├── audio-api.md         # 4C2/5Б: сигналы, Web Audio синтез, вибро, настройки, пауза
 │   ├── splash-api.md        # 4C2: машина состояний splash, тайминги, скриншоты
 │   ├── input-api.md         # 5Б: PointerRouter, pointerId, режимы, буст, тесты
-│   └── e2e-api.md           # 5В-1/5В-2: CDP-харнесс, отладочный API ?e2e=1, сценарии, стресс, ограничения
+│   ├── e2e-api.md           # 5В-1/5В-2: CDP-харнесс, отладочный API ?e2e=1, сценарии, стресс, ограничения
+│   └── android-api.md       # 6А: Capacitor 7, Android-иконки, INTERNET, Back, Haptics, статус сборки
+├── android/                 # Capacitor 7 Android-проект (6А): com.kuzmin.snakearena
+├── capacitor.config.ts      # appId/appName/webDir + CapacitorUpdater.autoUpdate=false
 ├── scripts/
 │   ├── prepare-assets.py    # идемпотентная подготовка emblem-512.webp и иконок
+│   ├── prepare-android-icons.py # 6А: Android-иконки с safe-padding и assert отступа
 │   ├── e2e-cdp.mjs          # 5В-1: CDP-харнесс без внешних зависимостей (Node 22)
 │   └── stress-cdp.mjs       # 5В-2: стресс CPU 4x, rAF/память/пулы, отчёты stage5c2
 ├── public/
@@ -872,6 +880,59 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   renderScale снята напрямую из governor. Подробности и ограничения —
   `docs/e2e-api.md`.
 
+## Что готово на этапе 6А
+
+- **Capacitor 7 и Android-проект**: `@capacitor/core@7.6.11`,
+  `@capacitor/cli@7.6.11` (dev), `@capacitor/android@7.6.11` (dev),
+  `@capacitor/app@7.1.2`, `@capacitor/haptics@7.0.5`,
+  `@capgo/capacitor-updater@7.53.0` — все peer-совместимы с `@capacitor/core`
+  7.x. `capacitor.config.ts` (`appId: 'com.kuzmin.snakearena'`,
+  `appName: 'Snake Arena'`, `webDir: 'dist'`,
+  `plugins.CapacitorUpdater.autoUpdate: false`) добавлен в `tsconfig.json`.
+  `npx cap add android` создал `android/`; `android/app/build.gradle` —
+  `namespace`/`applicationId com.kuzmin.snakearena`, `versionName "1.0.0"`,
+  `versionCode 1`; `AndroidManifest.xml` — `INTERNET`, `MainActivity`,
+  `@string/app_name` = `Snake Arena`; `.gitignore` исключает артефакты
+  Gradle/сборки/`local.properties`/`release/`, но отслеживает `android/`.
+  `npm run build && npx cap sync android` копирует `dist/` в
+  `android/app/src/main/assets/public/` (без `art-source/` и `release/`) и
+  находит 3 Android-плагина (`@capacitor/app`, `@capacitor/haptics`,
+  `@capgo/capacitor-updater`).
+- **Иконки с safe-padding** (`scripts/prepare-android-icons.py`,
+  `npm run assets:icons`, Pillow, идемпотентно): `ic_launcher.png` и
+  `ic_launcher_round.png` 48/72/96/144/192 px; `ic_launcher_foreground.png`
+  108/162/216/324/432 px на фоне `#050816` с эмблемой 63.4–64.2% ширины и
+  внешним отступом 17.6–18.8% с каждой стороны (≥ 16%); adaptive XML
+  `ic_launcher.xml`/`ic_launcher_round.xml` ссылаются на
+  `@color/ic_launcher_background` (#050816) и `@mipmap/ic_launcher_foreground`.
+  Скрипт проверяет отступ и диаметр по пикселям и падает при нарушении.
+  Тест `tests/android/icons.test.ts` (6), `verify:dist` и `dist.test.ts`
+  дополнительно проверяют отсутствие `art-source/`/`release/` в `dist/`.
+- **Системная кнопка «Назад»** (`src/native/back-button.ts` +
+  `src/render/app.ts`): чистый `resolveBackAction` (оверлей → закрыть;
+  игра → пауза; пауза/результаты → меню; меню на не-«Игра» вкладке →
+  «Игра»; корневая вкладка «Игра» без оверлеев → сворачивание/выход),
+  `BackButtonController` вешает `App.addListener('backButton', ...)` только
+  при `Capacitor.isNativePlatform()` через динамический импорт и `try/catch`,
+  снимает listener в `destroy()`, в браузере — no-op. Тесты
+  `tests/native/back-button.test.ts` (6).
+- **Haptics-native** (`src/audio/haptics.ts`, `src/native/haptics.ts`):
+  `Haptics` получил опциональный `nativeVibrate` (приоритет нативного
+  `@capacitor/haptics` `impact` + `vibrate`, fallback на `navigator.vibrate`
+  при false/ошибке/недоступности); `attachNativeHaptics` подключается
+  динамическим импортом только на нативной платформе, в браузере/тестах
+  поведение не меняется. Тесты: +4 в `tests/audio/haptics.test.ts`,
+  `tests/native/haptics.test.ts` (2).
+- **Локальная сборка APK**: в окружении только OpenJDK 11 и нет Android SDK
+  (AGP 8.7.2 требует JDK 17); Gradle wrapper 8.11.1 скачался, но
+  `./gradlew assembleDebug --no-daemon` дошёл до `Evaluating root project
+  'android'` и завершался по таймауту (75/120/180 с), APK не создан.
+  Подробности и команды — `docs/android-api.md`. OTA-логика/UI (`src/updater/`)
+  и GitHub Actions — этапы 6Б/6В.
+- **Проверки 6А**: `typecheck` exit 0; `test:run` — 59 файлов, 493 теста,
+  все зелёные; `build` успешно; `verify:dist` успех; `cap sync android`
+  успех.
+
 ## Тесты и производительность
 
 - **474 unit-теста** (56 файлов; `npm run test:run` — 471 passed + 3 skipped
@@ -977,9 +1038,13 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   см. `reports/stage5c2/STRESS-REPORT.md` и `docs/e2e-api.md`.
 - Отдельно остаётся счётчик комбо для готового звука `combo` (хук
   `AudioEngine.play('combo', { value })` уже есть).
-- **6**: OTA-обновления через GitHub (`src/updater/`,
-  `@capgo/capacitor-updater`, `manifest.json`), Capacitor APK, Android-иконки,
-  Android Back, Release Gate. Сейчас в UI только слот «Обновления» и хук
+- **6А сделано**: Capacitor 7 Android-проект, Android-иконки с safe-padding,
+  `INTERNET`, кнопка «Назад» (`@capacitor/app`), нативный Haptics
+  (`@capacitor/haptics`), конфиг `CapacitorUpdater.autoUpdate=false` — см.
+  `docs/android-api.md`. Локальный APK на JDK 11/без Android SDK не собран.
+- **6Б/6В остаётся**: OTA-обновления через GitHub (`src/updater/`,
+  `@capgo/capacitor-updater`, `manifest.json`), облачная сборка APK и
+  GitHub Actions, Release Gate. Сейчас в UI только слот «Обновления» и хук
   `onCheckUpdates` без сетевых запросов и без реализации OTA.
 - Вкладка «Создатель проекта» использует `emblem-512.webp` (отдельного фото
   `artem-kuzmin.*` в ассетах нет); статистика живая из `creatorStats`.

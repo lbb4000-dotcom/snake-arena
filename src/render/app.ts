@@ -59,6 +59,8 @@ import { AutoFpsGovernor, initialQualityIndex } from './quality';
 import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
+import { BackButtonController } from '../native/back-button';
+import { attachNativeHaptics } from '../native/haptics';
 
 export { APP_VERSION } from '../version';
 export const DEFAULT_SEED = 20261214;
@@ -593,6 +595,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       muted: saveData.settings.mute,
     });
     const haptics = new Haptics({ enabled: saveData.settings.vibration });
+    void attachNativeHaptics(haptics);
     const unlockAudio = (): void => {
       audio.unlock();
     };
@@ -950,6 +953,35 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       updateChrome();
     };
 
+
+    const backController = new BackButtonController(
+      () => ({
+        screen: screen.current,
+        menuOpen: menu.isOpen,
+        menuTab: menu.activeTab,
+        overlayOpen: garage.isOpen || settings.isOpen,
+      }),
+      (action) => {
+        switch (action) {
+          case 'pause':
+            if (!frozen && !isShowcaseUi && screen.playing) pauseGame();
+            break;
+          case 'closeOverlay':
+            if (garage.isOpen) garage.close();
+            if (settings.isOpen) settings.close();
+            break;
+          case 'showMenu':
+            goToMenu();
+            break;
+          case 'gameTab':
+            if (garage.isOpen) garage.close();
+            if (settings.isOpen) settings.close();
+            menu.showTab('game');
+            break;
+        }
+      },
+    );
+    void backController.attach();
 
     const onSignal: SignalVisitor = (kind, _x, _y, value) => {
       audio.play(SIGNAL_SOUND[kind], { value });
@@ -1486,6 +1518,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       getSave: () => session.data,
       destroy: () => {
         destroyed = true;
+        backController.detach();
         if (debugApi !== null && window.__snakeArenaDebug === debugApi) {
           delete window.__snakeArenaDebug;
         }
