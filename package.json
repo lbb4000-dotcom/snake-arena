@@ -12,6 +12,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "verify:dist": "node scripts/verify-dist.mjs",
+    "verify:workflow": "node scripts/verify-workflow.mjs",
     "e2e": "node scripts/e2e-cdp.mjs",
     "e2e:stress": "node scripts/stress-cdp.mjs",
     "bench": "vitest bench --run",
@@ -24,7 +25,8 @@
     "@types/node": "^22.10.2",
     "typescript": "^5.6.3",
     "vite": "^6.0.5",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
     "@capacitor/app": "^7.1.2",

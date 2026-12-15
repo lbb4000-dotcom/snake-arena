@@ -1,0 +1,140 @@
+# Release workflow этапа 6В: теги v* и ручной запуск (workflow_dispatch).
+# - web:   тесты, сборка, OTA-manifest, dist.zip, E2E, публикация на GitHub Pages.
+# - deploy: GitHub Pages (github-pages environment).
+# - android: облачная сборка app-debug.apk (JDK 21 + Android SDK), артефакт
+#   всегда, при теге v* — прикрепление APK к GitHub Release.
+# Секреты: только ${{ secrets.GITHUB_TOKEN }} (никаких захардкоженных токенов).
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  web:
+    name: Web — тесты, OTA, E2E, Pages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Типизация
+        run: npm run typecheck
+
+      - name: Unit-тесты
+        run: npm run test:run
+
+      - name: Сборка production-бандла
+        run: npm run build
+
+      - name: Проверка артефактов dist
+        run: npm run verify:dist
+
+      - name: Генерация manifest.json
+        run: node scripts/generate-manifest.mjs --out dist/manifest.json
+
+      - name: Архив dist.zip (index.html в корне)
+        run: cd dist && zip -r ../dist.zip .
+
+      - name: Проверка корня dist.zip
+        run: |
+          unzip -l dist.zip index.html
+          unzip -l dist.zip manifest.json
+
+      - name: dist.zip для GitHub Pages (рядом со статикой)
+        run: cp dist.zip dist/dist.zip
+
+      - name: E2E (headless Chrome)
+        run: npm run e2e
+
+      - name: Артефакт GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: GitHub Pages
+    needs: web
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Деплой на GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  android:
+    name: Android — app-debug.apk + Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Сборка production-бандла
+        run: npm run build
+
+      - name: Синхронизация Capacitor
+        run: npx cap sync android
+
+      - name: Сборка APK (debug)
+        run: cd android && ./gradlew assembleDebug --no-daemon
+
+      - name: Загрузка APK-артефакта (всегда)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snake-arena-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+
+      - name: GitHub Release (тег v*)
+        if: startsWith(github.ref, 'refs/tags/v') && success()
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          generate_release_notes: true
+          body: |
+            ## Snake Arena ${{ github.ref_name }}
+
+            - Веб-сборка, OTA-манифест и `dist.zip` опубликованы на GitHub Pages.
+            - APK (debug) — во вложениях релиза.
