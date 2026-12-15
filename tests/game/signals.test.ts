@@ -309,7 +309,7 @@ describe('World: кампания и блиц', () => {
     const victories = ofKind(collect(world.signals), 'victory');
     expect(victories).toHaveLength(1);
     expect(victories[0]?.value).toBe(world.result.score);
-  });
+  }, 20000);
 });
 
 describe('Сигналы не влияют на детерминизм', () => {

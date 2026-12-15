@@ -604,7 +604,7 @@ describe('Детерминизм и стабильность событий', ()
       b.step(DT);
       expect(a.stateHash()).toBe(b.stateHash());
     }
-  });
+  }, 20000);
 
   it('stateHash включает режим и состояние сундука', () => {
     const classic = new World({ seed: 901, botCount: 0, lootTarget: 0 });

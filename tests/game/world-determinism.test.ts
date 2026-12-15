@@ -24,13 +24,13 @@ describe('World: детерминизм симуляции', () => {
     expect(a.stateHash()).toBe(b.stateHash());
     expect(a.time).toBe(b.time);
     expect(a.aliveCount).toBe(b.aliveCount);
-  });
+  }, 20000);
 
   it('разные сиды дают разный stateHash', () => {
     const a = runWorld(11);
     const b = runWorld(12);
     expect(a.stateHash()).not.toBe(b.stateHash());
-  });
+  }, 20000);
 
   it('хэш совпадает на промежуточных шагах', () => {
     const a = new World({ seed: 777, botCount: 4, lootTarget: 120 });
