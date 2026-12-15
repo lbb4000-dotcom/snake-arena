@@ -1,4 +1,9 @@
-# E2E API этапов 5В-1/5В-2 — CDP-харнесс, отладочный API, сценарии и стресс
+# E2E API этапов 5В-1/5В-2/6Б — CDP-харнесс, отладочный API, сценарии и стресс
+
+Этап 6Б добавляет сценарий `09-updates` (OTA-UI: тихая проверка manifest.json
+при заблокированном `lbb4000-dotcom.github.io`, плашка «Доступна версия
+1.1.0», прогресс, настройки с версией/списком пакетов/откатом, debug-хуки
+`__snakeArenaDebug.updates`, скриншот `reports/stage6b/update-banner.png`).
 
 Этап 5В-1 добавляет сквозной E2E-прогон в headless Google Chrome через
 Chrome DevTools Protocol (CDP) без внешних зависимостей: только встроенные
@@ -15,13 +20,15 @@ Classic/Blitz/Campaign, ландшафт и скриншоты. Этап 5В-2 �
 
 | Файл | Назначение |
 | --- | --- |
-| `src/render/app.ts` | отладочный API `window.__snakeArenaDebug` (только при `?e2e=1`), типы `SnakeArenaDebug`/`DebugState`/`DebugStressState`, хук `updateSimulation` для `advance`, режим `?stress=1` |
-| `scripts/e2e-cdp.mjs` | харнесс 5В-1: сборка при необходимости, `vite preview`, Chrome, CDP-клиент на `WebSocket`, сценарии, отчёты, очистка |
-| `scripts/stress-cdp.mjs` | харнесс 5В-2: сборка (`npm run build`), `vite preview :4176 --strictPort`, Chrome, CPU 4x, in-page rAF-сборщик и sendBeacon-телеметрия, CDP-метрики памяти до/после, скриншот, отчёты, очистка |
+| `src/render/app.ts` | отладочный API `window.__snakeArenaDebug` (только при `?e2e=1`), типы `SnakeArenaDebug`/`DebugState`/`DebugStressState`/`DebugUpdatesApi`, хук `updateSimulation` для `advance`, режим `?stress=1`, вызов `notifyAppReady()` и тихая проверка OTA после первого кадра |
+| `src/ui/updates.ts` | `UpdatesController`/`UpdatesSlot` (меню и настройки), `UpdatesDebugSnapshot` для `__snakeArenaDebug.updates` |
+| `scripts/e2e-cdp.mjs` | харнесс 5В-1/6Б: сборка при необходимости, `vite preview`, Chrome, CDP-клиент на `WebSocket`, `Network.setBlockedURLs` для `*lbb4000-dotcom.github.io*`, журнал `window.__e2eFetches`, сценарии 01–09, отчёты, очистка |
+| `scripts/stress-cdp.mjs` | харнесс 5В-2: сборка (`npm run build`), `vite preview :4176 --strictPort`, Chrome, блокировка `*lbb4000-dotcom.github.io*` для изоляции от внешней сети, CPU 4x, in-page rAF-сборщик и sendBeacon-телеметрия, CDP-метрики памяти до/после, скриншот, отчёты, очистка |
 | `package.json` | скрипты `npm run e2e` → `node scripts/e2e-cdp.mjs`, `npm run e2e:stress` → `node scripts/stress-cdp.mjs` |
 | `reports/stage5c/e2e.json` | машиночитаемые результаты: окружение, сценарии, проверки, метрики, скриншоты, ошибки |
 | `reports/stage5c/E2E-REPORT.md` | человекочитаемый отчёт: таблица сценариев, фактические значения, время, проверки, скриншоты |
 | `reports/stage5c/*.png` | `menu-portrait.png`, `creator-portrait.png`, `game-landscape-touch.png`; при падении — `fail-<id>.png` |
+| `reports/stage6b/update-banner.png` | скриншот сценария 09: плашка «Доступна версия 1.1.0 — changelog» с «Обновить»/«Позже» (390×844) |
 | `reports/stage5c2/stress.json` | машиночитаемые результаты стресса: окружение, сцена, кадры, Auto-FPS, память, сущности, проверки, ошибки |
 | `reports/stage5c2/STRESS-REPORT.md` | человекочитаемый стресс-отчёт: фактические числа, таблицы, ограничения |
 | `reports/stage5c2/stress.png` | скриншот стресс-сцены 390×844 (Pillow > 20 цветов) |
@@ -52,12 +59,17 @@ npm run e2e
    профиль создаётся через `mkdtemp` в `os.tmpdir()`.
 4. **CDP.** Страница берётся из `GET /json/list` (`type: "page"`),
    подключение — по её `webSocketDebuggerUrl`. Включаются `Page.enable`,
-   `Runtime.enable`, `Log.enable`; перехватываются `Runtime.exceptionThrown`,
-   `Log.entryAdded` (уровень `error`) и `Runtime.consoleAPICalled` (`error`).
-   Дополнительно через `Page.addScriptToEvaluateOnNewDocument` ставится
-   слушатель `window.__e2eErrors` (`error`, `unhandledrejection`) и очистка
-   `localStorage` для служебного параметра `e2eClear=1` (используется
-   харнессом для чистого старта сценария до загрузки модуля приложения).
+   `Runtime.enable`, `Log.enable`, `Network.enable`; перехватываются
+   `Runtime.exceptionThrown`, `Log.entryAdded` (уровень `error`) и
+   `Runtime.consoleAPICalled` (`error`). Внешняя сеть изолирована:
+   `Network.setBlockedURLs({ urls: ['*lbb4000-dotcom.github.io*'] })` (также и в
+   `stress-cdp.mjs`). Через `Page.addScriptToEvaluateOnNewDocument` ставятся
+   слушатель `window.__e2eErrors` (`error`, `unhandledrejection`), журнал
+   `window.__e2eFetches` (тонкая обёртка над `fetch`: записывает URL до вызова
+   оригинала; приложение использует её только для единственного запроса
+   manifest.json) и очистка `localStorage` для служебного параметра
+   `e2eClear=1` (используется харнессом для чистого старта сценария до загрузки
+   модуля приложения).
 5. **Эмуляция.** На каждый сценарий:
    `Emulation.setDeviceMetricsOverride` (`390×844` или `844×390`,
    `deviceScaleFactor: 2`, `mobile: true`, ориентация) и
@@ -112,6 +124,10 @@ npm run e2e
 | `openTab('game' \| 'garage' \| 'settings' \| 'creator')` | переключает вкладку меню (вне меню — только если экран `menu`); `garage`/`settings` дополнительно открывают соответствующий оверлей |
 | `openPause()` | вызывает `pauseGame()` (если экран `playing`); возвращает `pause.isOpen` |
 | `openGarage()` | открывает `GarageOverlay`; возвращает `garage.isOpen` |
+| `updates.simulate(manifest?)` | OTA debug-хук (6Б): показать состояние `available` без сети; принимает полный или частичный манифест (по умолчанию `version: '1.1.0'`, `url: DIST_ZIP_URL`), возвращает `boolean` |
+| `updates.setStatus(kind, payload?)` | OTA debug-хук (6Б): принудительно выставить `idle/checking/none/offline/invalid/blocked/available/unsupported/error/downloading/applying` (для `downloading`/`applying` — объект с `version`/`percent`), возвращает `boolean` |
+| `updates.status()` | снимок OTA-состояния: `{ kind, percent, version, changelog, reason, support, listStatus, bundles, actionMessage }` |
+| `updates.check()` | запустить тихую проверку манифеста (тот же путь, что кнопка «Проверить обновления», без ожидания результата) |
 
 Снимок `state()`:
 
@@ -180,6 +196,7 @@ npm run e2e
 | 06 | Экономика и гараж | `spawnCoinsAhead(700)` → все 700 собраны движением, `save.coins` вырос ровно на 700 (сверка с сигналами); гараж из паузы: кнопка «Стартовая длина» 100 и скин `common-ember` 300; покупки: списано 400, уровень `startLength = 1`, скин в `unlockedSkins`, DOM обновился, баланс 300; запись в `localStorage`; reload → баланс/апгрейд/скин и шапка меню сохранились; после reload новый забег, два последовательных «Заново» → новые `runId`, `stats.runs` +1 за рестарт, монеты/награды не удваиваются |
 | 07 | Режимы Classic/Blitz/Campaign | Режимы стартуют с замороженным rAF (`freeze()` до тапа по карточке). Blitz: проверка, что до драйвера `worldTime`/`timeLeft` не меняются; таймер `~180` и убывает на `advance(0.5)`; синхронный драйвер включает `setPlayerInvulnerable(true)`, подкладывает монеты по курсу и дожидается сигналов `coin` (счёт не зависит от случайной гибели/сбора), затем `advance` до ~181 с → `finished`, `timeLeft=0`, `result.score > 0`, собранные монеты > 0, `best.blitzScore = result.score`, `stats.runs` +1, `lastRunId` записан, runId сброшен; `setPlayerInvulnerable(false)`; дополнительный `advance(2)` не меняет запись; «Заново» в Blitz → новый забег, таймер снова ~180, статистика не растёт. Campaign: старт уровня 1 (collect, цель 400, 3 жизни); 10 кристаллов через `spawnCrystalsAhead` → масса ≥ 400, фаза `siren`; через 2 с — `boss` (`iron-ram`, armor 3); рестарт в бою → collect уровня 1, `stats.runs` +1, наград без сигналов нет; повторный выход на босса; увод змейки от босса к стене → 3 смерти → `defeat`, `lives=0`, `runId=null`, `lastRunId` записан, `stats.runs` +1, наград без сигналов нет; рестарт после поражения → collect уровня 1, `stats.runs` не меняется, новых наград нет. Classic: старт, сбор монет, «Заново» → новый `runId`, `stats.runs` +1, монеты не удваиваются |
 | 08 | Ландшафт и скриншоты | портрет `390×844`: меню на вкладке «Игра», нет горизонтального скролла (`scrollWidth <= innerWidth` у html/body/#app), скриншот `menu-portrait.png`; ландшафт `844×390`: меню и игра без горизонтального скролла; Classic; BOOST (104×104, справа внизу) и пауза (48×48) видны в пределах экрана; джойстик активен в поле; скриншот `game-landscape-touch.png` с активным джойстиком; после отпускания управление снято |
+| 09 | OTA-UI (6Б) | `Network.setBlockedURLs` для `*lbb4000-dotcom.github.io*`; `__snakeArenaDebug.updates` (`simulate`/`setStatus`/`status`/`check`) доступен; тихая стартовая проверка и ручной клик «Проверить обновления» в меню и настройках дают тихий `offline` за ≤ 4 с, без uncaught-ошибок/`unhandledrejection`; журнал `__e2eFetches` — ровно 3 запроса `manifest.json`, других внешних запросов нет; состояния `none`/`blocked`/`error`/`offline` через debug-хук; `simulate({version:'1.1.0', changelog})` показывает плашку «Доступна версия 1.1.0 — Новые бонусы и оптимизация» с «Обновить»/«Позже» в пределах экрана, скриншот `reports/stage6b/update-banner.png`; «Позже» скрывает плашку в обоих слотах и сохраняет скрытие при смене вкладок; в настройках раздел «Обновления / Версия», версия `1.0.0`, пометка «Доступно в приложении», список «Сохранённые пакеты» с заглушкой, disabled-кнопки «Откатиться на предыдущую версию»/«Сбросить к базовой версии из APK» (клики ничего не ломают); прогресс `downloading` 42% (статус, плашка, полоса, метка, disabled-кнопки) и `applying` 100%; в браузере «Обновить» → тихий `unsupported` («Доступно в приложении») без сетевых запросов |
 
 Скриншоты снимаются `Page.captureScreenshot` с `clip: { x: 0, y: 0, width,
 height, scale: 0.5 }` при `deviceScaleFactor: 2`, поэтому PNG получаются в
@@ -318,24 +335,34 @@ Nodes 554→554, Documents 1→1; page-side heap после GC за финаль
   наград; победа над боссом и начисление +100 за уровень покрыты unit-тестами
   `recordRun`/`Session` (идемпотентность по `runId`), в E2E-сценарий 07 не
   входит.
-- OTA-логики нет: слот «Обновления» — заглушка без сети (этап 6).
+- OTA-логика этапа 6Б реализована (`src/updater/`, `src/ui/updates.ts`, `docs/updater-api.md`): в браузере/без нативного плагина нативные действия дают `unsupported`, поэтому кнопки отката/сброса в сценарии 09 проверяются disabled; реальные download/set/reload/reset проверяются unit-тестами с фейковым адаптером. GitHub Actions и публикация на Pages — этап 6В (отложено).
 
 ## Тесты
 
-- Unit-тесты: **474 теста в 56 файлах** (`npm run test:run` после
-  `npm run build` — 474 passed; без `dist/` 3 dist-теста пропускаются).
-  Новый `tests/ui/pause-overlay.test.ts` (3 теста) проверяет, что тап по фону
-  `PauseOverlay` вызывает `onResume`/`onUiClick`, а не молча закрывает оверлей,
-  и что клик по `.pause-panel` фоном не считается.
-  В 5В-2 тяжёлым тестам выставлены явные таймауты 20000 мс
-  (`signals.test.ts` — блиц-финиш 3600 шагов; `events.test.ts` — 900 шагов
-  с хешированием; `world-determinism.test.ts` — 2×600 шагов 15 ботов + 520
-  лута); ассерты не менялись.
-- E2E: **8 сценариев, 119 проверок** (`npm run e2e`), фактические значения и
-  время — в `reports/stage5c/E2E-REPORT.md` и `reports/stage5c/e2e.json`.
-  Сценарии 03/04/06/07 стартуют с замороженным rAF, сценарий 05 замораживает
-  его на время синхронного сбора 30 монет; полный прогон проверен тремя
-  последовательными запусками подряд (все 8/8, exit 0).
-- Стресс 5В-2: **20/20 проверок** (`npm run e2e:stress`, exit 0), фактические
-  числа — в `reports/stage5c2/STRESS-REPORT.md` и `reports/stage5c2/stress.json`.
+- Unit-тесты 6Б: **69 новых тестов в 6 файлах** `tests/updater/*`:
+  `semver.test.ts` (8: разбор, prerelease/build, сравнение, ошибки),
+  `manifest.test.ts` (6: валидный объект/JSON, нет `url`, `http://` и
+  относительный url, не-объекты, неверные типы), `state.test.ts` (7: переходы
+  машины состояний, «Позже», недопустимые переходы),
+  `service.test.ts` (22: `check` available/none/blocked/offline/invalid/
+  timeout с коротким таймаутом, `downloadAndApply` с прогрессом и ошибками,
+  `listBundles`/`rollbackPrevious`/`resetToBuiltin`, `notifyAppReady` ровно
+  один раз на native и no-op в браузере), `native.test.ts` (6: динамический
+  загрузчик, `addListener('download')` и снятие слушателя, ошибки, модульные
+  обёртки), `ui.test.ts` (20: контроллер, debug-хуки, состояния слотов меню и
+  настроек, браузерная пометка/disabled, откат/reset, destroy).
+- Всего unit-тестов: **65 файлов, 562 теста** (`npm run test:run` — 562
+  passed, exit 0; прежние 493 теста зелёные без изменений). Тяжёлым тестам
+  5В-2 выставлены явные таймауты 20000 мс; ассерты не менялись.
+- E2E: **9 сценариев, 164 проверки** (`npm run e2e`, exit 0), включая новый
+  `09-updates` (45 проверок): фактические значения и время — в
+  `reports/stage5c/E2E-REPORT.md` и `reports/stage5c/e2e.json`, скриншот
+  `reports/stage6b/update-banner.png` (390×844). Внешний `github.io`
+  блокируется `Network.setBlockedURLs`; `__e2eFetches` фиксирует ровно 3
+  запроса manifest.json за сценарий. Сценарии 03/04/06/07 стартуют с
+  замороженным rAF, сценарий 05 замораживает его на время синхронного сбора
+  30 монет.
+- Стресс 5В-2: **20/20 проверок** (`npm run e2e:stress`, exit 0; внешний
+  `github.io` также блокируется для изоляции), фактические числа — в
+  `reports/stage5c2/STRESS-REPORT.md` и `reports/stage5c2/stress.json`.
 

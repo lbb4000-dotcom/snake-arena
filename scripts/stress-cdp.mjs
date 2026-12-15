@@ -1340,6 +1340,10 @@ async function main() {
     await client.send('Page.enable');
     await client.send('Runtime.enable');
     await client.send('Log.enable');
+    // Изоляция от внешней сети: OTA-манифест на github.io блокируется, как в e2e-cdp.mjs,
+    // чтобы стресс-замер не зависел от CORS/доступности внешнего хоста и не писал ошибок в консоль.
+    await client.send('Network.enable');
+    await client.send('Network.setBlockedURLs', { urls: ['*lbb4000-dotcom.github.io*'] });
     await client.send('Performance.enable');
     await client.send('HeapProfiler.enable');
     await client.send('Page.addScriptToEvaluateOnNewDocument', {

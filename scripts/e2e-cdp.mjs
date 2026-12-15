@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const REPORTS_DIR = join(ROOT, 'reports', 'stage5c');
+const STAGE6B_REPORTS_DIR = join(ROOT, 'reports', 'stage6b');
 const DIST_DIR = join(ROOT, 'dist');
 const VITE_BIN = join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 const CHROME_BIN = process.env.CHROME_PATH || 'google-chrome';
@@ -583,7 +584,7 @@ class Runner {
     }
   }
 
-  async screenshot(fileName, width = this.currentViewport.width, height = this.currentViewport.height) {
+  async screenshot(fileName, width = this.currentViewport.width, height = this.currentViewport.height, dir = REPORTS_DIR) {
     try {
       await this.evaluate(
         'document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true',
@@ -599,7 +600,7 @@ class Runner {
       clip: { x: 0, y: 0, width, height, scale: SCREENSHOT_SCALE },
     });
     const buffer = Buffer.from(response.data, 'base64');
-    const filePath = join(REPORTS_DIR, fileName);
+    const filePath = join(dir, fileName);
     mkdirSync(dirname(filePath), { recursive: true });
     writeFileSync(filePath, buffer);
     const info = {
@@ -997,6 +998,13 @@ async function scenarioCreator(r, t) {
     { label: 'Уровень 1/6', fill: '16.67%' },
   );
 
+  await r.waitFor(
+    'тихая стартовая проверка OTA завершилась без сети',
+    `window.__snakeArenaDebug && window.__snakeArenaDebug.updates ? window.__snakeArenaDebug.updates.status() : null`,
+    (value) => value !== null && (value.kind === 'offline' || value.kind === 'none'),
+    4500,
+    50,
+  );
   const ota = await r.evaluate(
     `(() => { const slots = [...document.querySelectorAll('.updates-slot')]; ` +
       `const buttons = [...document.querySelectorAll('.updates-slot-button')]; ` +
@@ -1010,18 +1018,18 @@ async function scenarioCreator(r, t) {
     ota.slots >= 1 &&
       ota.buttons >= 1 &&
       ota.buttonTexts.includes('Проверить обновления') &&
-      ota.statuses.includes('Обновлений нет · проверка появится позже'),
+      ota.statuses.includes('Нет сети — обновления недоступны'),
     ota,
-    { slots: '>=1', buttons: '>=1', buttonText: 'Проверить обновления', status: 'Обновлений нет · проверка появится позже' },
+    { slots: '>=1', buttons: '>=1', buttonText: 'Проверить обновления', status: 'Нет сети — обновления недоступны' },
   );
   t.check(
     'state().updateSlot описывает слот OTA',
     creatorState.updateSlot.present === true &&
       creatorState.updateSlot.buttonText === 'Проверить обновления' &&
-      creatorState.updateSlot.status === 'Обновлений нет · проверка появится позже' &&
-      creatorState.updateSlot.version === 'Версия 0.5.0',
+      creatorState.updateSlot.status === 'Нет сети — обновления недоступны' &&
+      creatorState.updateSlot.version === 'Версия 1.0.0',
     creatorState.updateSlot,
-    { present: true, buttonText: 'Проверить обновления', status: 'Обновлений нет · проверка появится позже', version: 'Версия 0.5.0' },
+    { present: true, buttonText: 'Проверить обновления', status: 'Нет сети — обновления недоступны', version: 'Версия 1.0.0' },
   );
 
   const creatorShot = await r.screenshot('creator-portrait.png', VIEWPORT_PORTRAIT.width, VIEWPORT_PORTRAIT.height);
@@ -1082,15 +1090,19 @@ async function scenarioCreator(r, t) {
     { present: true, visible: true, buttonText: 'Проверить обновления' },
   );
   await r.tapSelector('.settings-overlay .updates-slot-button');
-  const otaAfterClick = await r.evaluate(
+  const otaAfterClick = await r.waitFor(
+    'ручная проверка OTA в настройках: тихий offline',
     `(() => { const status = document.querySelector('.settings-overlay .updates-slot-status'); ` +
       `return status ? status.textContent.trim() : null; })()`,
+    (value) => value === 'Нет сети — обновления недоступны',
+    4000,
+    40,
   );
   t.check(
-    'кнопка OTA-заглушки отвечает статусом без сети',
-    otaAfterClick === 'Обновлений нет · проверка появится позже',
+    'кнопка OTA в настройках отвечает тихим статусом без сети',
+    otaAfterClick === 'Нет сети — обновления недоступны',
     otaAfterClick,
-    'Обновлений нет · проверка появится позже',
+    'Нет сети — обновления недоступны',
   );
   await r.tapSelector('.settings-close');
   await r.waitState('закрытие настроек', (state) => !state.settingsOpen);
@@ -2772,6 +2784,646 @@ async function scenarioLandscape(r, t) {
   });
 }
 
+async function scenarioUpdates(r, t) {
+  await r.setViewport(VIEWPORT_PORTRAIT.width, VIEWPORT_PORTRAIT.height);
+  await r.cdp.send('Network.enable');
+  await r.cdp.send('Network.setBlockedURLs', { urls: ['*lbb4000-dotcom.github.io*'] });
+  const MANIFEST_URL = 'https://lbb4000-dotcom.github.io/snake-arena/manifest.json';
+  const remoteRequests = [];
+  const offNetwork = r.cdp.on('Network.requestWillBeSent', (params) => {
+    const url = params && params.request && typeof params.request.url === 'string' ? params.request.url : '';
+    if (/^https?:\/\//.test(url) && !url.startsWith(r.baseUrl)) remoteRequests.push(url);
+  });
+  const readSlot = (selector) =>
+    `(() => { const slot = document.querySelector(${JSON.stringify(selector)}); if (!slot) return null; ` +
+    `const rect = slot.getBoundingClientRect(); ` +
+    `const q = (cls) => slot.querySelector('.' + cls); ` +
+    `const info = (el) => el ? { hidden: el.hidden === true, disabled: el.disabled === true, ` +
+    `text: (el.textContent || '').trim(), visible: el.offsetParent !== null && ` +
+    `el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0, ` +
+    `rect: (() => { const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })() } : null; ` +
+    `const banner = q('updates-banner'); const progress = q('updates-progress'); const fill = q('updates-progress-fill'); ` +
+    `const bannerTextEl = q('updates-banner-text'); const progressLabelEl = q('updates-progress-label'); ` +
+    `const statusEl = q('updates-slot-status'); const versionEl = q('updates-slot-version'); ` +
+    `const titleEl = q('updates-bundles-title'); const actionEl = q('updates-action-status'); ` +
+    `return { slotVisible: slot.offsetParent !== null && rect.width > 0 && rect.height > 0, ` +
+    `slotRect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) }, ` +
+    `status: statusEl ? statusEl.textContent.trim() : '', version: versionEl ? versionEl.textContent.trim() : '', ` +
+    `banner: info(banner), bannerText: bannerTextEl ? bannerTextEl.textContent.trim() : '', ` +
+    `progress: info(progress), progressLabel: progressLabelEl ? progressLabelEl.textContent.trim() : '', ` +
+    `fillWidth: fill ? fill.style.width : null, update: info(q('updates-update-button')), ` +
+    `later: info(q('updates-later-button')), check: info(q('updates-slot-button')), ` +
+    `note: info(q('updates-native-note')), rollback: info(q('updates-rollback-button')), ` +
+    `reset: info(q('updates-reset-button')), action: info(actionEl), ` +
+    `bundlesTitle: titleEl ? titleEl.textContent.trim() : '', bundlesEmpty: info(q('updates-bundles-empty')), ` +
+    `bundles: [...slot.querySelectorAll('.updates-bundle')].map((el) => ({ ` +
+    `version: ((el.querySelector('.updates-bundle-version') || {}).textContent || '').trim(), ` +
+    `status: ((el.querySelector('.updates-bundle-status') || {}).textContent || '').trim() })) }; })()`;
+
+  try {
+    const initial = await r.openApp('/?skipSplash=1&e2e=1', {
+      clearStorage: true,
+      width: VIEWPORT_PORTRAIT.width,
+      height: VIEWPORT_PORTRAIT.height,
+    });
+    t.check(
+      '09: меню открыто на вкладке «Игра»',
+      initial.phase === 'menu' && initial.menuOpen && initial.tab === 'game',
+      { phase: initial.phase, menuOpen: initial.menuOpen, tab: initial.tab },
+      { phase: 'menu', menuOpen: true, tab: 'game' },
+    );
+
+    const api = await r.evaluate(
+      `(() => { const d = window.__snakeArenaDebug; if (!d || !d.updates) return null; ` +
+        `const u = d.updates; return { methods: ['simulate', 'setStatus', 'status', 'check'].filter((m) => typeof u[m] === 'function'), ` +
+        `snapshot: u.status() }; })()`,
+    );
+    t.check(
+      '09: debug-хук updates доступен (simulate/setStatus/status/check)',
+      api !== null && api.methods.length === 4 && api.snapshot !== null,
+      api,
+      { methods: ['simulate', 'setStatus', 'status', 'check'] },
+    );
+
+    const startupStart = Date.now();
+    const startup = await r.waitFor(
+      'тихая стартовая проверка завершилась тихим offline',
+      `window.__snakeArenaDebug.updates.status()`,
+      (value) => value !== null && value.kind === 'offline',
+      4000,
+      40,
+    );
+    const startupMs = Date.now() - startupStart;
+    t.check(
+      '09: тихая проверка на старте при заблокированном github.io → offline без ошибок',
+      startup.kind === 'offline' && startupMs <= 4000,
+      { kind: startup.kind, startupMs },
+      { kind: 'offline', startupMs: '<=4000' },
+    );
+
+    const startupErrors = await r.evaluate(
+      'Array.isArray(window.__e2eErrors) ? window.__e2eErrors.slice() : []',
+    );
+    t.check(
+      '09: после стартовой проверки нет uncaught/unhandledrejection',
+      Array.isArray(startupErrors) && startupErrors.length === 0,
+      startupErrors,
+      [],
+    );
+
+    const fetchesAfterStartup = await r.evaluate('window.__e2eFetches.slice()');
+    t.check(
+      '09: стартовая проверка сделала ровно один fetch manifest.json (блокируется сетью)',
+      fetchesAfterStartup.length === 1 && fetchesAfterStartup[0] === MANIFEST_URL,
+      fetchesAfterStartup,
+      [MANIFEST_URL],
+    );
+
+    const menuSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    const menuFooterVersion = await r.evaluate(
+      `(() => { const el = document.querySelector('.menu-version'); return el ? el.textContent.trim() : null; })()`,
+    );
+    t.check(
+      '09: слот в меню виден, показывает версию 1.0.0 (и футер тоже)',
+      menuSlot !== null &&
+        menuSlot.slotVisible === true &&
+        menuSlot.version === 'Версия 1.0.0' &&
+        menuFooterVersion === 'Версия 1.0.0',
+      { slot: menuSlot, footer: menuFooterVersion },
+      { visible: true, version: 'Версия 1.0.0', footer: 'Версия 1.0.0' },
+    );
+    t.check(
+      '09: меню после старта — тихий offline-статус и кнопка «Проверить обновления»',
+      menuSlot !== null &&
+        menuSlot.status === 'Нет сети — обновления недоступны' &&
+        menuSlot.check !== null &&
+        menuSlot.check.text === 'Проверить обновления' &&
+        menuSlot.check.disabled === false &&
+        menuSlot.check.visible === true,
+      menuSlot && { status: menuSlot.status, check: menuSlot.check },
+      { status: 'Нет сети — обновления недоступны', check: 'Проверить обновления (enabled)' },
+    );
+    t.check(
+      '09: плашка обновления в меню скрыта в offline-состоянии',
+      menuSlot !== null &&
+        menuSlot.banner !== null &&
+        menuSlot.banner.hidden === true &&
+        menuSlot.banner.visible === false &&
+        menuSlot.update !== null &&
+        menuSlot.update.hidden === true &&
+        menuSlot.later !== null &&
+        menuSlot.later.hidden === true,
+      menuSlot && { banner: menuSlot.banner, update: menuSlot.update, later: menuSlot.later },
+      { bannerHidden: true, updateHidden: true, laterHidden: true },
+    );
+
+    const menuCheckStart = Date.now();
+    await r.tapSelector('.menu-overlay .updates-slot-button');
+    const menuCheck = await r.waitFor(
+      'ручная проверка из меню завершилась offline и сделала fetch',
+      `(() => { const s = window.__snakeArenaDebug.updates.status(); return { kind: s.kind, fetches: window.__e2eFetches.length }; })()`,
+      (value) => value !== null && value.kind === 'offline' && value.fetches >= 2,
+      4000,
+      25,
+    );
+    const menuCheckMs = Date.now() - menuCheckStart;
+    t.check(
+      '09: клик «Проверить обновления» в меню → offline за ≤4 с',
+      menuCheck.kind === 'offline' && menuCheckMs <= 4000,
+      { ...menuCheck, menuCheckMs },
+      { kind: 'offline', menuCheckMs: '<=4000' },
+    );
+    const fetchesAfterMenu = await r.evaluate('window.__e2eFetches.slice()');
+    t.check(
+      '09: ручная проверка из меню запросила manifest.json (второй fetch)',
+      fetchesAfterMenu.length === 2 && fetchesAfterMenu[1] === MANIFEST_URL,
+      fetchesAfterMenu,
+      [MANIFEST_URL, MANIFEST_URL],
+    );
+    const menuAfterCheck = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: после клика статус тихий, кнопка снова активна, плашка скрыта',
+      menuAfterCheck !== null &&
+        menuAfterCheck.status === 'Нет сети — обновления недоступны' &&
+        menuAfterCheck.check !== null &&
+        menuAfterCheck.check.disabled === false &&
+        menuAfterCheck.banner !== null &&
+        menuAfterCheck.banner.hidden === true,
+      menuAfterCheck && { status: menuAfterCheck.status, check: menuAfterCheck.check, banner: menuAfterCheck.banner },
+      { status: 'Нет сети — обновления недоступны', checkEnabled: true, bannerHidden: true },
+    );
+    const errorsAfterMenuCheck = await r.evaluate(
+      'Array.isArray(window.__e2eErrors) ? window.__e2eErrors.slice() : []',
+    );
+    t.check(
+      '09: после ручной проверки нет uncaught-ошибок и unhandledrejection',
+      errorsAfterMenuCheck.length === 0,
+      errorsAfterMenuCheck,
+      [],
+    );
+
+    const debugStates = await r.evaluate(
+      `(() => { const u = window.__snakeArenaDebug.updates; const slot = document.querySelector('.menu-overlay .updates-slot'); ` +
+        `const read = () => ({ status: ((slot.querySelector('.updates-slot-status') || {}).textContent || '').trim(), ` +
+        `bannerHidden: slot.querySelector('.updates-banner').hidden, ` +
+        `checkDisabled: slot.querySelector('.updates-slot-button').disabled }); ` +
+        `const noneOk = u.setStatus('none'); const none = read(); const noneKind = u.status().kind; ` +
+        `const blockedOk = u.setStatus('blocked', { version: '1.2.0', minNativeVersion: '2.0.0' }); const blocked = read(); const blockedKind = u.status().kind; ` +
+        `const errorOk = u.setStatus('error', 'сбой сети'); const error = read(); const errorKind = u.status().kind; ` +
+        `const offlineOk = u.setStatus('offline'); const offline = read(); const offlineKind = u.status().kind; ` +
+        `return { noneOk, none, noneKind, blockedOk, blocked, blockedKind, errorOk, error, errorKind, offlineOk, offline, offlineKind }; })()`,
+    );
+    t.check(
+      '09: состояние none отображается тихо',
+      debugStates.noneOk === true &&
+        debugStates.noneKind === 'none' &&
+        debugStates.none.status === 'Обновлений нет — установлена последняя версия' &&
+        debugStates.none.bannerHidden === true,
+      debugStates.none,
+      { kind: 'none', status: 'Обновлений нет — установлена последняя версия' },
+    );
+    t.check(
+      '09: состояние blocked показывает требуемую версию приложения',
+      debugStates.blockedOk === true &&
+        debugStates.blockedKind === 'blocked' &&
+        debugStates.blocked.status === 'Требуется версия приложения 2.0.0 или новее' &&
+        debugStates.blocked.bannerHidden === true,
+      debugStates.blocked,
+      { kind: 'blocked', status: 'Требуется версия приложения 2.0.0 или новее' },
+    );
+    t.check(
+      '09: состояние error показывает причину без баннера',
+      debugStates.errorOk === true &&
+        debugStates.errorKind === 'error' &&
+        debugStates.error.status === 'Не удалось обновить: сбой сети' &&
+        debugStates.error.bannerHidden === true,
+      debugStates.error,
+      { kind: 'error', status: 'Не удалось обновить: сбой сети' },
+    );
+    t.check(
+      '09: возврат в offline восстанавливает тихий статус',
+      debugStates.offlineOk === true &&
+        debugStates.offlineKind === 'offline' &&
+        debugStates.offline.status === 'Нет сети — обновления недоступны' &&
+        debugStates.offline.checkDisabled === false,
+      debugStates.offline,
+      { kind: 'offline', status: 'Нет сети — обновления недоступны' },
+    );
+
+    const simulated = await r.evaluate(
+      `(() => { const u = window.__snakeArenaDebug.updates; const ok = u.simulate({ version: '1.1.0', changelog: 'Новые бонусы и оптимизация' }); return { ok, snapshot: u.status() }; })()`,
+    );
+    const bannerSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: debug simulate показывает available 1.1.0 без сети',
+      simulated.ok === true &&
+        simulated.snapshot.kind === 'available' &&
+        simulated.snapshot.version === '1.1.0' &&
+        simulated.snapshot.changelog === 'Новые бонусы и оптимизация',
+      simulated,
+      { ok: true, kind: 'available', version: '1.1.0', changelog: 'Новые бонусы и оптимизация' },
+    );
+    t.check(
+      '09: плашка «Доступна версия 1.1.0 — changelog» видна в меню',
+      bannerSlot !== null &&
+        bannerSlot.slotVisible === true &&
+        bannerSlot.banner !== null &&
+        bannerSlot.banner.hidden === false &&
+        bannerSlot.banner.visible === true &&
+        bannerSlot.bannerText === 'Доступна версия 1.1.0 — Новые бонусы и оптимизация' &&
+        bannerSlot.status === 'Доступна версия 1.1.0 — Новые бонусы и оптимизация',
+      bannerSlot && { banner: bannerSlot.banner, bannerText: bannerSlot.bannerText, status: bannerSlot.status },
+      { bannerVisible: true, text: 'Доступна версия 1.1.0 — Новые бонусы и оптимизация' },
+    );
+    t.check(
+      '09: на плашке кнопки «Обновить» и «Позже»',
+      bannerSlot !== null &&
+        bannerSlot.update !== null &&
+        bannerSlot.update.visible === true &&
+        bannerSlot.update.disabled === false &&
+        bannerSlot.update.text === 'Обновить' &&
+        bannerSlot.later !== null &&
+        bannerSlot.later.visible === true &&
+        bannerSlot.later.disabled === false &&
+        bannerSlot.later.text === 'Позже',
+      bannerSlot && { update: bannerSlot.update, later: bannerSlot.later },
+      { update: 'Обновить', later: 'Позже' },
+    );
+    t.check(
+      '09: плашка в пределах экрана 390×844',
+      bannerSlot !== null &&
+        bannerSlot.slotVisible === true &&
+        bannerSlot.banner !== null &&
+        bannerSlot.banner.visible === true &&
+        bannerSlot.banner.rect.width > 100 &&
+        bannerSlot.banner.rect.height > 40 &&
+        bannerSlot.banner.rect.x >= 0 &&
+        bannerSlot.banner.rect.y >= 0 &&
+        bannerSlot.banner.rect.x + bannerSlot.banner.rect.width <= VIEWPORT_PORTRAIT.width,
+      bannerSlot && { slotRect: bannerSlot.slotRect, bannerRect: bannerSlot.banner && bannerSlot.banner.rect },
+      { insideViewport: '390x844', minBanner: '100x40' },
+    );
+
+    const bannerShot = await r.screenshot(
+      'update-banner.png',
+      VIEWPORT_PORTRAIT.width,
+      VIEWPORT_PORTRAIT.height,
+      STAGE6B_REPORTS_DIR,
+    );
+    t.check(
+      '09: скриншот update-banner.png снят 390×844',
+      bannerShot.width === 390 && bannerShot.height === 844 && bannerShot.bytes > 15000,
+      bannerShot,
+      { width: 390, height: 844, bytes: '>15000' },
+    );
+
+    await r.tapSelector('.menu-overlay .updates-later-button');
+    const afterLater = await r.waitFor(
+      '«Позже» скрывает плашку',
+      `window.__snakeArenaDebug.updates.status()`,
+      (value) => value !== null && value.kind === 'idle',
+      3000,
+      30,
+    );
+    const laterSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: «Позже» скрывает плашку, состояние idle',
+      afterLater.kind === 'idle' &&
+        laterSlot !== null &&
+        laterSlot.banner.hidden === true &&
+        laterSlot.update.hidden === true &&
+        laterSlot.later.hidden === true &&
+        laterSlot.status === 'Обновления не проверялись' &&
+        laterSlot.check.disabled === false,
+      { afterLater, slot: laterSlot },
+      { kind: 'idle', bannerHidden: true, updateHidden: true, laterHidden: true },
+    );
+    const fetchesAfterLater = await r.evaluate('window.__e2eFetches.slice()');
+    const errorsAfterLater = await r.evaluate(
+      'Array.isArray(window.__e2eErrors) ? window.__e2eErrors.slice() : []',
+    );
+    t.check(
+      '09: «Позже» не делает сетевых запросов и не оставляет ошибок',
+      fetchesAfterLater.length === 2 && errorsAfterLater.length === 0,
+      { fetches: fetchesAfterLater.length, errors: errorsAfterLater },
+      { fetches: 2, errors: 0 },
+    );
+    await r.tapSelector('button[data-menu-tab="creator"]');
+    await r.waitState('переход на вкладку Создателя', (state) => state.tab === 'creator');
+    await r.tapSelector('button[data-menu-tab="game"]');
+    const backOnGame = await r.waitState('возврат на вкладку Игра', (state) => state.tab === 'game');
+    const afterTabsSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: после смены вкладок плашка остаётся скрытой',
+      backOnGame.tab === 'game' &&
+        afterTabsSlot.banner.hidden === true &&
+        afterTabsSlot.status === 'Обновления не проверялись',
+      { status: afterTabsSlot.status, bannerHidden: afterTabsSlot.banner.hidden },
+      { tab: 'game', bannerHidden: true, status: 'Обновления не проверялись' },
+    );
+
+    await r.tapSelector('button[data-menu-tab="settings"]');
+    const settingsState = await r.waitState('открытие настроек из меню', (state) => state.settingsOpen);
+    t.check(
+      '09: настройки открылись',
+      settingsState.settingsOpen === true,
+      settingsState.settingsOpen,
+      true,
+    );
+
+    const settingsInfo = await r.waitFor(
+      'раздел «Обновления / Версия»: браузерная пометка и список пакетов загружены',
+      readSlot('.settings-overlay .updates-slot'),
+      (value) =>
+        value !== null &&
+        value.slotVisible === true &&
+        value.note !== null &&
+        value.note.visible === true &&
+        value.bundlesEmpty !== null &&
+        value.bundlesEmpty.visible === true,
+      4000,
+      50,
+    );
+    const settingsTitle = await r.evaluate(
+      `(() => { const h = document.querySelector('.settings-overlay .settings-section-updates h3'); return h ? h.textContent.trim() : null; })()`,
+    );
+    t.check(
+      '09: раздел настроек называется «Обновления / Версия»',
+      settingsTitle === 'Обновления / Версия',
+      settingsTitle,
+      'Обновления / Версия',
+    );
+    t.check(
+      '09: в настройках видны версия 1.0.0 и кнопка «Проверить обновления»',
+      settingsInfo.version === 'Версия 1.0.0' &&
+        settingsInfo.check !== null &&
+        settingsInfo.check.text === 'Проверить обновления' &&
+        settingsInfo.check.disabled === false,
+      { version: settingsInfo.version, check: settingsInfo.check },
+      { version: 'Версия 1.0.0', check: 'Проверить обновления' },
+    );
+    t.check(
+      '09: в браузере показана пометка «Доступно в приложении»',
+      settingsInfo.note !== null &&
+        settingsInfo.note.visible === true &&
+        settingsInfo.note.text === 'Доступно в приложении',
+      settingsInfo.note,
+      { visible: true, text: 'Доступно в приложении' },
+    );
+    t.check(
+      '09: кнопки отката и сброса в браузере disabled с понятными подписями',
+      settingsInfo.rollback !== null &&
+        settingsInfo.rollback.text === 'Откатиться на предыдущую версию' &&
+        settingsInfo.rollback.disabled === true &&
+        settingsInfo.reset !== null &&
+        settingsInfo.reset.text === 'Сбросить к базовой версии из APK' &&
+        settingsInfo.reset.disabled === true,
+      { rollback: settingsInfo.rollback, reset: settingsInfo.reset },
+      { rollbackDisabled: true, resetDisabled: true },
+    );
+    t.check(
+      '09: блок сохранённых пакетов содержит заголовок и браузерную заглушку',
+      settingsInfo.bundlesTitle === 'Сохранённые пакеты' &&
+        settingsInfo.bundlesEmpty !== null &&
+        settingsInfo.bundlesEmpty.visible === true &&
+        settingsInfo.bundlesEmpty.text === 'Список пакетов доступен в приложении' &&
+        settingsInfo.bundles.length === 0,
+      { title: settingsInfo.bundlesTitle, empty: settingsInfo.bundlesEmpty, bundles: settingsInfo.bundles },
+      { title: 'Сохранённые пакеты', empty: 'Список пакетов доступен в приложении' },
+    );
+
+    const settingsCheckStart = Date.now();
+    await r.tapSelector('.settings-overlay .updates-slot-button');
+    const settingsCheck = await r.waitFor(
+      'ручная проверка из настроек завершилась offline',
+      `(() => { const s = window.__snakeArenaDebug.updates.status(); return { kind: s.kind, fetches: window.__e2eFetches.length }; })()`,
+      (value) => value !== null && value.kind === 'offline' && value.fetches >= 3,
+      4000,
+      25,
+    );
+    const settingsCheckMs = Date.now() - settingsCheckStart;
+    const settingsAfterCheck = await r.evaluate(readSlot('.settings-overlay .updates-slot'));
+    t.check(
+      '09: клик проверки в настройках → offline за ≤4 с, статус тихий',
+      settingsCheck.kind === 'offline' &&
+        settingsCheckMs <= 4000 &&
+        settingsAfterCheck.status === 'Нет сети — обновления недоступны' &&
+        settingsAfterCheck.check.disabled === false,
+      { ...settingsCheck, settingsCheckMs, status: settingsAfterCheck.status },
+      { kind: 'offline', settingsCheckMs: '<=4000', status: 'Нет сети — обновления недоступны' },
+    );
+    const fetchesAfterSettings = await r.evaluate('window.__e2eFetches.slice()');
+    t.check(
+      '09: проверка из настроек запросила manifest.json (третий fetch)',
+      fetchesAfterSettings.length === 3 && fetchesAfterSettings[2] === MANIFEST_URL,
+      fetchesAfterSettings,
+      [MANIFEST_URL, MANIFEST_URL, MANIFEST_URL],
+    );
+
+    const disabledClick = await r.evaluate(
+      `(() => { const overlay = document.querySelector('.settings-overlay'); const rollback = overlay.querySelector('.updates-rollback-button'); ` +
+        `const reset = overlay.querySelector('.updates-reset-button'); rollback.click(); reset.click(); ` +
+        `return { rollbackDisabled: rollback.disabled, resetDisabled: reset.disabled, ` +
+        `status: ((overlay.querySelector('.updates-slot-status') || {}).textContent || '').trim(), ` +
+        `actionHidden: overlay.querySelector('.updates-action-status').hidden }; })()`,
+    );
+    const errorsAfterDisabled = await r.evaluate(
+      'Array.isArray(window.__e2eErrors) ? window.__e2eErrors.slice() : []',
+    );
+    t.check(
+      '09: действия отката/сброса в браузере ничего не ломают',
+      disabledClick.rollbackDisabled === true &&
+        disabledClick.resetDisabled === true &&
+        disabledClick.status === 'Нет сети — обновления недоступны' &&
+        disabledClick.actionHidden === true &&
+        errorsAfterDisabled.length === 0,
+      disabledClick,
+      { disabled: true, statusUnchanged: true, errors: 0 },
+    );
+
+    const settingsSim = await r.evaluate(
+      `(() => { const u = window.__snakeArenaDebug.updates; const ok = u.simulate({ version: '1.1.0', changelog: 'Новые бонусы и оптимизация' }); return { ok, kind: u.status().kind }; })()`,
+    );
+    const settingsBanner = await r.evaluate(readSlot('.settings-overlay .updates-slot'));
+    t.check(
+      '09: в настройках тоже показывается плашка available с «Обновить»/«Позже»',
+      settingsSim.ok === true &&
+        settingsSim.kind === 'available' &&
+        settingsBanner.banner.hidden === false &&
+        settingsBanner.banner.visible === true &&
+        settingsBanner.bannerText === 'Доступна версия 1.1.0 — Новые бонусы и оптимизация' &&
+        settingsBanner.update.visible === true &&
+        settingsBanner.update.text === 'Обновить' &&
+        settingsBanner.later.visible === true &&
+        settingsBanner.later.text === 'Позже',
+      { sim: settingsSim, banner: settingsBanner.banner, text: settingsBanner.bannerText, update: settingsBanner.update, later: settingsBanner.later },
+      { kind: 'available', bannerVisible: true, buttons: ['Обновить', 'Позже'] },
+    );
+    await r.tapSelector('.settings-overlay .updates-later-button');
+    await r.waitFor(
+      '«Позже» в настройках скрывает плашку',
+      `window.__snakeArenaDebug.updates.status().kind`,
+      (value) => value === 'idle',
+      3000,
+      30,
+    );
+    const bothHidden = await r.evaluate(
+      `(() => { const s = document.querySelector('.settings-overlay .updates-banner'); const m = document.querySelector('.menu-overlay .updates-banner'); ` +
+        `return { settingsHidden: s ? s.hidden : null, menuHidden: m ? m.hidden : null }; })()`,
+    );
+    t.check(
+      '09: «Позже» скрывает плашку в обоих слотах (общий контроллер)',
+      bothHidden.settingsHidden === true && bothHidden.menuHidden === true,
+      bothHidden,
+      { settingsHidden: true, menuHidden: true },
+    );
+    await r.tapSelector('.settings-close');
+    await r.waitState('закрытие настроек', (state) => !state.settingsOpen);
+
+    const progressState = await r.evaluate(
+      `(() => { const u = window.__snakeArenaDebug.updates; return { ok: u.setStatus('downloading', { version: '1.1.0', changelog: 'Загрузка', percent: 42 }), snap: u.status() }; })()`,
+    );
+    const progressSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: прогресс скачивания 42% отображается в статусе и плашке',
+      progressState.ok === true &&
+        progressState.snap.kind === 'downloading' &&
+        progressState.snap.percent === 42 &&
+        progressSlot.status === 'Скачивание обновления… 42%' &&
+        progressSlot.banner.hidden === false &&
+        progressSlot.bannerText === 'Скачивание версии 1.1.0… 42%',
+      { state: progressState, status: progressSlot.status, bannerText: progressSlot.bannerText },
+      { kind: 'downloading', percent: 42, status: 'Скачивание обновления… 42%' },
+    );
+    t.check(
+      '09: полоса прогресса 42%, кнопки обновления скрыты, проверка disabled',
+      progressSlot.progress !== null &&
+        progressSlot.progress.hidden === false &&
+        progressSlot.progress.visible === true &&
+        progressSlot.fillWidth === '42%' &&
+        progressSlot.progressLabel === '42%' &&
+        progressSlot.update.hidden === true &&
+        progressSlot.later.hidden === true &&
+        progressSlot.check.disabled === true,
+      { progress: progressSlot.progress, fillWidth: progressSlot.fillWidth, label: progressSlot.progressLabel, update: progressSlot.update, check: progressSlot.check },
+      { fillWidth: '42%', label: '42%', checkDisabled: true },
+    );
+
+    const applyingState = await r.evaluate(
+      `(() => { const u = window.__snakeArenaDebug.updates; return { ok: u.setStatus('applying', { version: '1.1.0' }), snap: u.status() }; })()`,
+    );
+    const applyingSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: состояние applying показывает 100% и блокирует повторные действия',
+      applyingState.ok === true &&
+        applyingState.snap.kind === 'applying' &&
+        applyingSlot.status === 'Применение обновления 1.1.0…' &&
+        applyingSlot.progressLabel === '100%' &&
+        applyingSlot.fillWidth === '100%' &&
+        applyingSlot.check.disabled === true,
+      { state: applyingState, status: applyingSlot.status, label: applyingSlot.progressLabel, check: applyingSlot.check },
+      { kind: 'applying', label: '100%', checkDisabled: true },
+    );
+
+    const idleState = await r.evaluate(
+      `(() => { const u = window.__snakeArenaDebug.updates; const ok = u.setStatus('idle'); return { ok, snap: u.status() }; })()`,
+    );
+    const idleSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: idle скрывает прогресс/плашку и возвращает кнопку проверки',
+      idleState.ok === true &&
+        idleState.snap.kind === 'idle' &&
+        idleSlot.banner.hidden === true &&
+        idleSlot.progress.hidden === true &&
+        idleSlot.status === 'Обновления не проверялись' &&
+        idleSlot.check.disabled === false,
+      { state: idleState, banner: idleSlot.banner, progress: idleSlot.progress, status: idleSlot.status },
+      { kind: 'idle', bannerHidden: true, progressHidden: true },
+    );
+
+    const beforeUpdateFetchCount = (await r.evaluate('window.__e2eFetches.slice()')).length;
+    const updateSim = await r.evaluate(
+      `(() => { const u = window.__snakeArenaDebug.updates; const ok = u.simulate({ version: '1.1.0', changelog: 'Новые бонусы' }); return { ok, kind: u.status().kind }; })()`,
+    );
+    await r.tapSelector('.menu-overlay .updates-update-button');
+    const afterUpdateClick = await r.waitFor(
+      'в браузере «Обновить» → unsupported без ошибок',
+      `window.__snakeArenaDebug.updates.status()`,
+      (value) => value !== null && value.kind === 'unsupported',
+      4000,
+      30,
+    );
+    const unsupportedSlot = await r.evaluate(readSlot('.menu-overlay .updates-slot'));
+    t.check(
+      '09: в браузере «Обновить» даёт тихий unsupported и пометку «Доступно в приложении»',
+      updateSim.ok === true &&
+        updateSim.kind === 'available' &&
+        afterUpdateClick.kind === 'unsupported' &&
+        afterUpdateClick.support === 'unsupported' &&
+        unsupportedSlot.status === 'Доступно в приложении' &&
+        unsupportedSlot.banner.hidden === true &&
+        unsupportedSlot.check.disabled === false,
+      { sim: updateSim, afterUpdateClick, status: unsupportedSlot.status, banner: unsupportedSlot.banner },
+      { kind: 'unsupported', support: 'unsupported', status: 'Доступно в приложении' },
+    );
+    const fetchesAfterUpdate = await r.evaluate('window.__e2eFetches.slice()');
+    t.check(
+      '09: браузерное «Обновить» не делает сетевых запросов (download не вызывается)',
+      fetchesAfterUpdate.length === beforeUpdateFetchCount,
+      { before: beforeUpdateFetchCount, after: fetchesAfterUpdate.length },
+      { equal: true },
+    );
+
+    const finalErrors = await r.evaluate(
+      'Array.isArray(window.__e2eErrors) ? window.__e2eErrors.slice() : []',
+    );
+    const finalFetches = await r.evaluate('window.__e2eFetches.slice()');
+    const finalSnapshot = await r.evaluate('window.__snakeArenaDebug.updates.status()');
+    t.check(
+      '09: за весь сценарий нет uncaught-ошибок/консольных ошибок страницы',
+      finalErrors.length === 0,
+      finalErrors,
+      [],
+    );
+    t.check(
+      '09: единственный внешний запрос — manifest.json (3 fetch, блокировка сети)',
+      finalFetches.length === 3 && finalFetches.every((url) => url === MANIFEST_URL),
+      finalFetches,
+      [MANIFEST_URL, MANIFEST_URL, MANIFEST_URL],
+    );
+    t.check(
+      '09: итоговый debug-снимок обновлений корректен',
+      finalSnapshot !== null &&
+        finalSnapshot.kind === 'unsupported' &&
+        finalSnapshot.support === 'unsupported' &&
+        Array.isArray(finalSnapshot.bundles),
+      finalSnapshot,
+      { kind: 'unsupported', support: 'unsupported', bundles: [] },
+    );
+
+    const remoteSnapshot = [...remoteRequests];
+    t.note(
+      `CDP Network.setBlockedURLs: *lbb4000-dotcom.github.io*; внешних запросов через Network-события: ${remoteSnapshot.length}`,
+    );
+    t.metric('updates', {
+      startupMs,
+      startupKind: startup.kind,
+      menuCheckMs,
+      settingsCheckMs,
+      finalFetches,
+      remoteRequests: remoteSnapshot,
+      version: menuSlot.version,
+      bannerText: bannerSlot.bannerText,
+      progress: progressSlot.status,
+      unsupported: unsupportedSlot.status,
+      screenshot: `${bannerShot.width}x${bannerShot.height}, ${bannerShot.bytes} Б`,
+      checks: t.passedCount(),
+    });
+  } finally {
+    offNetwork();
+  }
+}
+
 const SCENARIOS = [
   { id: '01-loading', title: 'Загрузка: меню без splash и обычный splash ≤ 3 с', run: scenarioLoading },
   { id: '02-creator', title: 'Вкладка «Создатель проекта» (портрет 390×844)', run: scenarioCreator },
@@ -2781,6 +3433,7 @@ const SCENARIOS = [
   { id: '06-economy', title: 'Экономика: 700 монет, покупки, reload, повторный «Заново»', run: scenarioEconomy },
   { id: '07-modes', title: 'Режимы: Blitz, Campaign (siren/boss/defeat), Classic', run: scenarioModes },
   { id: '08-landscape', title: 'Ландшафт 844×390, скриншоты меню/игры, отсутствие скролла', run: scenarioLandscape },
+  { id: '09-updates', title: 'OTA-UI: тихая проверка/оффлайн, плашка, настройки, откат, debug-хуки', run: scenarioUpdates },
 ];
 
 function formatCompact(value, maxLength = 400) {
@@ -2795,7 +3448,7 @@ function escapeCell(value) {
 
 function buildReport(data) {
   const lines = [];
-  lines.push('# E2E-отчёт этапа 5В-1 — CDP/Chrome (функциональные сценарии)');
+  lines.push('# E2E-отчёт — CDP/Chrome (сценарии 5В-1 и 6Б OTA-UI)');
   lines.push('');
   lines.push(`- Дата запуска: ${data.startedAt}`);
   lines.push(`- Дата завершения: ${data.finishedAt}`);
@@ -2879,7 +3532,8 @@ function buildReport(data) {
   lines.push('- CDP `Input.dispatchTouchEvent` с `touchCancel` не принимает touchPoints и отменяет все активные касания; отмена только одного pointerId проверяется синтетическим `PointerEvent("pointercancel")` на кнопке BOOST при живом реальном указателе джойстика (сценарий 04).');
   lines.push('- `visibilitychange` эмулируется подменой `document.visibilityState` и dispatch события (в текущем CDP нет отдельной команды видимости); GameLoop и приложение respondят на событие штатно.');
   lines.push('- Скриншоты снимаются `Page.captureScreenshot` с `clip.scale = 0.5` при `deviceScaleFactor = 2`, поэтому PNG получаются в CSS-пикселях (390×844 / 844×390).');
-  lines.push('- Стресс CPU 4x, замеры p95 кадра и утечки памяти — этап 5В-2, в этот прогон не входят.');
+  lines.push('- Стресс CPU 4x, замеры p95 кадра и утечки памяти — отдельный харнесс 5В-2 (`npm run e2e:stress`).');
+  lines.push('- Сценарий 09 блокирует `*lbb4000-dotcom.github.io*` через CDP `Network.setBlockedURLs`; единственный внешний сетевой вызов приложения — `fetch` manifest.json с таймаутом 3.5 с (в браузере нативные download/set/reload недоступны).');
   lines.push('');
   return lines.join('\n');
 }
@@ -2992,10 +3646,17 @@ async function main() {
     await client.send('Page.enable');
     await client.send('Runtime.enable');
     await client.send('Log.enable');
+    await client.send('Network.enable');
+    await client.send('Network.setBlockedURLs', { urls: ['*lbb4000-dotcom.github.io*'] });
     await client.send('Page.addScriptToEvaluateOnNewDocument', {
       source:
         `if (location.search.indexOf('e2eClear=1') !== -1) { try { localStorage.clear(); sessionStorage.clear(); } catch (error) {} } ` +
         `window.__e2eErrors = []; ` +
+        `window.__e2eFetches = []; ` +
+        `if (typeof window.fetch === 'function') { const __e2eOrigFetch = window.fetch.bind(window); ` +
+        `window.fetch = function (input, init) { try { const __e2eUrl = typeof input === 'string' ? input : ` +
+        `(input && input.url) ? input.url : String(input); window.__e2eFetches.push(__e2eUrl); } catch (error) {} ` +
+        `return __e2eOrigFetch(input, init); }; } ` +
         `window.addEventListener('error', function (event) { window.__e2eErrors.push({ type: 'error', ` +
         `message: String((event && (event.message || event.error)) || 'error'), ` +
         `filename: (event && event.filename) || '', lineno: (event && event.lineno) || 0 }); }); ` +

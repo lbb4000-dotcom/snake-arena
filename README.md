@@ -3,7 +3,7 @@
 Мобильная змейка-арена в духе Worms Zone.io / Snake Clash. Цель — стабильные 15 ботов
 + игрок (до 16 змей) и 500+ объектов лута на не самом новом Android, финальная сборка — Capacitor APK.
 
-**Текущий статус: этап 6А — Capacitor 7 Android-проект (`android/`, `com.kuzmin.snakearena`, `versionName 1.0.0`/`versionCode 1`), adaptive-иконки с safe-padding (эмблема 63.4–64.2% канвы, отступы фона 17.6–18.8%), разрешение `INTERNET`, системная кнопка «Назад» (`@capacitor/app`) и нативный Haptics (`@capacitor/haptics`), конфиг `CapacitorUpdater.autoUpdate=false`; `cap sync android` копирует `dist/` в `assets/public`. Локально APK не собран: в окружении только JDK 11 и нет Android SDK — облачная сборка APK запланирована на этап 6В. Предыдущий этап 5В-2: Chrome CDP E2E (8 сценариев, 119 проверок) и стресс слабого смартфона (`reports/stage5c2/`).**
+**Текущий статус: этап 6Б — OTA-обновления (`src/updater/`: SemVer, строгий `manifest.json` с обязательным https-`url`, проверка с таймаутом 3.5 с, скачивание `dist.zip` с прогрессом, `set`/`reload`, `list`/откат/`reset`, безопасный адаптер `@capgo/capacitor-updater`), версия приложения приведена к **1.0.0**, `notifyAppReady()` и тихая проверка запускаются после инициализации/первого кадра, в меню — плашка «Доступна версия X.Y.Z — changelog» с «Обновить»/«Позже» и прогрессом, в настройках — раздел «Обновления / Версия» со списком пакетов, откатом на предыдущую версию и сбросом к базовой версии APK; в браузере/оффлайн — тихое «Доступно в приложении». Chrome CDP E2E: 9 сценариев, 164 проверки (новый `09-updates`, скриншот `reports/stage6b/update-banner.png`), стресс 20/20; unit-тесты: 65 файлов, 562 теста. Предыдущий этап 6А: Capacitor 7 Android-проект (`android/`, `com.kuzmin.snakearena`, `versionName 1.0.0`/`versionCode 1`), adaptive-иконки с safe-padding, `INTERNET`, кнопка «Назад» и нативный Haptics; локальный APK не собран (JDK 11/нет Android SDK), облачная сборка APK и GitHub Actions — этап 6В.**
 Готовы детерминированное ядро, AI-боты четырёх архетипов, лут и дроп, шесть зелий,
 щит, крио-волна, буст, лидерборд Топ-5, пять событий (метеорит, сундук, охота,
 лихорадка, сжатие), режимы `classic`/`treasure`/`campaign`, каркас `Boss` с
@@ -64,14 +64,14 @@ max 633.4 мс), Auto-FPS 1.0→0.85 за 1176 мс →0.72 за 2809 мс,
 CDP heap 2.405→2.512 МБ, Nodes 554→554, Documents 1→1, page-side heap после
 GC +1.37% за финальные 20 с, лут 699–733, 16 акторов, босс активен на всех
 8 сэмплах.
-Тяжёлые unit-тесты получили явные таймауты 20000 мс. Capacitor 7 Android-проект и иконки — этап 6А; OTA-логика и облачная сборка APK — этапы 6Б/6В.
+Тяжёлые unit-тесты получили явные таймауты 20000 мс. Capacitor 7 Android-проект и иконки — этап 6А; OTA-логика/UI и E2E `09-updates` — этап 6Б; GitHub Actions, публикация на Pages и облачная сборка APK — этап 6В.
 
 ## Стек
 
 - TypeScript 5.9 (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`)
 - Vite 6.4 — dev-сервер и production-сборка
 - Vitest 3.2 — unit-тесты и бенчмарки
-- Capacitor 7 (этап 6А): runtime-зависимости `@capacitor/core`, `@capacitor/app`, `@capacitor/haptics`, `@capgo/capacitor-updater` (динамический импорт на нативной платформе); `src/core/**` и `src/game/**` по-прежнему не импортируют DOM
+- Capacitor 7 (этапы 6А/6Б): runtime-зависимости `@capacitor/core`, `@capacitor/app`, `@capacitor/haptics`, `@capgo/capacitor-updater` (динамический импорт только на нативной платформе; OTA-модуль `src/updater/**`); `src/core/**` и `src/game/**` по-прежнему не импортируют DOM
 
 ## Быстрый старт
 
@@ -123,13 +123,14 @@ snake-arena/
 │   ├── splash-api.md        # 4C2: машина состояний splash, тайминги, скриншоты
 │   ├── input-api.md         # 5Б: PointerRouter, pointerId, режимы, буст, тесты
 │   ├── e2e-api.md           # 5В-1/5В-2: CDP-харнесс, отладочный API ?e2e=1, сценарии, стресс, ограничения
-│   └── android-api.md       # 6А: Capacitor 7, Android-иконки, INTERNET, Back, Haptics, статус сборки
+│   ├── android-api.md       # 6А: Capacitor 7, Android-иконки, INTERNET, Back, Haptics, статус сборки
+│   └── updater-api.md       # 6Б: OTA SemVer/manifest/сервис/адаптер/UI/откат/оффлайн, E2E 09
 ├── android/                 # Capacitor 7 Android-проект (6А): com.kuzmin.snakearena
-├── capacitor.config.ts      # appId/appName/webDir + CapacitorUpdater.autoUpdate=false
+├── capacitor.config.ts      # appId/appName/webDir + CapacitorUpdater.autoUpdate=false, autoDeletePrevious=false
 ├── scripts/
 │   ├── prepare-assets.py    # идемпотентная подготовка emblem-512.webp и иконок
 │   ├── prepare-android-icons.py # 6А: Android-иконки с safe-padding и assert отступа
-│   ├── e2e-cdp.mjs          # 5В-1: CDP-харнесс без внешних зависимостей (Node 22)
+│   ├── e2e-cdp.mjs          # 5В-1/6Б: CDP-харнесс без внешних зависимостей (Node 22), сценарии 01–09, блокировка github.io
 │   └── stress-cdp.mjs       # 5В-2: стресс CPU 4x, rAF/память/пулы, отчёты stage5c2
 ├── public/
 │   ├── favicon.png          # 64×64
@@ -164,9 +165,9 @@ snake-arena/
 │   │   ├── pointer-router.ts # чистая машина pointerId: joystick/follow/boost/ui
 │   │   ├── touch.ts         # DOM-адаптер Pointer Events (canvas + BOOST)
 │   │   └── index.ts
-│   ├── ui/                  # DOM-слой 4C1/4C2/5Б
+│   ├── ui/                  # DOM-слой 4C1/4C2/5Б/6Б
 │   │   ├── garage.ts        # оверлей гаража и кнопка HUD
-│   │   ├── settings.ts      # 4C2/5Б: настройки, controlMode, слот OTA
+│   │   ├── settings.ts      # 4C2/5Б/6Б: настройки, controlMode, «Обновления / Версия»
 │   │   ├── splash-state.ts  # 4C2: чистая машина состояний splash
 │   │   ├── splash.ts        # 4C2: DOM-оверлей splash с эмблемой и marquee
 │   │   ├── menu-state.ts    # 5Б: чистое состояние вкладок меню
@@ -174,7 +175,14 @@ snake-arena/
 │   │   ├── pause-state.ts   # 5Б: чистая машина menu/playing/paused
 │   │   ├── pause.ts         # 5Б: оверлей паузы и кнопка HUD
 │   │   ├── controls.ts      # 5Б: кнопка BOOST
-│   │   └── updates.ts       # 5Б: слот «Обновления» (заглушка OTA)
+│   │   └── updates.ts       # 6Б: UpdatesController, слоты меню/настроек, debug-хуки OTA
+│   ├── updater/             # 6Б: OTA-модуль без DOM
+│   │   ├── config.ts        # GitHub Pages base, manifest.json, dist.zip, таймаут 3500 мс
+│   │   ├── semver.ts        # строгий SemVer 2.0.0: parse/compare/isNewer
+│   │   ├── manifest.ts      # UpdateManifest, parseUpdateManifest (https-url обязателен)
+│   │   ├── native.ts        # безопасный адаптер @capgo/capacitor-updater, addListener('download')
+│   │   ├── service.ts       # UpdateService: check/downloadAndApply/list/rollback/reset/notifyAppReady
+│   │   └── state.ts         # чистая машина состояний UI обновлений
 │   ├── render/
 │   │   ├── quality.ts       # пресеты Auto/Эконом/Ультра, DPR clamp, AutoFpsGovernor
 │   │   ├── camera.ts        # следование, zoom-out по длине, Орлиный глаз
@@ -206,6 +214,7 @@ snake-arena/
 │   ├── audio/               # 4C2: synth.test.ts, haptics.test.ts (2)
 │   ├── input/               # 5Б: pointer-router.test.ts (15), touch.test.ts (5)
 │   ├── ui/                  # splash-state, menu-state, pause-state, updates
+│   ├── updater/             # 6Б: semver (8), manifest (6), state (7), service (22), native (6), ui (20)
 │   ├── seasons/             # config.test.ts, ambient.test.ts
 │   └── assets/              # emblem.test.ts, dist.test.ts (артефактный тест skip без dist/ и его ассетов)
 ├── index.html
@@ -933,14 +942,76 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   все зелёные; `build` успешно; `verify:dist` успех; `cap sync android`
   успех.
 
+## Что готово на этапе 6Б
+
+- **Версия 1.0.0**: `package.json`, `package-lock.json` и `src/version.ts`
+  (`APP_VERSION = '1.0.0'`); UI меню/настроек/футер показывают «Версия 1.0.0».
+- **`src/updater/`**:
+  - `config.ts` — `GITHUB_PAGES_BASE_URL = 'https://lbb4000-dotcom.github.io/snake-arena/'`,
+    `MANIFEST_URL`, `DIST_ZIP_URL`, `MANIFEST_TIMEOUT_MS = 3500`.
+  - `semver.ts` — строгий разбор SemVer 2.0.0 (major.minor.patch + prerelease +
+    build), `compareSemver`, `isNewer`; некорректные строки → `null`/`false`.
+  - `manifest.ts` — `UpdateManifest` (`version`, `currentVersion`,
+    `minNativeVersion`, `date`, `changelog`, обязательный абсолютный
+    https-`url`, `ios`, `android`, `assets`), `parseUpdateManifest` проверяет
+    типы/обязательность, принимает объект или JSON, не падает на мусоре.
+  - `native.ts` — `NativeUpdaterAdapter` + `CapacitorUpdaterAdapter`:
+    динамический импорт `@capacitor/core` и `@capgo/capacitor-updater`,
+    `Capacitor.isNativePlatform()`, `try/catch`; `notifyAppReady()`,
+    `download(url, version, onProgress)` с `addListener('download', ...)` и
+    снятием слушателя, `set(id)`, `reload()`, `list()`, `reset()`,
+    `current()`. В браузере/тестах — no-op/`unsupported` без исключений.
+  - `service.ts` — `UpdateService.check(currentVersion, nativeVersion, opts?)`:
+    `fetch(manifestUrl, { signal: AbortSignal.timeout(3500) })` + гонка с
+    таймером; сеть/таймаут/оффлайн/не-2xx → тихий `offline`, битый манифест →
+    `invalid`, `version <= current` → `none`, `minNativeVersion > native` →
+    `blocked`, иначе `available`. `downloadAndApply` на native:
+    `download → set → reload` с прогрессом (ошибки → `error` с причиной),
+    в браузере `unsupported`. `listBundles()`, `rollbackPrevious()`
+    (предыдущий сохранённый пакет из `list()` без `builtin`/текущего/ошибочных,
+    `set`+`reload`), `resetToBuiltin()` (`reset()`), `notifyAppReady()` —
+    ровно один раз на native, в браузере не вызывает плагин.
+  - `state.ts` — чистая машина `idle/checking/none/offline/available/
+    downloading(percent)/applying/error/blocked/unsupported` с переходами и
+    «Позже» (скрытие до следующей проверки/сессии).
+- **`notifyAppReady` и стартовая проверка** (`src/render/app.ts`): после
+  успешной инициализации, `loop.start()`, открытия стартового экрана и
+  `splash.markReady()` через `requestAnimationFrame` (после первого кадра,
+  внутри `try/catch`) вызывается `updateService.notifyAppReady()` (в браузере
+  no-op) и тихая `updatesController.check()`; запуск не блокируется,
+  unhandled rejection не возникает.
+- **UI обновлений** (`src/ui/updates.ts`, меню, настройки):
+  `UpdatesController` + `UpdatesSlot`; в меню (`.menu-updates` над вкладками)
+  — тихая проверка, плашка «Доступна версия X.Y.Z — changelog» с «Обновить» и
+  «Позже», прогресс скачивания (`%`), «Позже» скрывает плашку до следующей
+  проверки/сессии; в настройках раздел «Обновления / Версия» — версия `1.0.0`,
+  «Проверить обновления», тихие статусы, список сохранённых пакетов с
+  версиями/статусами, «Откатиться на предыдущую версию» (`list`+`set`+`reload`),
+  «Сбросить к базовой версии из APK» (`reset`); в браузере — пометка «Доступно
+  в приложении», кнопки `disabled`, действия ничего не ломают. Debug-хук
+  `?e2e=1`: `window.__snakeArenaDebug.updates` — `simulate(manifest?)`,
+  `setStatus(kind, payload?)`, `status()`, `check()`.
+- **Capacitor**: `capacitor.config.ts` — `autoUpdate: false`,
+  `autoDeletePrevious: false` (прошлый пакет сохраняется для ручного отката).
+- **Оффлайн/ошибки**: единственный сетевой запрос — `fetch(manifest.json)` с
+  таймаутом 3.5 с; оффлайн/таймаут/битый манифест дают тихие состояния без
+  `console.error` и unhandled rejection; `download` в браузере не вызывается.
+- **Проверки 6Б**: `typecheck` exit 0; `test:run` — 65 файлов, 562 теста
+  (69 новых в `tests/updater/*`), exit 0; `build` успешно; `verify:dist`
+  успех; `npm run e2e` — 9/9 сценариев, 164 проверки (новый `09-updates` —
+  45 проверок, скриншот `reports/stage6b/update-banner.png`), exit 0;
+  `npm run e2e:stress` — 20/20, exit 0. Подробности — `docs/updater-api.md`.
+- **Отложено на 6В**: `.github/workflows/release.yml` (тег `v*` и
+  `workflow_dispatch`: `npm ci`, `typecheck`, `test:run`, `build`,
+  формирование `manifest.json` с `url` и `dist.zip`, деплой GitHub Pages,
+  облачная сборка `app-debug.apk` на `ubuntu-latest` с JDK 17 и Android SDK,
+  артефакты/Release), пуш и Release Gate.
+
 ## Тесты и производительность
 
-- **474 unit-теста** (56 файлов; `npm run test:run` — 471 passed + 3 skipped
-  без `dist/`, 474 passed после `npm run build`; dist-тесты при наличии полного
-  `dist/` проходят, без него пропускаются, а при устаревшем/частичном `dist/`
-  артефактный тест skipped — `test:run` не требует наличия `dist/` и не
-  зависит от порядка «test → build»: 110 ядра + 175 игрового слоя +
-  70 рендера/сезонов/ассетов + 51 сохранений + 24 аудио + 24 UI + 20 ввода 5Б), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
+- **562 unit-теста** (65 файлов; `npm run test:run` — 562 passed, exit 0;
+  прежние 493 теста этапа 6А зелёные без изменения ассертов, включая
+  dist-тесты при наличии полного `dist/`), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
   события, сундук и его таймаут, режимы, шесть боссов и их атаки, урон/фазы/дроп,
   мины, swept-попадание ледяного снаряда, смерть от тела босса, кампанию
   (сирена, 1800 px, жизни, награды, цепочка 1→6, `restartLevel`, респавн лицом
@@ -1009,14 +1080,27 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   (4: экраны и автопауза), `tests/ui/updates.test.ts` (2: статус-заглушка OTA),
   `tests/ui/pause-overlay.test.ts` (3: тап по фону паузы вызывает `onResume`,
   клик по панели — нет).
-- **E2E 5В-1**: `npm run e2e` — 8 сценариев, 119 проверок, exit 0, отчёты
-  `reports/stage5c/e2e.json` и `reports/stage5c/E2E-REPORT.md`; запускается
-  после `npm run build` (или собирает `dist/` сам). Сценарии с синхронным
-  драйвером стартуют с замороженным rAF (`freeze()`/`unfreeze()`), Blitz
-  использует e2e-флаг `setPlayerInvulnerable`; полный прогон — 3 раза подряд
-  8/8, exit 0. Unit-тесты: 474 теста в 56 файлах (включая 3 новых
-  `pause-overlay`).
-- **Стресс 5В-2**: `npm run e2e:stress` — 20/20 проверок, exit 0, отчёты
+- **Unit-тесты 6Б (69 в 6 файлах `tests/updater/*`)**: `semver` (8:
+  разбор/prerelease/build/сравнение/ошибки), `manifest` (6: валидный,
+  нет `url`, `http://`/относительный url, не-объект, неверные типы),
+  `state` (7: переходы машины состояний, «Позже», запрещённые переходы),
+  `service` (22: `check` available/none/blocked/offline/invalid/timeout с
+  коротким таймаутом, `downloadAndApply` с прогрессом/ошибками,
+  `listBundles`/`rollbackPrevious`/`resetToBuiltin`, `notifyAppReady` ровно
+  один раз на native и no-op в браузере), `native` (6: инъекция загрузчика,
+  `addListener('download')` и снятие слушателя, ошибки, модульные обёртки),
+  `ui` (20: `UpdatesController`, debug-хуки, состояния слотов меню/настроек,
+  браузерная пометка/disabled, откат/reset, destroy).
+- **E2E 5В-1/6Б**: `npm run e2e` — 9 сценариев, 164 проверки, exit 0, отчёты
+  `reports/stage5c/e2e.json` и `reports/stage5c/E2E-REPORT.md`; сценарий
+  `09-updates` (45 проверок) блокирует `*lbb4000-dotcom.github.io*` через
+  `Network.setBlockedURLs`, журнал `__e2eFetches` подтверждает ровно 3 запроса
+  `manifest.json`, плашка снимается в `reports/stage6b/update-banner.png`
+  (390×844); запускается после `npm run build` (или собирает `dist/` сам).
+  Сценарии с синхронным драйвером стартуют с замороженным rAF
+  (`freeze()`/`unfreeze()`), Blitz использует e2e-флаг `setPlayerInvulnerable`.
+- **Стресс 5В-2**: `npm run e2e:stress` — 20/20 проверок, exit 0 (внешний
+  `github.io` блокируется для изоляции от CORS/сети), отчёты
   `reports/stage5c2/stress.json`, `STRESS-REPORT.md`, `stress.png`; фактические
   числа — в разделе «Что готово на этапе 5В-2» и в отчёте.
 - `world.step` в unit-тестах проверяется на отсутствие NaN/Infinity, живость
@@ -1042,10 +1126,13 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   `INTERNET`, кнопка «Назад» (`@capacitor/app`), нативный Haptics
   (`@capacitor/haptics`), конфиг `CapacitorUpdater.autoUpdate=false` — см.
   `docs/android-api.md`. Локальный APK на JDK 11/без Android SDK не собран.
-- **6Б/6В остаётся**: OTA-обновления через GitHub (`src/updater/`,
-  `@capgo/capacitor-updater`, `manifest.json`), облачная сборка APK и
-  GitHub Actions, Release Gate. Сейчас в UI только слот «Обновления» и хук
-  `onCheckUpdates` без сетевых запросов и без реализации OTA.
+- **6Б сделано**: OTA-модуль `src/updater/**` (SemVer, манифест с `url`,
+  сервис с таймаутом 3.5 с, адаптер `@capgo/capacitor-updater`, откат/сброс),
+  UI в меню и настройках, `notifyAppReady()` и тихая проверка, E2E
+  `09-updates` — см. `docs/updater-api.md`.
+- **6В остаётся**: GitHub Actions (`.github/workflows/release.yml`), публикация
+  `manifest.json` + `dist.zip` на GitHub Pages, облачная сборка APK,
+  Release Gate и пуш в `lbb4000-dotcom/snake-arena`.
 - Вкладка «Создатель проекта» использует `emblem-512.webp` (отдельного фото
   `artem-kuzmin.*` в ассетах нет); статистика живая из `creatorStats`.
 - `?ui=menu|creator` показывают демонстрационное сохранение
