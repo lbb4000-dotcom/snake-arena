@@ -61,6 +61,7 @@ import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
 import { BackButtonController } from '../native/back-button';
+import { DebugInvulnerability } from './debug-invuln';
 import { attachNativeHaptics } from '../native/haptics';
 
 export { APP_VERSION } from '../version';
@@ -619,7 +620,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let lastDeathMass = -1;
     let debugCoinSignals = 0;
     let debugCrystalSignals = 0;
-    let debugPlayerInvulnerable = false;
+    const debugInvulnerability = new DebugInvulnerability();
     let destroyed = false;
 
     const updateService = new UpdateService();
@@ -1161,7 +1162,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       updateRunLifecycle();
       if (stressEnabled) maintainStress(world);
       const player = world.player;
-      if (debugPlayerInvulnerable && player.alive) player.invulnUntil = world.time + 1;
+      debugInvulnerability.apply(world.time, player, player.alive);
       if (player.alive) {
         camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
         const fallback = player.snake.angle;
@@ -1430,7 +1431,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           if (!destroyed) loop.start();
         },
         setPlayerInvulnerable: (enabled: boolean): void => {
-          debugPlayerInvulnerable = enabled === true;
+          debugInvulnerability.setEnabled(enabled === true, world.player);
         },
         advance: (seconds: number): number => {
           if (!Number.isFinite(seconds) || seconds <= 0) return 0;
