@@ -1,4 +1,4 @@
-# Render API этапа 4Б — полный визуал этапа 3, сезоны, HUD и демо-сцены
+# Render API этапов 4Б/5Б — визуал, сезоны, HUD, ввод и демо-сцены
 
 Этап 4А добавил ассеты эмблемы, чистые модули качества/камеры/LOD,
 браузерный слой Canvas 2D и базовый ввод. Этап 4Б добавляет read-only
@@ -6,8 +6,11 @@
 лужи/снаряды/змеёнышей/мины, кольцо сундука, Bounty, сжатие, радар лута,
 мини-карту, сезонные частицы и шапочки, Санту с подарками и весенние коробки,
 расширенный HUD и детерминированные демо-сцены для скриншотов. Гараж и `localStorage` добавлены в 4C1, звук,
-вибро, настройки и splash — в 4C2 (`docs/audio-api.md`, `docs/splash-api.md`);
-Capacitor/APK остаются на этапах 5–6.
+вибро, настройки и splash — в 4C2 (`docs/audio-api.md`, `docs/splash-api.md`).
+Этап 5Б добавил мультитач-ввод (`PointerRouter` + `TouchInput`, см.
+`docs/input-api.md`), отрисовку джойстика/индикатора тапа, фиксацию камеры в
+режиме follow, адаптивный HUD для смартфона, главное меню с вкладками,
+меню паузы, кнопку BOOST и слот OTA. Capacitor/APK и OTA-логика — этап 6.
 
 ## Границы слоёв
 
@@ -22,7 +25,11 @@ Capacitor/APK остаются на этапах 5–6.
   `visual-descriptors.ts`, `seasonal-scene.ts`, `../seasons/ambient.ts`.
 - Браузерные модули: `atlas.ts`, `background.ts`, `arena-fx.ts`,
   `minimap.ts`, `seasonal.ts`, `renderer.ts`, `loop.ts`, `input-basic.ts`,
-  `app.ts`, `brand.ts`.
+  `input-visual.ts`, `app.ts`, `brand.ts`.
+- Ввод 5Б: `src/input/pointer-router.ts` (чистый, без DOM, тестируется в node),
+  `src/input/touch.ts` (DOM-адаптер Pointer Events), `src/input/index.ts`.
+- UI 5Б: `src/ui/menu-state.ts`, `src/ui/pause-state.ts` (чистые состояния),
+  `src/ui/menu.ts`, `src/ui/pause.ts`, `src/ui/controls.ts`, `src/ui/updates.ts`.
 
 ## Визуальные геттеры World (аддитивно, zero-GC)
 
@@ -190,6 +197,34 @@ Capacitor/APK остаются на этапах 5–6.
   лут и не дают наград.
 - `seasonalAmbientEnabled` из `config.ts` сохранён для OTA-переключателя.
 
+## Ввод и мобильный HUD (этап 5Б)
+
+- `Renderer.setInputSource(source)` принимает `PointerRouter` (структурный
+  `InputVisualSource`); после `drawHud` вызывается `drawInputVisuals` из
+  `src/render/input-visual.ts`: база/стик активного джойстика (радиус 56 px,
+  стик клампится радиусом) и кольцо с arrow-индикатором тапа (~0.35 с).
+  Только простые примитивы и статические цвета, без аллокаций и динамических
+  строк в кадре; `renderer.ts` по-прежнему не содержит `arc(` сверх лимита
+  теста чистоты (дуги индикатора вынесены в `input-visual.ts`).
+- `Renderer.setFollowCamera(true)` (режим `controlMode === 'follow'`) после
+  `camera.update(...)` вызывает `camera.snapTo(head)`: голова всегда точно в
+  центре экрана, сглаженное отставание камеры отсутствует, а угол
+  `atan2(y - centerY, x - centerX)` совпадает с направлением от головы. В
+  режиме `joystick` камера работает как раньше (плавное следование).
+- Адаптивный HUD (`drawHud`): панель массы/очков остаётся слева сверху;
+  блок Топ-5 сдвинут левее на 64 px, чтобы не пересекаться с DOM-кнопкой
+  паузы в правом верхнем углу. При `cssWidth < 600` Топ-5 переносится под
+  левую панель (при `cssWidth < 480` скрывается, место и ранг остаются в
+  левой панели), время/сирена рисуются под панелью, ширина полосы босса и
+  баннера ограничена шириной экрана. DOM-слой (меню, пауза, настройки,
+  гараж, BOOST, кнопка паузы) использует `env(safe-area-inset-*)`,
+  `touch-action: none`, `overscroll-behavior: none`, `user-select: none`,
+  тач-цели ≥ 44 px и не создаёт горизонтального скролла в портрете
+  390×844 и ландшафте 844×390.
+- В игре при `demo=touch` (замороженная сцена) синтетические
+  `pointerDown`/`pointerMove` с `pointerId 9001` показывают активный
+  джойстик и кнопку BOOST для скриншота.
+
 ## Демо-режимы и query-параметры
 
 `app.ts` читает `window.location.search`:
@@ -201,9 +236,20 @@ Capacitor/APK остаются на этапах 5–6.
 | `santa` | `now` | первый пролёт Санты сразу (`newyear`) |
 | `skin` | id из `SKINS` (напр. `legend-artem`) | скин игрока; неизвестный → `common-emerald` |
 | `food` | `crystals` (по умолч.), `neon`, `fruits` | `WorldOptions.foodSet` и атлас |
-| `demo` | `boss`, `hydra`, `campaign`, `event` | детерминированная сцена |
+| `demo` | `boss`, `hydra`, `campaign`, `event`, `touch` | детерминированная сцена (`touch` — джойстик + BOOST) |
+| `ui` | `menu`, `creator`, `pause`, `garage`, `settings`, `none` | экран/оверлей при старте; без `ui` по умолчанию открывается меню с вкладкой «Игра» |
+| `touch` | `joystick`, `follow` | демо-переопределение `controlMode` (не пишется в сохранение) |
+| `skipSplash` | `1` | без splash; меню/экран доступен сразу |
 
 - Сид фиксирован: `DEFAULT_SEED = 20261214`.
+- Обычный запуск (без `ui`/`demo`/`mode`/`season`/`skin`/`food`/`touch` и
+  без `santa=now`/`boxes=now`) открывает главное меню на вкладке «Игра»;
+  мир не шагает, рендер рисует фон. `?ui=menu` и `?ui=creator` используют
+  демонстрационное сохранение `createMenuShowcaseSave()` без записи в
+  `localStorage`; `?ui=pause` открывает меню паузы; `?ui=garage`/`?ui=settings`
+  сохраняют прежнее поведение showcase-оверлеев. Старые demo/screenshot
+  параметры (`demo`, `mode`, `season`, `skin`, `food`, `ui=none`, `santa`,
+  `boxes`, `touch`) запускают игру напрямую, чтобы не ломать прежние сцены.
 - `?demo=boss` — `classic`, игрок в центре, `spawnBoss(0, 430, -40, π)`,
   декоративные лужи/мины через публичный API, 0.3 с шага → телеграф
   Тарана и броня 3/3; мир замораживается после подготовки.
@@ -278,6 +324,26 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars \
 renderScale 0.72** на `?demo=boss` после 180 измеренных кадров. Это ориентир
 для headless-программного рендера, а не эталон устройства.
 
+## Скриншоты 5Б (мобильные)
+
+Headless Chrome (`--headless=new --disable-gpu --hide-scrollbars
+--force-device-scale-factor=1`), `vite preview`, путь `reports/stage5b/`:
+
+| Файл | Сцена | Размер | Цветов (Pillow) | Центр (доля не-фона) |
+| --- | --- | --- | --- | --- |
+| `menu-portrait.png` | `?ui=menu&skipSplash=1`: вкладка «Игра», карточки Classic/Blitz/Campaign, скин/еда | 390×844 | 9 115 | 0.3818 |
+| `creator-portrait.png` | `?ui=creator&skipSplash=1`: эмблема, подпись, Creator Edition, статистика | 390×844 | 14 298 | 0.3639 |
+| `pause-landscape.png` | `?ui=pause&skipSplash=1`: Продолжить/Заново/В меню/Настройки/Гараж + управление | 844×390 | 7 722 | 0.4766 |
+| `game-landscape-touch.png` | `?demo=touch&touch=joystick&skipSplash=1`: поле, джойстик, BOOST, пауза | 844×390 | 20 422 | 0.7952 |
+
+Проверка Pillow: размеры совпадают, цветов > 20, центральная область
+`x ∈ [0.15w, 0.85w], y ∈ [0.15h, 0.85h]` непустая (доля пикселей с
+`r+g+b > 60` — 0.36–0.80). DOM-смоук `--dump-dom` подтвердил: по умолчанию
+открыт `.menu-overlay` (вкладка «Игра»), `?ui=creator` показывает панель
+`creator`, `?ui=pause` — `.pause-overlay`, `?ui=garage` — `.garage-overlay`;
+в меню видны подпись «Руководитель и создатель проекта — Артём Кузьмин»,
+бейдж Creator Edition, статус OTA и версия 0.5.0.
+
 ## Тесты 4Б
 
 - `tests/render/radar.test.ts` — стрелки, clamp к краям, угол, дистанция,
@@ -304,12 +370,30 @@ renderScale 0.72** на `?demo=boss` после 180 измеренных кад�
   `behaviorStageBurstDone`; `tests/audio/synth.test.ts` (+1) — линейность
   локальной громкости. Всего после 4fix — 418 тестов (47 файлов).
 
+## Тесты 5Б
+
+- `tests/input/pointer-router.test.ts` (15) — джойстик, dead zone, второй
+  палец BOOST, кнопка BOOST, UI-указатели, follow (тап/ведение/отпускание/
+  сохранение курса/индикатор 0.35 с), cancel/lostpointercapture по одному
+  pointerId, blur, повтор pointerId, смена режима, mouse-ввод ПК, двойной тап.
+- `tests/input/touch.test.ts` (5) — DOM-адаптер на фейковых элементах:
+  фильтрация pointerType, setPointerCapture, кнопка BOOST, cancel, UI-роль
+  через window, blur, reset.
+- `tests/save/settings.test.ts` (+3, всего 8) — `controlMode` default/
+  setControlMode/миграция/клампы/roundtrip.
+- `tests/ui/menu-state.test.ts` (3), `tests/ui/pause-state.test.ts` (4),
+  `tests/ui/updates.test.ts` (2) — вкладки, пауза/автопауза, статус OTA.
+
+Итого после 5Б — **471 тест** в 55 файлах: без `dist/` 468 passed +
+3 skipped, после `npm run build` — 471 passed.
+
+
 ## Отложено
 
-- **5**: вкладка «Создатель проекта», сенсорный ввод (джойстик и «тык и
-  полёт»), UI смартфона, полноэкранный мобильный layout, стресс CPU 4x,
+- **5В**: E2E (CDP, мультитач, пауза/рестарт/вкладки), стресс CPU 4x,
   счётчик комбо для готового звука `combo`.
-- **5–6**: OTA-обновления (`src/updater/`), Capacitor APK, иконки Android,
-  Release Gate.
+- **6**: OTA-обновления (`src/updater/`, `@capgo/capacitor-updater`), Capacitor
+  APK, иконки Android, Release Gate. В 5Б есть только слот «Обновления» и
+  хук `onCheckUpdates` без сетевых запросов.
 - Тряска камеры, игровые награды Санты/подарков и весенних коробок (сейчас
   это визуальный хук), выбор сезона из меню (пока только конфиг/query/OTA-хук).

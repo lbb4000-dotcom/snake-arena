@@ -13,6 +13,14 @@ body,
   background: #050816;
 }
 
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 html {
   touch-action: none;
   overscroll-behavior: none;
@@ -29,7 +37,9 @@ body {
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
 }
 
 #app {
@@ -132,8 +142,8 @@ body {
 /* Гараж этапа 4C1: кнопка HUD и тёмный неоновый оверлей. */
 .garage-hud-button {
   position: absolute;
-  top: 134px;
-  right: 14px;
+  top: calc(134px + env(safe-area-inset-top, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -177,7 +187,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
   background: rgba(2, 5, 13, 0.78);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
@@ -259,6 +269,7 @@ body {
 }
 
 .garage-body {
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(340px, 0.86fr) minmax(420px, 1.14fr);
   grid-template-areas:
@@ -544,15 +555,15 @@ body {
   }
 
   .garage-hud-button {
-    top: 128px;
+    top: calc(128px + env(safe-area-inset-top, 0px));
   }
 }
 
 /* Настройки этапа 4C2: кнопка HUD и оверлей. */
 .settings-hud-button {
   position: absolute;
-  top: 178px;
-  right: 14px;
+  top: calc(178px + env(safe-area-inset-top, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -586,7 +597,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
   background: rgba(2, 5, 13, 0.78);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
@@ -653,12 +664,10 @@ body {
 .settings-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas:
-    'sound quality'
-    'sound food';
   gap: 18px 22px;
   padding: 18px 20px;
   overflow: auto;
+  min-height: 0;
 }
 
 .settings-section {
@@ -668,16 +677,15 @@ body {
   min-width: 0;
 }
 
-.settings-section:first-child {
-  grid-area: sound;
+.settings-section-updates {
+  grid-column: 1 / -1;
 }
 
-.settings-section:nth-child(2) {
-  grid-area: quality;
-}
-
-.settings-section:nth-child(3) {
-  grid-area: food;
+.settings-control-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(180, 226, 247, 0.66);
 }
 
 .settings-section h3 {
@@ -1052,14 +1060,14 @@ body {
 @media (max-width: 720px) {
   .settings-body {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'sound'
-      'quality'
-      'food';
+  }
+
+  .settings-section-updates {
+    grid-column: auto;
   }
 
   .settings-hud-button {
-    top: 172px;
+    top: calc(172px + env(safe-area-inset-top, 0px));
   }
 
   .splash-content {
@@ -1084,5 +1092,881 @@ body {
   .settings-switch,
   .settings-switch::after {
     transition: none;
+  }
+}
+
+/* ===== Этап 5Б: сенсорный HUD, меню, пауза, вкладка Создателя, слот OTA ===== */
+
+.pause-hud-button {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid rgba(53, 216, 255, 0.5);
+  border-radius: 12px;
+  background: rgba(4, 10, 22, 0.74);
+  color: #dff6ff;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pause-hud-button:hover,
+.pause-hud-button:focus-visible {
+  border-color: #35d8ff;
+  box-shadow: 0 0 18px rgba(53, 216, 255, 0.32);
+  outline: none;
+}
+
+.pause-hud-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pause-hud-icon i {
+  display: block;
+  width: 5px;
+  height: 18px;
+  border-radius: 2px;
+  background: #9fe7ff;
+}
+
+.boost-button {
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 104px;
+  height: 104px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 2px solid rgba(255, 213, 94, 0.65);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 35% 28%, rgba(255, 240, 170, 0.35), transparent 55%),
+    rgba(18, 14, 4, 0.72);
+  color: #ffe58a;
+  font: 800 16px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.08em;
+  box-shadow: 0 0 22px rgba(255, 213, 94, 0.28), inset 0 0 18px rgba(255, 213, 94, 0.12);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.boost-button-hint {
+  font: 600 9px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.04em;
+  color: rgba(255, 229, 138, 0.7);
+  text-transform: uppercase;
+}
+
+.boost-button.is-active {
+  border-color: #ffe58a;
+  background:
+    radial-gradient(circle at 35% 28%, rgba(255, 250, 220, 0.6), transparent 58%),
+    rgba(86, 62, 8, 0.84);
+  transform: scale(0.96);
+  box-shadow: 0 0 32px rgba(255, 213, 94, 0.55), inset 0 0 22px rgba(255, 236, 170, 0.28);
+}
+
+.boost-button:focus-visible {
+  outline: 2px solid #ffe58a;
+  outline-offset: 2px;
+}
+
+/* Меню паузы */
+.pause-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+  background: rgba(2, 5, 13, 0.72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  overflow: auto;
+}
+
+.pause-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100%);
+  max-height: 100%;
+  padding: 18px;
+  border: 1px solid rgba(53, 216, 255, 0.38);
+  border-radius: 18px;
+  background:
+    radial-gradient(520px 260px at 14% -10%, rgba(53, 216, 255, 0.16), transparent 64%),
+    linear-gradient(158deg, #071228 0%, #050816 58%, #04070f 100%);
+  box-shadow: 0 0 50px rgba(53, 216, 255, 0.22), inset 0 0 70px rgba(53, 216, 255, 0.05);
+  color: #e6f7ff;
+  overflow: auto;
+}
+
+.pause-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.pause-title {
+  margin: 0;
+  font: 800 22px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.22em;
+  color: #9fe7ff;
+  text-shadow: 0 0 16px rgba(53, 216, 255, 0.4);
+}
+
+.pause-subtitle {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgba(180, 226, 247, 0.66);
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pause-button {
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid rgba(53, 216, 255, 0.32);
+  border-radius: 12px;
+  background: rgba(9, 20, 38, 0.72);
+  color: #dff6ff;
+  font: 700 13px/1.15 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pause-button:hover,
+.pause-button:focus-visible {
+  border-color: #35d8ff;
+  box-shadow: 0 0 16px rgba(53, 216, 255, 0.28);
+  outline: none;
+}
+
+.pause-button-primary {
+  border-color: rgba(79, 224, 192, 0.6);
+  background: linear-gradient(135deg, rgba(79, 224, 192, 0.22), rgba(53, 216, 255, 0.16));
+  color: #d6fff3;
+}
+
+.pause-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(53, 216, 255, 0.16);
+}
+
+.pause-control h3 {
+  margin: 0;
+  font: 700 11px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #7fd4ff;
+}
+
+.pause-segmented {
+  display: flex;
+  gap: 8px;
+}
+
+.pause-segment {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 10px 8px;
+  border: 1px solid rgba(53, 216, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(9, 20, 38, 0.62);
+  color: #cfe9f7;
+  font: 600 12px/1.1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pause-segment.is-selected {
+  border-color: #4fe0c0;
+  background: rgba(79, 224, 192, 0.12);
+  color: #b8ffec;
+  box-shadow: 0 0 14px rgba(79, 224, 192, 0.22);
+}
+
+.pause-control-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(180, 226, 247, 0.62);
+}
+
+/* Главное меню */
+.menu-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+  background:
+    radial-gradient(620px 420px at 50% 24%, rgba(53, 216, 255, 0.12), transparent 64%),
+    rgba(2, 5, 13, 0.86);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  overflow: hidden;
+}
+
+.menu-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(700px, 100%);
+  max-height: 100%;
+  border: 1px solid rgba(53, 216, 255, 0.38);
+  border-radius: 18px;
+  background:
+    radial-gradient(900px 360px at 12% -10%, rgba(53, 216, 255, 0.16), transparent 62%),
+    linear-gradient(158deg, #071228 0%, #050816 58%, #04070f 100%);
+  box-shadow: 0 0 60px rgba(53, 216, 255, 0.2), inset 0 0 90px rgba(53, 216, 255, 0.05);
+  color: #e6f7ff;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.menu-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(53, 216, 255, 0.18);
+}
+
+.menu-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.menu-emblem {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid rgba(159, 231, 255, 0.5);
+  box-shadow: 0 0 18px rgba(53, 216, 255, 0.35);
+  object-fit: cover;
+}
+
+.menu-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.menu-brand-text strong {
+  font: 800 15px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.1em;
+  color: #eafcff;
+}
+
+.menu-brand-text span {
+  font: 700 9px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.2em;
+  color: #7fd4ff;
+}
+
+.menu-coins {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 213, 94, 0.4);
+  border-radius: 999px;
+  background: rgba(255, 213, 94, 0.08);
+  font-size: 11px;
+  color: #cfe9f7;
+  white-space: nowrap;
+}
+
+.menu-coins strong {
+  font: 800 16px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #ffe58a;
+}
+
+.menu-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(53, 216, 255, 0.14);
+}
+
+.menu-tab {
+  min-height: 44px;
+  padding: 8px 6px;
+  border: 1px solid rgba(53, 216, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(9, 20, 38, 0.62);
+  color: #cfe9f7;
+  font: 700 11.5px/1.15 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.menu-tab:hover,
+.menu-tab:focus-visible {
+  border-color: #35d8ff;
+  outline: none;
+}
+
+.menu-tab.is-selected {
+  border-color: #4fe0c0;
+  background: rgba(79, 224, 192, 0.14);
+  color: #b8ffec;
+  box-shadow: 0 0 14px rgba(79, 224, 192, 0.22);
+}
+
+.menu-body {
+  padding: 14px 16px 16px;
+  overflow: auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.menu-heading {
+  margin: 0 0 8px;
+  font: 800 16px/1.1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.08em;
+  color: #9fe7ff;
+}
+
+.menu-text {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(207, 233, 247, 0.84);
+}
+
+.menu-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.menu-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(53, 216, 255, 0.2);
+  border-radius: 14px;
+  background: rgba(9, 20, 38, 0.66);
+}
+
+.menu-mode-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.menu-mode-badge {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px solid rgba(53, 216, 255, 0.36);
+  border-radius: 999px;
+  background: rgba(53, 216, 255, 0.1);
+  color: #9fe7ff;
+  font: 700 9.5px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.menu-mode-title {
+  margin: 0;
+  font: 800 14px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #eafcff;
+}
+
+.menu-mode-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(180, 226, 247, 0.78);
+}
+
+.menu-mode-meta {
+  font: 700 10.5px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #ffe58a;
+}
+
+.menu-play-button {
+  min-height: 44px;
+  margin-top: auto;
+  padding: 11px 12px;
+  border: 1px solid rgba(53, 216, 255, 0.6);
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(53, 216, 255, 0.26), rgba(79, 224, 192, 0.2));
+  color: #eafcff;
+  font: 800 13px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.menu-play-button:hover,
+.menu-play-button:focus-visible {
+  border-color: #4fe0c0;
+  box-shadow: 0 0 16px rgba(53, 216, 255, 0.32);
+  outline: none;
+}
+
+.menu-compact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+
+.menu-select-label {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font: 700 10px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7fd4ff;
+}
+
+.menu-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid rgba(53, 216, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(5, 12, 26, 0.92);
+  color: #dff6ff;
+  font: 600 12px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  touch-action: manipulation;
+}
+
+.menu-secondary-button {
+  min-height: 44px;
+  padding: 11px 16px;
+  border: 1px solid rgba(53, 216, 255, 0.5);
+  border-radius: 11px;
+  background: rgba(53, 216, 255, 0.12);
+  color: #9fe7ff;
+  font: 700 12.5px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.menu-secondary-button:hover,
+.menu-secondary-button:focus-visible {
+  border-color: #35d8ff;
+  outline: none;
+}
+
+.menu-updates {
+  margin-top: 12px;
+}
+
+/* Вкладка «Создатель проекта» */
+.creator-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.creator-photo {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+}
+
+.creator-emblem {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 2px solid rgba(159, 231, 255, 0.55);
+  box-shadow: 0 0 28px rgba(53, 216, 255, 0.45);
+  object-fit: cover;
+}
+
+.creator-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.creator-badge {
+  align-self: flex-start;
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 213, 94, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 213, 94, 0.12);
+  color: #ffe58a;
+  font: 800 10px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.creator-title {
+  margin: 0;
+  font: 800 17px/1.15 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #eafcff;
+}
+
+.creator-caption {
+  margin: 0;
+  font: 600 12.5px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #9fe7ff;
+}
+
+.creator-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.creator-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid rgba(53, 216, 255, 0.16);
+  border-radius: 11px;
+  background: rgba(9, 20, 38, 0.62);
+}
+
+.creator-stat-label {
+  font: 700 9.5px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(143, 216, 255, 0.8);
+}
+
+.creator-stat-value {
+  font: 800 15px/1.1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #eafcff;
+  overflow-wrap: anywhere;
+}
+
+.creator-campaign {
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid rgba(53, 216, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(9, 20, 38, 0.62);
+}
+
+.creator-campaign-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  color: rgba(207, 233, 247, 0.84);
+}
+
+.creator-campaign-head strong {
+  font-size: 12px;
+  color: #ffe58a;
+}
+
+.creator-campaign-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.creator-campaign-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4fe0c0, #35d8ff 60%, #a06bff);
+  box-shadow: 0 0 12px rgba(53, 216, 255, 0.45);
+}
+
+.menu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 16px;
+  border-top: 1px solid rgba(53, 216, 255, 0.14);
+  font-size: 10px;
+  color: rgba(180, 226, 247, 0.58);
+}
+
+.menu-footer-hint {
+  text-align: right;
+}
+
+/* Слот OTA «Обновления» */
+.updates-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(53, 216, 255, 0.18);
+  border-radius: 12px;
+  background: rgba(9, 20, 38, 0.62);
+}
+
+.updates-slot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.updates-slot-info strong {
+  font-size: 12.5px;
+  color: #e6f7ff;
+}
+
+.updates-slot-version {
+  font-size: 10.5px;
+  color: #9fe7ff;
+}
+
+.updates-slot-status {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: rgba(180, 226, 247, 0.72);
+}
+
+.updates-slot-button {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 10px 14px;
+  border: 1px solid rgba(53, 216, 255, 0.42);
+  border-radius: 10px;
+  background: rgba(53, 216, 255, 0.1);
+  color: #9fe7ff;
+  font: 700 11.5px/1.1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.updates-slot-button:hover,
+.updates-slot-button:focus-visible {
+  border-color: #35d8ff;
+  box-shadow: 0 0 14px rgba(53, 216, 255, 0.28);
+  outline: none;
+}
+
+@media (max-width: 520px) {
+  .menu-footer-hint {
+    display: none;
+  }
+
+  .menu-footer {
+    justify-content: center;
+  }
+
+  .menu-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .menu-panel {
+    border-radius: 14px;
+  }
+
+  .menu-header {
+    padding: 10px 12px;
+  }
+
+  .menu-body {
+    padding: 12px;
+  }
+
+  .menu-emblem {
+    width: 40px;
+    height: 40px;
+  }
+
+  .menu-brand-text strong {
+    font-size: 13px;
+  }
+
+  .menu-brand-text span {
+    font-size: 8px;
+  }
+
+  .creator-photo,
+  .creator-emblem {
+    width: 80px;
+    height: 80px;
+  }
+
+  .creator-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .creator-stat {
+    padding: 8px 9px;
+  }
+
+  .creator-stat-value {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 700px) {
+  .garage-hud-button,
+  .settings-hud-button,
+  .brand-mark {
+    display: none;
+  }
+}
+
+@media (max-width: 700px), (max-height: 500px) {
+  .garage-button,
+  .garage-food-button,
+  .settings-button,
+  .settings-segment,
+  .pause-button,
+  .menu-tab,
+  .menu-play-button,
+  .menu-secondary-button,
+  .updates-slot-button {
+    min-height: 44px;
+  }
+
+  .garage-close,
+  .settings-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .garage-skin {
+    min-height: 56px;
+  }
+
+  .garage-body,
+  .settings-body,
+  .menu-body {
+    overflow-x: hidden;
+  }
+}
+
+@media (max-height: 500px) {
+  .garage-hud-button,
+  .settings-hud-button,
+  .brand-mark,
+  .controls-hint {
+    display: none;
+  }
+}
+
+@media (max-height: 430px) {
+  .menu-header {
+    padding: 8px 12px;
+  }
+
+  .menu-tabs {
+    padding: 6px 10px;
+  }
+
+  .menu-tab {
+    min-height: 40px;
+  }
+
+  .menu-body {
+    padding: 10px 12px;
+  }
+
+  .menu-footer {
+    padding: 6px 12px;
+  }
+
+  .pause-panel {
+    width: min(560px, 100%);
+    padding: 10px 12px;
+  }
+
+  .pause-header {
+    margin-bottom: 8px;
+  }
+
+  .pause-subtitle {
+    display: none;
+  }
+
+  .pause-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .pause-button-primary {
+    grid-column: 1 / -1;
+  }
+
+  .pause-button {
+    min-height: 42px;
+    padding: 9px 12px;
+  }
+
+  .pause-control {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boost-button.is-active {
+    transform: none;
   }
 }

@@ -3,7 +3,7 @@
 Мобильная змейка-арена в духе Worms Zone.io / Snake Clash. Цель — стабильные 15 ботов
 + игрок (до 16 змей) и 500+ объектов лута на не самом новом Android, финальная сборка — Capacitor APK.
 
-**Текущий статус: этап 5А — закрытие долга этапа 4: реальные монеты забегов, схема сохранений v2, рекорды/кампания/статистика, Young-коллизии по актуальной сетке и демо весенних коробок.**
+**Текущий статус: этап 5Б — мультитач-ввод смартфона (джойстик и «тык и полёт» + BOOST), мобильный UI/меню/пауза, вкладка «Создатель проекта» и слот OTA.**
 Готовы детерминированное ядро, AI-боты четырёх архетипов, лут и дроп, шесть зелий,
 щит, крио-волна, буст, лидерборд Топ-5, пять событий (метеорит, сундук, охота,
 лихорадка, сжатие), режимы `classic`/`treasure`/`campaign`, каркас `Boss` с
@@ -35,8 +35,14 @@ Web Audio синтезатор без ассетов, вибро-паттерн�
 v1 → v2), `recordRun` идемпотентно обновляет рекорды/кампанию/статистику,
 змеёныши проверяют коллизию по актуальной `BodyGrid` шага, а
 `?season=spring&boxes=now` сразу показывает весенние коробки.
-Мобильный ввод/UI/меню/вкладка Создателя/E2E/стресс — 5Б/5В, OTA, Capacitor
-и APK — этапы 5–6.
+Этап 5Б добавил PointerRouter/TouchInput (строгий учёт pointerId, джойстик,
+«тык и полёт», BOOST кнопкой/вторым пальцем/двойным тапом), `controlMode` в
+настройках, отрисовку джойстика/индикатора тапа, фиксацию камеры в follow,
+меню паузы (Esc/P, автопауза, «Заново» без двойного начисления), главное меню
+с вкладками «Игра» (по умолчанию), «Гараж», «Настройки», «Создатель проекта»
+(эмблема, подпись, Creator Edition, живая статистика `creatorStats`), слот
+«Обновления» без сети, мобильную вёрстку с safe-area и тач-целями ≥ 44 px.
+E2E/стресс — 5В, OTA-логика, Capacitor и APK — этап 6.
 
 ## Стек
 
@@ -49,7 +55,7 @@ v1 → v2), `recordRun` идемпотентно обновляет рекорд
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173 — играбельная арена (этап 5А)
+npm run dev        # http://localhost:5173 — меню и играбельная арена (этап 5Б)
 npm run build       # dist/ — production-бандл
 npm run verify:dist # проверка артефактов dist/ (после сборки)
 ```
@@ -83,8 +89,9 @@ snake-arena/
 │   ├── render-api.md        # рендер 4А/4Б: пресеты, Auto-FPS, камера, LOD, атлас, скины
 │   ├── save-api.md          # сохранения 4C1/5А: схема v2, миграции, recordRun, сессия монет
 │   ├── garage-api.md        # гараж 4C1/5А: апгрейды, скины, еда, UI, реальные монеты
-│   ├── audio-api.md         # 4C2: сигналы, Web Audio синтез, вибро, настройки
-│   └── splash-api.md        # 4C2: машина состояний splash, тайминги, скриншоты
+│   ├── audio-api.md         # 4C2/5Б: сигналы, Web Audio синтез, вибро, настройки, пауза
+│   ├── splash-api.md        # 4C2: машина состояний splash, тайминги, скриншоты
+│   └── input-api.md         # 5Б: PointerRouter, pointerId, режимы, буст, тесты
 ├── scripts/
 │   └── prepare-assets.py    # идемпотентная подготовка emblem-512.webp и иконок
 ├── public/
@@ -116,11 +123,21 @@ snake-arena/
 │   │   ├── synth.ts         # AudioEngine, SIGNAL_SOUND, 15 звуков, ≤12 голосов
 │   │   ├── haptics.ts       # Haptics и паттерны вибрации
 │   │   └── index.ts
-│   ├── ui/                  # DOM-слой 4C1/4C2
+│   ├── input/               # 5Б: сенсорный ввод
+│   │   ├── pointer-router.ts # чистая машина pointerId: joystick/follow/boost/ui
+│   │   ├── touch.ts         # DOM-адаптер Pointer Events (canvas + BOOST)
+│   │   └── index.ts
+│   ├── ui/                  # DOM-слой 4C1/4C2/5Б
 │   │   ├── garage.ts        # оверлей гаража и кнопка HUD
-│   │   ├── settings.ts      # 4C2: оверлей настроек и кнопка HUD
+│   │   ├── settings.ts      # 4C2/5Б: настройки, controlMode, слот OTA
 │   │   ├── splash-state.ts  # 4C2: чистая машина состояний splash
-│   │   └── splash.ts        # 4C2: DOM-оверлей splash с эмблемой и marquee
+│   │   ├── splash.ts        # 4C2: DOM-оверлей splash с эмблемой и marquee
+│   │   ├── menu-state.ts    # 5Б: чистое состояние вкладок меню
+│   │   ├── menu.ts          # 5Б: меню, карточки режимов, вкладка Создателя
+│   │   ├── pause-state.ts   # 5Б: чистая машина menu/playing/paused
+│   │   ├── pause.ts         # 5Б: оверлей паузы и кнопка HUD
+│   │   ├── controls.ts      # 5Б: кнопка BOOST
+│   │   └── updates.ts       # 5Б: слот «Обновления» (заглушка OTA)
 │   ├── render/
 │   │   ├── quality.ts       # пресеты Auto/Эконом/Ультра, DPR clamp, AutoFpsGovernor
 │   │   ├── camera.ts        # следование, zoom-out по длине, Орлиный глаз
@@ -136,8 +153,9 @@ snake-arena/
 │   │   ├── seasonal.ts      # снег/лепестки (экранные частицы, не-GC)
 │   │   ├── renderer.ts      # кадр Canvas 2D: боссы, эффекты, события, HUD
 │   │   ├── loop.ts          # фиксированный шаг 60 Гц, rAF, visibility, resize
-│   │   ├── input-basic.ts   # WASD/стрелки, мышь, Пробел + хук touch
-│   │   └── app.ts           # сборка приложения + демо-параметры
+│   │   ├── input-basic.ts   # WASD/стрелки, мышь, Пробел (ПК)
+│   │   ├── input-visual.ts  # 5Б: джойстик и индикатор тапа на canvas
+│   │   └── app.ts           # сборка приложения, меню/пауза, демо-параметры
 │   ├── seasons/
 │   │   ├── config.ts        # activeSeason='none', seasonalAmbientEnabled
 │   │   └── ambient.ts       # адаптивное число частиц/шапок (чистый)
@@ -149,7 +167,8 @@ snake-arena/
 │   ├── render/              # quality, camera, lod, radar, descriptors, hud-format, purity, seasonal-scene (8)
 │   ├── save/                # storage, local-store, skins, layers, settings, progress, session (7)
 │   ├── audio/               # 4C2: synth.test.ts, haptics.test.ts (2)
-│   ├── ui/                  # 4C2: splash-state.test.ts
+│   ├── input/               # 5Б: pointer-router.test.ts (15), touch.test.ts (5)
+│   ├── ui/                  # splash-state, menu-state, pause-state, updates
 │   ├── seasons/             # config.test.ts, ambient.test.ts
 │   └── assets/              # emblem.test.ts, dist.test.ts (артефактный тест skip без dist/ и его ассетов)
 ├── index.html
@@ -617,14 +636,82 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   `creatorStats`, `SaveSession`, троттлинг), `docs/garage-api.md` (реальные
   монеты 5А).
 
+## Что готово на этапе 5Б
+
+- **Ввод (`src/input/**`, `docs/input-api.md`)**: чистая машина `PointerRouter`
+  без DOM — строгий учёт по `pointerId`, роли `steer`/`boost`/`ui`; плавающий
+  джойстик (origin в точке касания, dead zone 6 px, радиус стика 56 px,
+  нормализация, отпускание прекращает управление); режим follow «тык и полёт»
+  (тап задаёт `atan2(y - centerY, x - centerX)` от центра экрана, ведение
+  обновляет курс, после отпускания курс сохраняется, индикатор 0.35 с);
+  BOOST кнопкой, вторым пальцем на поле при активном управлении и кратким
+  двойным тапом (0.2 с, окно 0.3 с / 48 px); `cancel`/`lostpointercapture`/`blur`
+  очищают только свои `pointerId`, повтор `pointerId` безопасен. DOM-адаптер
+  `TouchInput` — Pointer Events + `setPointerCapture`, фильтрация `pointerType`
+  (мышь на поле остаётся `BasicInput`), `touch-action: none`, отключены
+  `contextmenu`/выделение/drag. WASD/стрелки/Пробел и мышь ПК сохранены.
+- **Настройка `controlMode`**: `'joystick' | 'follow'` в `save.settings`
+  (схема v2, дефолт `joystick`, миграция старых сохранений и клампы),
+  `setControlMode`; переключается в настройках и в меню паузы, применяется на
+  лету (`PointerRouter.setMode`, `Renderer.setFollowCamera` — в follow камера
+  жёстко держит голову в центре).
+- **Рендер ввода**: `src/render/input-visual.ts` рисует базу/стик активного
+  джойстика и кольцо с arrow-индикатором тапа через простые примитивы без
+  аллокаций; HUD адаптирован под узкий экран (Топ-5 сдвинут от кнопки паузы,
+  на `<600 px` переносится/скрывается, баннер и полоса босса по ширине).
+- **Пауза и жизненный цикл**: кнопка паузы в HUD (safe-area), `Esc`/`P`,
+  меню паузы (Продолжить, Заново, В меню, Настройки, Гараж, переключатель
+  управления); при паузе `World.step` не вызывается, сигналы очищаются,
+  `AudioEngine.setPaused` приглушает master gain ×0.35. `visibilitychange`
+  переводит игру в паузу (возврат — только «Продолжить»). «Заново» завершает
+  активный забег один раз (`SaveSession.finishRun`), создаёт свежий `World`
+  текущего режима и новый `runId` — без двойного начисления монет/статистики.
+- **Главное меню и вкладки (`src/ui/menu.ts`, `menu-state.ts`)**: вкладки
+  «Игра» (по умолчанию), «Гараж», «Настройки», «Создатель проекта»; splash
+  не требует действий и закрывается сам (≤2.2 с), меню уже готово под ним.
+  «Игра» — карточки Classic / Blitz / Campaign с описанием и «Играть»,
+  монеты в шапке, компактный выбор скина/еды через save. «Создатель проекта» —
+  `emblem-512.webp`, подпись «Руководитель и создатель проекта — Артём
+  Кузьмин», бейдж **Creator Edition**, живая статистика из `creatorStats`
+  (монеты, забеги, убийства, боссы, макс. длина, открыто скинов/11, рекорды
+  classicMass/blitzScore/campaignLevel, кристаллы, прогресс кампании).
+  Вкладки «Гараж»/«Настройки» открывают существующие оверлеи поверх меню;
+  `?ui=garage|settings` не сломаны. Меню паузы также открывает настройки и
+  гараж поверх паузы. Чистые состояния `MenuState` и `ScreenState` покрыты
+  тестами.
+- **Слот OTA (`src/ui/updates.ts`, `src/version.ts`)**: блок «Обновления» в
+  настройках и вкладке настроек меню — текущая версия 0.5.0, кнопка
+  «Проверить обновления», хук `onCheckUpdates`, статус-заглушка «Обновлений
+  нет · проверка появится позже»; сетевых запросов и OTA-логики нет.
+- **Мобильная вёрстка (`src/style.css`)**: `touch-action: none`,
+  `overscroll-behavior: none`, `user-select: none`, `viewport-fit=cover`,
+  `env(safe-area-inset-*)` для HUD/оверлеев/BOOST/паузы, тач-цели ≥ 44 px,
+  крупная кнопка BOOST справа внизу, кнопка паузы вверху справа, портрет
+  390×844 и ландшафт 844×390 без горизонтального скролла.
+- **Демо-параметры**: `?ui=menu`, `?ui=creator`, `?ui=pause` (и прежние
+  `?ui=garage|settings|none`), `?touch=joystick|follow`, `?demo=touch` —
+  замороженная сцена с активным джойстиком для скриншота.
+- **Скриншоты 5Б** (`reports/stage5b/`, headless Chrome, Pillow: >20 цветов,
+  непустая центральная область):
+
+  | Файл | Сцена | Размер | Цветов Pillow | Центр (не-фон) |
+  | --- | --- | --- | --- | --- |
+  | `menu-portrait.png` | `?ui=menu&skipSplash=1` | 390×844 | 9 115 | 0.3818 |
+  | `creator-portrait.png` | `?ui=creator&skipSplash=1` | 390×844 | 14 298 | 0.3639 |
+  | `pause-landscape.png` | `?ui=pause&skipSplash=1` | 844×390 | 7 722 | 0.4766 |
+  | `game-landscape-touch.png` | `?demo=touch&touch=joystick&skipSplash=1` | 844×390 | 20 422 | 0.7952 |
+
+- **Документация**: новый `docs/input-api.md`; обновлены `docs/render-api.md`,
+  `docs/save-api.md`, `docs/audio-api.md`, `docs/splash-api.md`, README.
+
 ## Тесты и производительность
 
-- **439 unit-тестов** (50 файлов; `npm run test:run` — 436 passed + 3 skipped
-  без `dist/`, 439 passed после `npm run build`; dist-тесты при наличии полного
+- **471 unit-тест** (55 файлов; `npm run test:run` — 468 passed + 3 skipped
+  без `dist/`, 471 passed после `npm run build`; dist-тесты при наличии полного
   `dist/` проходят, без него пропускаются, а при устаревшем/частичном `dist/`
   артефактный тест skipped — `test:run` не требует наличия `dist/` и не
   зависит от порядка «test → build»: 110 ядра + 175 игрового слоя +
-  70 рендера/сезонов/ассетов + 48 сохранений + 24 аудио + 12 UI), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
+  70 рендера/сезонов/ассетов + 51 сохранений + 24 аудио + 21 UI + 20 ввода 5Б), включая детерминизм, экономику, дроп, зелья, щит/крио, ботов, лидерборд,
   события, сундук и его таймаут, режимы, шесть боссов и их атаки, урон/фазы/дроп,
   мины, swept-попадание ледяного снаряда, смерть от тела босса, кампанию
   (сирена, 1800 px, жизни, награды, цепочка 1→6, `restartLevel`, респавн лицом
@@ -683,6 +770,14 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   отключение при econom/scale<0.85, `SeasonalAmbient` boxesNow),
   `tests/save/storage.test.ts` (+1: миграция v1 → v2) и
   `tests/save/local-store.test.ts` (+1: чтение v1 из localStorage → v2).
+  Новые 32 теста 5Б: `tests/input/pointer-router.test.ts` (15: джойстик,
+  dead zone, второй палец/кнопка BOOST, UI-указатели, follow-тап/ведение/
+  отпускание/сохранение курса/индикатор, cancel/blur/повтор pointerId, смена
+  режима, mouse-ввод ПК, двойной тап), `tests/input/touch.test.ts` (5:
+  DOM-адаптер — фильтрация pointerType, capture, BOOST, cancel, UI-роль, blur, reset),
+  `tests/save/settings.test.ts` (+3: controlMode default/миграция/кламп),
+  `tests/ui/menu-state.test.ts` (3: вкладки меню), `tests/ui/pause-state.test.ts`
+  (4: экраны и автопауза), `tests/ui/updates.test.ts` (2: статус-заглушка OTA).
 - `world.step` в unit-тестах проверяется на отсутствие NaN/Infinity, живость
   акторов и переполнение пулов; замер времени вынесен в `tests/game/game.bench.ts`
   (включая сценарий с Титаном) и `tests/core/bench.perf.test.ts` и не влияет на
@@ -690,15 +785,24 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
 - `npm run bench` отдельно печатает мс/шаг ядра, `world.step` и `world.step`
   с боссом.
 
-## Ограничения этапа 5А (после 5А остаются 5Б/5В)
+## Ограничения этапа 5Б (после 5Б остаются 5В/6)
 
-- **5Б/5В**: вкладка «Создатель проекта» (данные уже отдаёт `creatorStats`),
-  сенсорный ввод (джойстик и «тык и полёт»), UI смартфона/меню/пауза/рестарт,
-  E2E и стресс CPU 4x; хук `BasicInput.setTouchSteer()` оставлен. Звук
-  `combo` и `AudioEngine.play('combo', { value })` готовы как хук, но счётчик
-  комбо и его сигналы появятся на этапе 5.
-- **5–6**: OTA-обновления через GitHub (`src/updater/`), Capacitor APK,
-  Android-иконки, Release Gate.
+- **5В**: E2E (CDP, мультитач-события, пауза/рестарт/вкладки, splash не
+  блокирует), стресс CPU 4x и утечки памяти; счётчик комбо для готового звука
+  `combo` (хук `AudioEngine.play('combo', { value })` уже есть).
+- **6**: OTA-обновления через GitHub (`src/updater/`,
+  `@capgo/capacitor-updater`, `manifest.json`), Capacitor APK, Android-иконки,
+  Android Back, Release Gate. Сейчас в UI только слот «Обновления» и хук
+  `onCheckUpdates` без сетевых запросов и без реализации OTA.
+- Вкладка «Создатель проекта» использует `emblem-512.webp` (отдельного фото
+  `artem-kuzmin.*` в ассетах нет); статистика живая из `creatorStats`.
+- `?ui=menu|creator` показывают демонстрационное сохранение
+  `createMenuShowcaseSave()` без записи в `localStorage`; `?touch=...`
+  переопределяет `controlMode` только в памяти. Обычный запуск пишет
+  сохранение как раньше (монеты/покупки/настройки).
+- В режиме follow камера жёстко центрируется на голове (без сглаженного
+  лага); в joystick камера следует плавно. Чувствительность джойстика не
+  настраивается (dead zone 6 px, радиус 56 px).
 - Настройки качества применяются в рантайме через `renderer.setPreset` и
   `loop.setPreset`; `?quality=` по-прежнему перекрывает сохранённый пресет
   только при старте.
@@ -722,9 +826,10 @@ Auto-FPS не опустил `renderScale` ниже 0.85: при 0.85 сезон
   `coin` (+1 за монету) и тратятся в гараже; `runId`/`lastRunId` защищают
   рекорды/статистику/кампанию/награды от повтора. В `?ui=garage`/`?ui=settings`
   остаётся демо-кошелёк showcase без записи в `localStorage`.
-- Меню/рестарт classic и пауза появятся в 5Б; в 5А classic-забег завершается
-  по смерти игрока (респавн начинает новый `runId`), а `pagehide`/`destroy()`
-  фиксируют активный забег и делают flush.
+- Меню/пауза/рестарт реализованы в 5Б: «Заново» завершает активный забег один
+  раз и начинает новый `runId` на свежем `World`; classic-забег по-прежнему
+  завершается по смерти игрока (респавн начинает новый `runId`), а
+  `pagehide`/`destroy()` фиксируют активный забег и делают flush.
 - Смена набора еды сразу перерисовывает все кристаллы новым набором; `LootPool.foodSet`
   влияет на варианты новых предметов.
 - `?ui=garage` — демо-витрина для скриншота: мир заморожен, покупки не

@@ -123,6 +123,8 @@ class AudioEngine {
   get disposed(): boolean;
   setVolume(value: number): void;   // кламп 0..1, NaN → 0
   setMuted(value: boolean): void;
+  setPaused(value: boolean): void;  // 5Б: пауза приглушает master gain ×0.35
+  get paused(): boolean;
   unlock(): void;                   // первый жест: создать/resume контекст
   play(kind: SoundKind, options?: SoundOptions): boolean;
   dispose(): void;                  // close(), дальнейшие звуки — no-op
@@ -134,7 +136,11 @@ class AudioEngine {
   node/headless без `AudioContext` `play()` возвращает `false` и ничего не
   создаёт. Исключение фабрики/`resume`/`close` перехватывается.
 - **Master gain**: один `GainNode` → `destination`; `setVolume`/`setMuted`
-  плавно меняют его через `setTargetAtTime(target, now, 0.02)`.
+  плавно меняют его через `setTargetAtTime(target, now, 0.02)`. В 5Б добавлен
+  `setPaused(true)`: целевой gain = `volume × PAUSED_GAIN_FACTOR (0.35)`, при
+  снятии паузы возвращается к `volume`; пользовательская громкость не меняется.
+  В `app.ts` пауза/оверлеи вызывают `audio.setPaused(...)`, а `World.step` не
+  шагает, поэтому новых звуковых событий нет (буфер сигналов очищается).
 - **Локальная громкость без квадрата (A-1)**: `peak = SOUND_PEAKS[kind] ×
   clampVolume(options.volume)`; master gain (`targetGain()`) применяется один
   раз на выходе. Поэтому peak при `volume 1` и `0.5` относится 2:1, а mute/0
@@ -226,7 +232,7 @@ setQuality(data, quality): SaveData;    // неизвестный пресет �
 | `tests/game/signals.test.ts` | 18 | буфер: порядок, read/drain/clear, ёмкость 64, переполнение и `dropped`, NaN-санитизация, некорректная ёмкость; сигналы поедания (5 видов), отсутствие сигналов бота, kill/death, босс (hit/defeat), сундук, сирена, victory/defeat кампании, финиш блица, неизменность `stateHash` |
 | `tests/audio/synth.test.ts` | 16 | таблица `SIGNAL_SOUND` (13 сигналов), ленивый контекст до `unlock`, no-op без контекста/при исключении фабрики, клампы громкости, mute и плавный master gain, лимит 12 голосов, двойной coin, 4-нотное chest, noise-burst и один буфер шума, `value`-зависимая высота, `dispose`, все 15 звуков, линейность локальной громкости 2:1 и mute (A-1) |
 | `tests/audio/haptics.test.ts` | 8 | точные паттерны, инъекция функции, выключение, отсутствие API, исключение, `false`-ответ, node no-op, `SIGNAL_HAPTIC` |
-| `tests/save/settings.test.ts` | 5 | чистота и неизменность входа, клампы громкости, пресеты качества, сохранение остальных полей |
+| `tests/save/settings.test.ts` | 8 | чистота и неизменность входа, клампы громкости, пресеты качества, сохранение остальных полей, `controlMode` default/миграция/кламп (5Б) |
 
 `AutoFpsGovernor.setPreset` покрыт тестом в `tests/render/quality.test.ts`.
 Итого новых тестов 4C2: **59** (18 + 15 synth + 8 + 5 + 12 splash + 1 quality).

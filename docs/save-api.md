@@ -1,8 +1,8 @@
-# Save API этапа 5А — схема v2, миграции, рекорды и монеты забегов
+# Save API этапов 5А/5Б — схема v2, миграции, рекорды, монеты забегов и controlMode
 
 Слой сохранений хранит монеты, открытые скины, апгрейды гаража, рекорды,
-настройки, прогресс кампании, накопленную статистику и id последнего
-учтённого забега. Все модули, кроме `local-store.ts`, чистые: без DOM,
+настройки (включая `controlMode` этапа 5Б), прогресс кампании, накопленную
+статистику и id последнего учтённого забега. Все модули, кроме `local-store.ts`, чистые: без DOM,
 `window`, `localStorage` и системных часов (время и запись в сессию
 инжектируются).
 
@@ -16,7 +16,7 @@
 | `src/save/local-store.ts` | `loadSave`, `persistSave`, `clearSave`, `hasLocalStorage`; единственное место с `window.localStorage` |
 | `src/save/skins.ts` | Цены скинов по рангам, `unlockSkin`, `selectSkin`, `canUnlockSkin` |
 | `src/save/food.ts` | `selectFood`, `foodSetIds` |
-| `src/save/settings.ts` | `setMute`, `setVolume`, `setVibration`, `setQuality` (чистые, без мутации входа) |
+| `src/save/settings.ts` | `setMute`, `setVolume`, `setVibration`, `setQuality`, `setControlMode` (чистые, без мутации входа) |
 | `src/save/progress.ts` | 5А: `recordRun(data, summary)`, `creatorStats(data)` |
 | `src/save/session.ts` | 5А: `SaveSession` — монеты из сигналов, троттлинг записи, flush, завершение забега |
 | `src/save/index.ts` | Публичный реэкспорт |
@@ -58,6 +58,7 @@ interface SaveData {
     mute: boolean;
     volume: number;              // 0..1
     vibration: boolean;
+    controlMode: 'joystick' | 'follow'; // 5Б, по умолчанию 'joystick'
   };
   campaign: {
     level: number;               // 1..6
@@ -79,7 +80,7 @@ interface SaveData {
 | `selectedFood` | `crystals` |
 | `upgrades` | все `0` |
 | `best` | все `0` |
-| `settings` | `{ quality: 'auto', mute: false, volume: 0.8, vibration: true }` |
+| `settings` | `{ quality: 'auto', mute: false, volume: 0.8, vibration: true, controlMode: 'joystick' }` |
 | `campaign` | `{ level: 1, complete: false }` |
 | `stats` | `{ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 }` |
 | `lastRunId` | `''` |
@@ -117,6 +118,8 @@ cloneSave(data: SaveData): SaveData
    отбрасывается), громкость `0..1`, уровень кампании `1..6`,
    `best.campaignLevel` `0..6`, `stats.*` `0..1e9` (целые поля — `trunc`),
    `lastRunId` обрезается до 128 символов, `updatedAt` `0..8.64e15`.
+   `settings.controlMode` принимается только `'joystick' | 'follow'`;
+   отсутствие (старые v1/v2) или неизвестное значение → `'joystick'` (5Б).
 9. Неверные типы (`coins: "500"`, `upgrades: "max"`, `stats: "max"`,
    `lastRunId: 42`) заменяются дефолтами соответствующих полей; неизвестные
    поля игнорируются.
@@ -124,6 +127,19 @@ cloneSave(data: SaveData): SaveData
 `serializeSave` всегда пишет `version: 2`, канонический порядок полей и
 нормализованные значения. Roundtrip `parseSave(serializeSave(save))` равен
 входному `save`, если он уже нормализован.
+
+## Режим управления `controlMode` (этап 5Б)
+
+Схема остаётся `version: 2`: поле `settings.controlMode` добавлено
+аддитивно. `createDefaultSave()` даёт `'joystick'`; `parseSave` для v0/v1/v2
+без поля или с неизвестным значением подставляет `'joystick'` (миграция не
+теряет остальные настройки); `serializeSave` пишет поле последним в
+`settings`. Чистая операция `setControlMode(data, mode)` возвращает копию с
+новым `settings.controlMode` и игнорирует неизвестный режим (копия без
+изменений). В приложении изменение идёт через `SaveSession.commit`, применяется
+на лету (`PointerRouter.setMode`, фиксация камеры в follow, см.
+`docs/input-api.md`). Демо-параметр `?touch=joystick|follow` переопределяет
+режим только в памяти и не пишется в `localStorage`.
 
 ## Завершение забега: `recordRun`
 
@@ -302,7 +318,8 @@ console.log(next.best.classicMass, next.stats.runs, creatorStats(next).skinsUnlo
   битые данные, `SecurityError`/`QuotaExceeded`, `clearSave`.
 - `tests/save/layers.test.ts` (4): `localStorage` только в `local-store.ts`,
   `src/game` не импортирует UI, `src/save` не импортирует UI, состав гаража.
-- `tests/save/settings.test.ts` (5): чистые операции настроек и клампы.
+- `tests/save/settings.test.ts` (8): чистые операции настроек, клампы,
+  `controlMode` default/миграция/кламп/roundtrip (3 новых теста 5Б).
 - `tests/save/skins.test.ts` (7): 11 скинов, цены, покупка, выбор, еда.
 - `tests/save/progress.test.ts` (7): `recordRun` для classic/treasure/campaign,
   рекорды/статистика/монеты, идемпотентность того же `runId` (включая
@@ -311,4 +328,4 @@ console.log(next.best.classicMass, next.stats.runs, creatorStats(next).skinsUnlo
   `tick`/`flush`/видимость, накопление сигналов забега, завершение один раз,
   reload без повторного начисления, `commit` покупки.
 
-Итого слой сохранений: **48 тестов** в 7 файлах.
+Итого слой сохранений: **51 тест** в 7 файлах (48 после 5А + 3 новых 5Б).
