@@ -1,10 +1,12 @@
 /**
- * Сборка браузерного приложения этапа 4C2: splash → реальная инициализация
- * (мир, атлас, рендерер, аудио, UI) → игровой цикл. Query-параметры:
+ * Сборка браузерного приложения этапа 5Б: splash → главное меню с вкладками
+ * («Игра», «Гараж», «Настройки», «Создатель проекта») → игра; мультитач
+ * (джойстик / «тык и полёт» + BOOST), пауза, автопауза, рестарт текущего
+ * режима, вкладка Создателя и слот OTA. Query-параметры:
  * ?mode=classic|treasure|campaign, ?quality=auto|econom|ultra, ?season=none|newyear|spring,
- * ?santa=now, ?boxes=now, ?skin=<id скина>, ?food=crystals|neon|fruits,
- * ?ui=garage|settings, ?demo=boss|hydra|campaign|event,
- * ?skipSplash=1, ?splash=hold.
+ * ?santa=now, ?boxes=now, ?skin=<id>, ?food=crystals|neon|fruits,
+ * ?ui=menu|creator|pause|garage|settings|none, ?touch=joystick|follow,
+ * ?demo=boss|hydra|campaign|event|touch, ?skipSplash=1, ?splash=hold.
  */
 import { World } from '../game';
 import type { GameMode, SignalVisitor, WorldOptions } from '../game';
@@ -16,10 +18,16 @@ import type { ActiveSeason } from '../seasons/config';
 import { loadSave, persistSave } from '../save/local-store';
 import { selectFood } from '../save/food';
 import { selectSkin, unlockSkin } from '../save/skins';
-import { setMute, setQuality, setVibration, setVolume } from '../save/settings';
+import {
+  setControlMode,
+  setMute,
+  setQuality,
+  setVibration,
+  setVolume,
+} from '../save/settings';
 import { SaveSession } from '../save/session';
 import type { SaveChangeReason } from '../save/session';
-import type { QualitySetting, SaveData } from '../save/schema';
+import type { ControlMode, QualitySetting, SaveData } from '../save/schema';
 import { AudioEngine, SIGNAL_SOUND, Haptics, SIGNAL_HAPTIC } from '../audio';
 import { GarageHudButton, GarageOverlay, createGarageShowcaseSave } from '../ui/garage';
 import {
@@ -27,7 +35,19 @@ import {
   SettingsOverlay,
   createSettingsShowcaseSave,
 } from '../ui/settings';
+import { MenuOverlay, createMenuShowcaseSave } from '../ui/menu';
+import type { MenuGameMode } from '../ui/menu';
+import { PauseOverlay, PauseHudButton } from '../ui/pause';
+import { BoostButton } from '../ui/controls';
+import { ScreenState } from '../ui/pause-state';
+import type { PlayScreen } from '../ui/pause-state';
+import type { MenuTabId } from '../ui/menu-state';
+import { UPDATES_PLACEHOLDER_STATUS } from '../version';
+import type { UpdateCheckResult } from '../ui/updates';
 import { SplashOverlay } from '../ui/splash';
+import { PointerRouter } from '../input/pointer-router';
+import { TouchInput } from '../input/touch';
+import { APP_VERSION } from '../version';
 import { SpriteAtlas } from './atlas';
 import { Camera } from './camera';
 import type { CameraPoint } from './camera';
@@ -38,20 +58,24 @@ import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
 
-export const APP_VERSION = '0.4.3';
+export { APP_VERSION } from '../version';
 export const DEFAULT_SEED = 20261214;
 
-export type DemoMode = 'none' | 'boss' | 'hydra' | 'campaign' | 'event';
-export type UiMode = 'none' | 'garage' | 'settings';
+export type DemoMode = 'none' | 'boss' | 'hydra' | 'campaign' | 'event' | 'touch';
+export type UiMode = 'none' | 'garage' | 'settings' | 'menu' | 'creator' | 'pause';
 
 export interface AppHandle {
   readonly world: World;
   readonly renderer: Renderer;
   readonly loop: GameLoop;
-  readonly input: BasicInput;
+  readonly input: TouchInput;
+  readonly router: PointerRouter;
   readonly camera: Camera;
   readonly garage: GarageOverlay;
   readonly settings: SettingsOverlay;
+  readonly menu: MenuOverlay;
+  readonly pause: PauseOverlay;
+  readonly screen: ScreenState;
   readonly audio: AudioEngine;
   readonly haptics: Haptics;
   readonly splash: SplashOverlay | null;
@@ -100,9 +124,21 @@ function resolveFoodSet(search: string): FoodSet | null {
   return null;
 }
 
+function resolveTouchMode(search: string): ControlMode | null {
+  const value = queryValue(search, 'touch');
+  if (value === 'joystick' || value === 'follow') return value;
+  return null;
+}
+
 function resolveDemo(search: string): DemoMode {
   const value = queryValue(search, 'demo');
-  if (value === 'boss' || value === 'hydra' || value === 'campaign' || value === 'event') {
+  if (
+    value === 'boss' ||
+    value === 'hydra' ||
+    value === 'campaign' ||
+    value === 'event' ||
+    value === 'touch'
+  ) {
     return value;
   }
   return 'none';
@@ -110,7 +146,15 @@ function resolveDemo(search: string): DemoMode {
 
 function resolveUi(search: string): UiMode {
   const value = queryValue(search, 'ui');
-  if (value === 'garage' || value === 'settings') return value;
+  if (
+    value === 'garage' ||
+    value === 'settings' ||
+    value === 'menu' ||
+    value === 'creator' ||
+    value === 'pause'
+  ) {
+    return value;
+  }
   return 'none';
 }
 
@@ -203,6 +247,12 @@ function setupDemo(world: World, demo: DemoMode): boolean {
     }
     return true;
   }
+  if (demo === 'touch') {
+    placePlayer(world, 0, 0, 0);
+    world.player.invulnUntil = 99999;
+    stepFor(world, 0.5);
+    return true;
+  }
   return false;
 }
 
@@ -233,7 +283,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
   const hint = document.createElement('div');
   hint.className = 'controls-hint';
-  hint.textContent = 'WASD / стрелки · мышь · Пробел — буст';
+  hint.textContent = 'WASD / стрелки · мышь · Пробел — буст · касания — джойстик / тык и полёт';
 
   root.append(canvas, brand, hint);
 
@@ -255,35 +305,69 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     setActiveSeason(season);
     const demo = resolveDemo(search);
     const uiMode = resolveUi(search);
-    const isShowcase = uiMode !== 'none';
+    const rawUi = queryValue(search, 'ui');
+    const touchQuery = resolveTouchMode(search);
+    const santaNow = resolveSantaNow(search);
+    const boxesNow = resolveBoxesNow(search);
+    const isShowcaseUi = uiMode === 'garage' || uiMode === 'settings';
+    const isMenuShowcase = uiMode === 'menu' || uiMode === 'creator';
+
     let saveData: SaveData;
     if (uiMode === 'garage') saveData = createGarageShowcaseSave();
     else if (uiMode === 'settings') saveData = createSettingsShowcaseSave();
+    else if (isMenuShowcase) saveData = createMenuShowcaseSave();
     else saveData = loadSave();
-    const preserveSave = !isShowcase;
+    if (touchQuery !== null) saveData = setControlMode(saveData, touchQuery);
+
     const presetQuery = resolvePreset(search);
     const preset: QualityPreset = presetQuery ?? saveData.settings.quality;
     const skinQuery = resolveSkin(search);
     const foodQuery = resolveFoodSet(search);
     const skinId = skinQuery ?? saveData.selectedSkin;
-    const foodSet: FoodSet = foodQuery ?? saveData.selectedFood;
+    if (foodQuery !== null) {
+      const nextFood = selectFood(saveData, foodQuery);
+      if (nextFood !== null) saveData = nextFood;
+    }
+    let currentFoodSet: FoodSet = foodQuery ?? saveData.selectedFood;
     const mode: GameMode = demo === 'campaign' ? 'campaign' : resolveMode(search);
-    const upgrades = effectsFromSave(saveData);
+
+    const legacyDirect =
+      demo !== 'none' ||
+      uiMode === 'garage' ||
+      uiMode === 'settings' ||
+      uiMode === 'pause' ||
+      rawUi === 'none' ||
+      queryValue(search, 'mode') !== null ||
+      queryValue(search, 'season') !== null ||
+      queryValue(search, 'skin') !== null ||
+      queryValue(search, 'food') !== null ||
+      santaNow ||
+      boxesNow ||
+      touchQuery !== null;
+    const startInMenu = isMenuShowcase || (rawUi === null && !legacyDirect);
+    const initialScreen: PlayScreen = startInMenu
+      ? 'menu'
+      : uiMode === 'pause'
+        ? 'paused'
+        : 'playing';
+    const initialMenuTab: MenuTabId = uiMode === 'creator' ? 'creator' : 'game';
+    const preserveSave = uiMode === 'none' && touchQuery === null;
 
     const governor = new AutoFpsGovernor(
       initialQualityIndex(preset),
       preset === 'econom' ? initialQualityIndex(preset) : 0,
     );
+    const initialUpgrades = effectsFromSave(saveData);
     const worldOptions: WorldOptions = {
       seed: DEFAULT_SEED,
       mode,
       botCount: 15,
       lootTarget: 520,
-      foodSet,
-      startLength: upgrades.startLength,
-      speedScale: upgrades.speedScale,
-      magnetScale: upgrades.magnetScale,
-      effectScale: upgrades.effectScale,
+      foodSet: currentFoodSet,
+      startLength: initialUpgrades.startLength,
+      speedScale: initialUpgrades.speedScale,
+      magnetScale: initialUpgrades.magnetScale,
+      effectScale: initialUpgrades.effectScale,
     };
     if (mode === 'campaign') {
       worldOptions.campaignLevel = demo === 'campaign' ? 2 : saveData.campaign.level;
@@ -292,15 +376,14 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     splash?.setStep(1);
     await nextFrame();
 
-    const atlas = new SpriteAtlas(foodSet);
+    const atlas = new SpriteAtlas(currentFoodSet);
 
     splash?.setStep(2);
     await nextFrame();
 
-    const world = new World(worldOptions);
+    let world = new World(worldOptions);
+    let worldSeedOffset = 1;
     const camera = new Camera();
-    const santaNow = resolveSantaNow(search);
-    const boxesNow = resolveBoxesNow(search);
     const renderer = new Renderer({
       canvas,
       world,
@@ -312,9 +395,23 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       santaNow,
       boxesNow,
     });
-    const frozen = setupDemo(world, demo) || isShowcase;
-    const input = new BasicInput();
-    input.attach(canvas);
+    const frozen = setupDemo(world, demo) || isShowcaseUi;
+    const screen = new ScreenState(initialScreen);
+
+    const router = new PointerRouter();
+    router.setViewport(window.innerWidth || 1, window.innerHeight || 1);
+    const initialControlMode: ControlMode = saveData.settings.controlMode;
+    router.setMode(initialControlMode);
+    let currentControlMode: ControlMode = initialControlMode;
+
+    const boostButton = new BoostButton(root);
+    const touchInput = new TouchInput({ canvas, boostButton: boostButton.element }, router);
+    touchInput.attach();
+    touchInput.setViewport(window.innerWidth || 1, window.innerHeight || 1);
+    const basicInput = new BasicInput();
+    basicInput.attach(canvas);
+    renderer.setInputSource(router);
+    renderer.setFollowCamera(currentControlMode === 'follow');
 
     const audio = new AudioEngine({
       volume: saveData.settings.volume,
@@ -327,33 +424,104 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
 
+    let garage!: GarageOverlay;
+    let settings!: SettingsOverlay;
+    let menu!: MenuOverlay;
+    let pause!: PauseOverlay;
+    let session!: SaveSession;
+    let lastDeathMass = -1;
+
     const garageHud = new GarageHudButton(root, () => garage.toggle());
     const settingsHud = new SettingsHudButton(root, () => settings.toggle());
-    let garage: GarageOverlay;
-    let settings: SettingsOverlay;
-    let session!: SaveSession;
-    const now = (): number => Date.now();
+    const pauseHud = new PauseHudButton(root, () => pauseGame());
+
+    const syncAudioPause = (): void => {
+      const suspended =
+        screen.current === 'paused' ||
+        (screen.current === 'playing' && (garage.isOpen || settings.isOpen));
+      audio.setPaused(suspended);
+    };
+
+    const applyControlMode = (nextMode: ControlMode): void => {
+      if (nextMode !== 'joystick' && nextMode !== 'follow') return;
+      if (nextMode === currentControlMode) return;
+      currentControlMode = nextMode;
+      touchInput.setMode(nextMode);
+      renderer.setFollowCamera(nextMode === 'follow');
+      root.dataset.controlMode = nextMode;
+    };
+    root.dataset.controlMode = currentControlMode;
+
+    const resetActiveInput = (): void => {
+      touchInput.reset();
+      basicInput.reset();
+      world.setPlayerBoost(false);
+      boostButton.setActive(false);
+    };
+
+    const controlsAllowed = (): boolean => {
+      if (screen.current !== 'playing') return false;
+      if (isShowcaseUi) return false;
+      if (frozen && demo !== 'touch') return false;
+      return true;
+    };
+
+    const updateChrome = (): void => {
+      root.dataset.screen = screen.current;
+      const allowed = controlsAllowed();
+      pauseHud.setVisible(allowed);
+      boostButton.setVisible(allowed);
+      if (!allowed) boostButton.setActive(false);
+    };
+
     const handleSaveChange = (next: SaveData, reason: SaveChangeReason): void => {
       saveData = next;
+      applyControlMode(next.settings.controlMode);
       if (reason === 'coin') {
         garageHud.setCoins(next.coins);
         garage.setCoins(next.coins);
+        menu.setCoins(next.coins);
         return;
       }
       garage.setData(next);
       settings.setData(next);
+      menu.setData(next);
+      pause.setData(next);
       garageHud.setCoins(next.coins);
     };
+
     const applySettings = (next: SaveData): void => {
       session.commit(next);
       audio.setMuted(next.settings.mute);
       audio.setVolume(next.settings.volume);
       haptics.setEnabled(next.settings.vibration);
     };
+
     const applyQuality = (quality: QualitySetting): void => {
       renderer.setPreset(quality);
       loop.setPreset(quality);
     };
+
+    const selectFoodFromUi = (food: FoodSet): void => {
+      const next = selectFood(session.data, food);
+      if (next === null) return;
+      session.commit(next);
+      currentFoodSet = food;
+      world.setFoodSet(food);
+      atlas.rebuild(food);
+    };
+
+    const selectSkinFromUi = (id: string): void => {
+      const next = selectSkin(session.data, id);
+      if (next === null) return;
+      session.commit(next);
+      renderer.setPlayerSkin(id);
+    };
+
+    const checkUpdates = (): UpdateCheckResult => ({
+      status: 'none',
+      message: UPDATES_PLACEHOLDER_STATUS,
+    });
 
     garage = new GarageOverlay(root, {
       onBuyUpgrade: (id) => {
@@ -368,26 +536,23 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         session.commit(next);
       },
       onSelectSkin: (id) => {
-        const next = selectSkin(session.data, id);
-        if (next === null) return;
-        session.commit(next);
-        renderer.setPlayerSkin(id);
+        selectSkinFromUi(id);
       },
       onSelectFood: (food) => {
-        const next = selectFood(session.data, food);
-        if (next === null) return;
-        session.commit(next);
-        world.setFoodSet(food);
-        atlas.rebuild(food);
+        selectFoodFromUi(food);
       },
       onOpen: () => {
         settings.close();
         world.setPlayerBoost(false);
+        touchInput.reset();
+        basicInput.reset();
         garageHud.setOpen(true);
         audio.play('ui-click');
+        syncAudioPause();
       },
       onClose: () => {
         garageHud.setOpen(false);
+        syncAudioPause();
       },
     });
 
@@ -400,36 +565,211 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         session.commit(next);
         applyQuality(next.settings.quality);
       },
-      onSelectFood: (food) => {
-        const next = selectFood(session.data, food);
-        if (next === null) return;
+      onSetControlMode: (controlMode) => {
+        const next = setControlMode(session.data, controlMode);
         session.commit(next);
-        world.setFoodSet(food);
-        atlas.rebuild(food);
       },
+      onSelectFood: (food) => {
+        selectFoodFromUi(food);
+      },
+      onCheckUpdates: checkUpdates,
       onUiClick: () => audio.play('ui-click'),
       onOpen: () => {
         garage.close();
         world.setPlayerBoost(false);
+        touchInput.reset();
+        basicInput.reset();
         settingsHud.setOpen(true);
+        syncAudioPause();
       },
       onClose: () => {
         settingsHud.setOpen(false);
+        syncAudioPause();
       },
+    });
+
+    menu = new MenuOverlay(root, {
+      onPlay: (playMode: MenuGameMode) => {
+        startMode(playMode);
+      },
+      onOpenGarage: () => {
+        garage.open();
+      },
+      onOpenSettings: () => {
+        settings.open();
+      },
+      onSelectSkin: (id) => {
+        selectSkinFromUi(id);
+      },
+      onSelectFood: (food) => {
+        selectFoodFromUi(food);
+      },
+      onCheckUpdates: checkUpdates,
+      onUiClick: () => audio.play('ui-click'),
+    });
+
+    pause = new PauseOverlay(root, {
+      onResume: () => {
+        resumeGame();
+      },
+      onRestart: () => {
+        restartCurrentMode();
+      },
+      onGoMenu: () => {
+        goToMenu();
+      },
+      onOpenSettings: () => {
+        settings.open();
+      },
+      onOpenGarage: () => {
+        garage.open();
+      },
+      onSetControlMode: (controlMode) => {
+        const next = setControlMode(session.data, controlMode);
+        session.commit(next);
+      },
+      onUiClick: () => audio.play('ui-click'),
     });
 
     session = new SaveSession({
       data: saveData,
       write: preserveSave ? (data) => persistSave(data) : () => false,
-      now,
+      now: () => Date.now(),
       onChange: handleSaveChange,
     });
     saveData = session.data;
     garage.setData(saveData);
     settings.setData(saveData);
+    menu.setData(saveData);
+    pause.setData(saveData);
     garageHud.setCoins(saveData.coins);
 
-    let lastDeathMass = -1;
+    const completeRunSummary = (): void => {
+      if (session.activeRunId === null) return;
+      const player = world.player;
+      const runMode = world.mode;
+      if (runMode === 'treasure') {
+        const finished = world.finished;
+        session.finishRun({
+          mode: 'treasure',
+          score: finished ? world.result.score : player.score,
+          mass: finished ? world.result.mass : player.mass,
+          campaignLevel: 0,
+          campaignComplete: false,
+          coinsEarned: 0,
+        });
+        return;
+      }
+      if (runMode === 'campaign') {
+        session.finishRun({
+          mode: 'campaign',
+          score: player.score,
+          mass: player.mass,
+          campaignLevel: world.campaignLevel,
+          campaignComplete: world.campaignComplete,
+          coinsEarned: 0,
+        });
+        return;
+      }
+      const deathMass = lastDeathMass >= 0 ? lastDeathMass : player.mass;
+      session.finishRun({
+        mode: 'classic',
+        score: player.score,
+        mass: deathMass,
+        campaignLevel: 0,
+        campaignComplete: false,
+        coinsEarned: 0,
+      });
+    };
+
+    const createFreshWorld = (targetMode: GameMode, campaignLevel: number | null): World => {
+      const data = session.data;
+      const upgrades = effectsFromSave(data);
+      const options: WorldOptions = {
+        seed: DEFAULT_SEED + worldSeedOffset,
+        mode: targetMode,
+        botCount: 15,
+        lootTarget: 520,
+        foodSet: currentFoodSet,
+        startLength: upgrades.startLength,
+        speedScale: upgrades.speedScale,
+        magnetScale: upgrades.magnetScale,
+        effectScale: upgrades.effectScale,
+      };
+      if (targetMode === 'campaign') {
+        options.campaignLevel = campaignLevel ?? data.campaign.level;
+      }
+      worldSeedOffset++;
+      return new World(options);
+    };
+
+    const startMode = (targetMode: GameMode): void => {
+      completeRunSummary();
+      resetActiveInput();
+      menu.close();
+      pause.close();
+      garage.close();
+      settings.close();
+      const campaignLevel = targetMode === 'campaign' ? session.data.campaign.level : null;
+      world = createFreshWorld(targetMode, campaignLevel);
+      camera.snapTo(world.player.snake.x, world.player.snake.y);
+      lastDeathMass = -1;
+      screen.startPlaying();
+      session.beginRun();
+      audio.setPaused(false);
+      updateChrome();
+    };
+
+    const pauseGame = (): void => {
+      if (!screen.requestPause()) return;
+      resetActiveInput();
+      audio.setPaused(true);
+      pause.setData(session.data);
+      pause.open();
+      updateChrome();
+    };
+
+    const resumeGame = (): void => {
+      if (!screen.resume()) return;
+      pause.close();
+      resetActiveInput();
+      syncAudioPause();
+      updateChrome();
+    };
+
+    const restartCurrentMode = (): void => {
+      const targetMode = world.mode;
+      const campaignLevel = targetMode === 'campaign' ? Math.max(1, world.campaignLevel) : null;
+      completeRunSummary();
+      resetActiveInput();
+      pause.close();
+      menu.close();
+      garage.close();
+      settings.close();
+      world = createFreshWorld(targetMode, campaignLevel);
+      camera.snapTo(world.player.snake.x, world.player.snake.y);
+      lastDeathMass = -1;
+      screen.startPlaying();
+      session.beginRun();
+      audio.setPaused(false);
+      updateChrome();
+    };
+
+    const goToMenu = (): void => {
+      completeRunSummary();
+      resetActiveInput();
+      pause.close();
+      garage.close();
+      settings.close();
+      audio.setPaused(false);
+      screen.openMenu();
+      menu.setData(session.data);
+      menu.open('game');
+      lastDeathMass = -1;
+      updateChrome();
+    };
+
+
     const onSignal: SignalVisitor = (kind, _x, _y, value) => {
       audio.play(SIGNAL_SOUND[kind], { value });
       const haptic = SIGNAL_HAPTIC[kind];
@@ -440,7 +780,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     const updateRunLifecycle = (): void => {
       const player = world.player;
-      if (mode === 'treasure') {
+      const runMode = world.mode;
+      if (runMode === 'treasure') {
         if (world.finished) {
           if (session.activeRunId !== null) {
             const result = world.result;
@@ -458,7 +799,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         if (session.activeRunId === null && player.alive) session.beginRun();
         return;
       }
-      if (mode === 'campaign') {
+      if (runMode === 'campaign') {
         const phase = world.campaignPhase;
         if (phase === 'victory') {
           if (session.activeRunId !== null) {
@@ -524,62 +865,56 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     };
 
     const flushRunForPageHide = (): void => {
-      if (session.activeRunId === null) return;
-      const player = world.player;
-      if (mode === 'treasure') {
-        const finished = world.finished;
-        session.finishRun({
-          mode: 'treasure',
-          score: finished ? world.result.score : player.score,
-          mass: finished ? world.result.mass : player.mass,
-          campaignLevel: 0,
-          campaignComplete: false,
-          coinsEarned: 0,
-        });
-        return;
-      }
-      if (mode === 'campaign') {
-        session.finishRun({
-          mode: 'campaign',
-          score: player.score,
-          mass: player.mass,
-          campaignLevel: world.campaignLevel,
-          campaignComplete: world.campaignComplete,
-          coinsEarned: 0,
-        });
-        return;
-      }
-      const deathMass = lastDeathMass >= 0 ? lastDeathMass : player.mass;
-      session.finishRun({
-        mode: 'classic',
-        score: player.score,
-        mass: deathMass,
-        campaignLevel: 0,
-        campaignComplete: false,
-        coinsEarned: 0,
-      });
+      completeRunSummary();
+      session.flush();
     };
 
     const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden') session.flush();
+      if (document.visibilityState === 'hidden') {
+        session.flush();
+        if (!frozen && !isShowcaseUi && screen.playing) {
+          if (garage.isOpen) garage.close();
+          if (settings.isOpen) settings.close();
+          pauseGame();
+        }
+      }
     };
     const onPageHide = (): void => {
       flushRunForPageHide();
-      session.flush();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', onPageHide);
+
+    const onAppKeyDown = (event: KeyboardEvent): void => {
+      if (event.repeat || event.defaultPrevented) return;
+      if (event.code === 'Escape' || event.code === 'KeyP') {
+        if (garage.isOpen || settings.isOpen) return;
+        if (screen.playing && !frozen && !isShowcaseUi) {
+          event.preventDefault();
+          pauseGame();
+        } else if (screen.paused) {
+          event.preventDefault();
+          resumeGame();
+        }
+      }
+    };
+    window.addEventListener('keydown', onAppKeyDown);
 
     const screenPoint: CameraPoint = { x: 0, y: 0 };
     camera.snapTo(world.player.snake.x, world.player.snake.y);
     camera.setViewport(window.innerWidth || 1, window.innerHeight || 1);
 
-    const loop = new GameLoop(
+    const loop: GameLoop = new GameLoop(
       {
         update: (dt) => {
+          touchInput.update(dt);
           session.tick();
-          if (frozen || garage.isOpen || settings.isOpen) {
-            if (garage.isOpen || settings.isOpen) world.setPlayerBoost(false);
+          const overlayOpen = garage.isOpen || settings.isOpen;
+          if (frozen || !screen.playing || overlayOpen) {
+            if (!screen.playing || overlayOpen) {
+              world.setPlayerBoost(false);
+              boostButton.setActive(false);
+            }
             world.signals.clear();
             return;
           }
@@ -587,11 +922,22 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           const player = world.player;
           if (player.alive) {
             camera.worldToScreen(player.snake.x, player.snake.y, screenPoint);
-            const angle = input.resolveAngle(player.snake.angle, screenPoint.x, screenPoint.y);
+            const fallback = player.snake.angle;
+            let angle: number;
+            if (basicInput.hasKeyboard) {
+              angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
+            } else if (router.steering) {
+              angle = router.resolveAngle(fallback);
+            } else {
+              angle = basicInput.resolveAngle(fallback, screenPoint.x, screenPoint.y);
+            }
             world.setPlayerSteer(angle);
-            world.setPlayerBoost(input.boost);
+            const boosting = basicInput.boost || router.boost;
+            world.setPlayerBoost(boosting);
+            boostButton.setActive(boosting);
           } else {
             world.setPlayerBoost(false);
+            boostButton.setActive(false);
           }
           world.step(dt);
           world.signals.drain(onSignal);
@@ -603,6 +949,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         },
         resize: (width, height, dpr) => {
           renderer.resize(width, height, dpr, governor.renderScale);
+          touchInput.setViewport(width, height);
         },
         renderScale: () => governor.renderScale,
         pushFrame: (frameMs) => {
@@ -612,14 +959,50 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       preset,
     );
     loop.start();
-    if (uiMode === 'garage') garage.open();
-    else if (uiMode === 'settings') settings.open();
+
+    if (startInMenu) {
+      menu.open(initialMenuTab);
+    } else if (uiMode === 'pause') {
+      pause.open();
+    } else if (uiMode === 'garage') {
+      garage.open();
+    } else if (uiMode === 'settings') {
+      settings.open();
+    }
+    updateChrome();
+
+    if (demo === 'touch') {
+      const width = window.innerWidth || 844;
+      const height = window.innerHeight || 390;
+      const originX = Math.max(232, Math.round(width * 0.27));
+      const originY = Math.round(height * 0.72);
+      if (currentControlMode === 'joystick') {
+        router.pointerDown({
+          pointerId: 9001,
+          x: originX,
+          y: originY,
+          pointerType: 'touch',
+          target: 'field',
+        });
+        router.pointerMove({ pointerId: 9001, x: originX + 42, y: originY - 18 });
+      } else {
+        router.pointerDown({
+          pointerId: 9001,
+          x: width * 0.62,
+          y: height * 0.42,
+          pointerType: 'touch',
+          target: 'field',
+        });
+      }
+    }
+
     splash?.markReady();
 
     console.info(
       `[snake-arena] ${APP_VERSION} · ${mode} · demo=${demo} · ui=${uiMode} · ` +
+        `screen=${screen.current} · touch=${currentControlMode} · ` +
         `actors=${world.actors.length} · loot=${world.loot.activeCount} · skin=${skinId} · ` +
-        `food=${foodSet} · coins=${saveData.coins} · ` +
+        `food=${currentFoodSet} · coins=${saveData.coins} · ` +
         `upgrades=${saveData.upgrades.startLength}/${saveData.upgrades.speed}/` +
         `${saveData.upgrades.magnet}/${saveData.upgrades.effects} · season=${season} · ` +
         `preset=${preset} · audio=${saveData.settings.mute ? 'mute' : 'on'} · ` +
@@ -628,28 +1011,39 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     );
 
     return {
-      world,
+      get world(): World {
+        return world;
+      },
       renderer,
       loop,
-      input,
+      input: touchInput,
+      router,
       camera,
       garage,
       settings,
+      menu,
+      pause,
+      screen,
       audio,
       haptics,
       splash,
       getSave: () => session.data,
       destroy: () => {
         flushRunForPageHide();
-        session.flush();
         document.removeEventListener('visibilitychange', onVisibilityChange);
         window.removeEventListener('pagehide', onPageHide);
+        window.removeEventListener('keydown', onAppKeyDown);
         loop.destroy();
-        input.detach();
+        touchInput.detach();
+        basicInput.detach();
+        pause.destroy();
+        menu.destroy();
         garage.destroy();
         settings.destroy();
         garageHud.destroy();
         settingsHud.destroy();
+        pauseHud.destroy();
+        boostButton.destroy();
         splash?.destroy();
         audio.dispose();
         window.removeEventListener('pointerdown', unlockAudio);

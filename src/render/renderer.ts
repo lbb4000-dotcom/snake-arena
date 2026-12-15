@@ -42,6 +42,8 @@ import {
 } from './hud-format';
 import { bossVisual, bossVisualIndex, eventVisual } from './visual-descriptors';
 import { bodySegmentStep, isCircleVisible, isPointVisible } from './lod';
+import { drawInputVisuals } from './input-visual';
+import type { InputVisualSource } from '../input/pointer-router';
 
 const TAU = Math.PI * 2;
 const PARTICLE_CAPACITY = 150;
@@ -115,6 +117,8 @@ export class Renderer {
   private appliedScale = 1;
   private pixelScale = 1;
   private playerSkin = 0;
+  private inputSource: InputVisualSource | null = null;
+  private followCamera = false;
 
   private readonly particleX = new Float32Array(PARTICLE_CAPACITY);
   private readonly particleY = new Float32Array(PARTICLE_CAPACITY);
@@ -162,6 +166,16 @@ export class Renderer {
     this.playerSkin = skinIndex(id);
   }
 
+  /** Источник визуализации ввода (джойстик/индикатор тапа), без аллокаций. */
+  setInputSource(source: InputVisualSource | null): void {
+    this.inputSource = source;
+  }
+
+  /** В режиме follow голова всегда точно в центре экрана (без лага камеры). */
+  setFollowCamera(enabled: boolean): void {
+    this.followCamera = Boolean(enabled);
+  }
+
   /** Смена пресета качества из настроек: governor, сезонные частицы, размер. */
   setPreset(preset: QualityPreset): void {
     this.governor.setPreset(preset);
@@ -204,6 +218,7 @@ export class Renderer {
       player.snake.length,
       player.effects.eagleEye,
     );
+    if (this.followCamera) this.camera.snapTo(player.snake.x, player.snake.y);
     this.camera.getVisibleBounds(this.bounds);
     this.updateParticles(dt);
     this.seasonal.update(
@@ -264,6 +279,9 @@ export class Renderer {
       totalTime,
     );
     this.drawHud(ctx, world, dt, totalTime);
+    if (this.inputSource !== null) {
+      drawInputVisuals(ctx, this.inputSource, this.pixelScale);
+    }
     return this.stats;
   }
 
@@ -1094,20 +1112,25 @@ export class Renderer {
       ctx.textAlign = 'left';
     }
 
+    const narrow = this.cssWidth < 600;
     ctx.textAlign = 'center';
-    ctx.font = '700 14px system-ui, -apple-system, "Segoe UI", sans-serif';
-    ctx.fillStyle = 'rgba(190, 236, 255, 0.9)';
-    ctx.fillText(this.hudMode, this.cssWidth * 0.5, 24);
+    if (!narrow) {
+      ctx.font = '700 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillStyle = 'rgba(190, 236, 255, 0.9)';
+      ctx.fillText(this.hudMode, this.cssWidth * 0.5, 24);
+    }
 
     if (this.hudTime !== '') {
-      ctx.font = '800 26px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.font = narrow
+        ? '800 24px system-ui, -apple-system, "Segoe UI", sans-serif'
+        : '800 26px system-ui, -apple-system, "Segoe UI", sans-serif';
       ctx.fillStyle = '#ffe58a';
-      ctx.fillText(this.hudTime, this.cssWidth * 0.5, 56);
+      ctx.fillText(this.hudTime, this.cssWidth * 0.5, narrow ? panelY + panelH + 28 : 56);
     }
     if (this.hudSiren !== '') {
       ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
       ctx.fillStyle = '#ff9a8a';
-      ctx.fillText(this.hudSiren, this.cssWidth * 0.5, 78);
+      ctx.fillText(this.hudSiren, this.cssWidth * 0.5, narrow ? panelY + panelH + 56 : 78);
     }
 
     const boss = world.hudState;
@@ -1122,24 +1145,25 @@ export class Renderer {
       ctx.fillText('ЗОНА СЖАТИЯ', this.cssWidth * 0.5, boss.bossActive ? 122 : 92);
     }
 
-    if (world.leaderboard.count > 0) {
-      const topX = this.cssWidth - 208;
+    if (world.leaderboard.count > 0 && !(narrow && this.cssWidth < 480)) {
+      const topX = narrow ? this.cssWidth - 208 : this.cssWidth - 272;
+      const topY = narrow ? panelY + panelH + 76 : 14;
       const topH = 22 + this.hudTop.length * 18;
       ctx.fillStyle = 'rgba(4, 10, 22, 0.68)';
-      ctx.fillRect(topX, 14, 194, topH);
+      ctx.fillRect(topX, topY, 194, topH);
       ctx.strokeStyle = 'rgba(70, 190, 255, 0.28)';
-      ctx.strokeRect(topX + 0.5, 14.5, 193, topH - 1);
+      ctx.strokeRect(topX + 0.5, topY + 0.5, 193, topH - 1);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#7fd4ff';
       ctx.font = '700 13px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.fillText('ТОП-5', topX + 12, 30);
+      ctx.fillText('ТОП-5', topX + 12, topY + 16);
       ctx.font = '500 13px system-ui, -apple-system, "Segoe UI", sans-serif';
       for (let i = 0; i < this.hudTop.length; i++) {
         const line = this.hudTop[i] as string;
         if (line === '') continue;
         const isPlayer = i === world.leaderboard.playerRank - 1;
         ctx.fillStyle = isPlayer ? '#ffe58a' : '#cfe9f7';
-        ctx.fillText(line, topX + 12, 50 + i * 18);
+        ctx.fillText(line, topX + 12, topY + 36 + i * 18);
       }
     }
 
@@ -1156,9 +1180,9 @@ export class Renderer {
   }
 
   private drawBossBar(ctx: CanvasRenderingContext2D, boss: HudState): void {
-    const width = 360;
+    const width = Math.min(360, this.cssWidth - 28);
     const x = this.cssWidth * 0.5 - width * 0.5;
-    const y = 36;
+    const y = this.cssWidth < 600 ? 122 + 90 : 36;
     ctx.fillStyle = 'rgba(4, 10, 22, 0.7)';
     ctx.fillRect(x, y, width, 48);
     ctx.strokeStyle = 'rgba(255, 120, 90, 0.4)';
@@ -1209,10 +1233,10 @@ export class Renderer {
     }
     if (title === '' || timer <= 0) return;
     const alpha = Math.min(1, timer / 0.35);
-    const width = 620;
+    const width = Math.min(620, this.cssWidth - 24);
     const height = 78;
     const x = this.cssWidth * 0.5 - width * 0.5;
-    const y = 96;
+    const y = this.cssWidth < 600 ? 20 : 96;
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     ctx.fillStyle = 'rgba(4, 10, 22, 0.82)';

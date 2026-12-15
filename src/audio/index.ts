@@ -2,6 +2,7 @@
 export {
   AudioEngine,
   MAX_VOICES,
+  PAUSED_GAIN_FACTOR,
   SIGNAL_SOUND,
   SOUND_KINDS,
 } from './synth';

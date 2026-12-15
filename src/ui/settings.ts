@@ -6,15 +6,19 @@
  * закрытие — `Esc`, «×», «Закрыть» или клик по фону.
  */
 import { createDefaultSave } from '../save/defaults';
-import { FOOD_SET_IDS, QUALITY_SETTINGS } from '../save/schema';
-import type { FoodSetId, QualitySetting, SaveData } from '../save/schema';
+import { CONTROL_MODES, FOOD_SET_IDS, QUALITY_SETTINGS } from '../save/schema';
+import type { ControlMode, FoodSetId, QualitySetting, SaveData } from '../save/schema';
+import { UpdatesSlot } from './updates';
+import type { UpdateCheckHook } from './updates';
 
 export interface SettingsCallbacks {
   onSetMute(mute: boolean): void;
   onSetVolume(volume: number): void;
   onSetVibration(enabled: boolean): void;
   onSetQuality(quality: QualitySetting): void;
+  onSetControlMode(mode: ControlMode): void;
   onSelectFood(food: FoodSetId): void;
+  onCheckUpdates: UpdateCheckHook;
   onUiClick(): void;
   onOpen(): void;
   onClose(): void;
@@ -32,13 +36,24 @@ const FOOD_LABELS: Readonly<Record<FoodSetId, string>> = {
   fruits: 'Фрукты',
 };
 
+const CONTROL_LABELS: Readonly<Record<ControlMode, string>> = {
+  joystick: 'Джойстик',
+  follow: 'Тык и полёт',
+};
+
 /** Демонстрационное сохранение для скриншота `?ui=settings` (без записи в localStorage). */
 export function createSettingsShowcaseSave(): SaveData {
   const data = createDefaultSave();
   return {
     ...data,
     coins: 2600,
-    settings: { quality: 'auto', mute: false, volume: 0.65, vibration: true },
+    settings: {
+      quality: 'auto',
+      mute: false,
+      volume: 0.65,
+      vibration: true,
+      controlMode: 'joystick',
+    },
     selectedFood: 'crystals',
   };
 }
@@ -52,9 +67,12 @@ export class SettingsOverlay {
   private readonly volumeValue: HTMLSpanElement;
   private readonly vibrationToggle: HTMLInputElement;
   private readonly qualityRow: HTMLDivElement;
+  private readonly controlRow: HTMLDivElement;
   private readonly foodRow: HTMLDivElement;
   private readonly qualityButtons: HTMLButtonElement[] = [];
+  private readonly controlButtons: HTMLButtonElement[] = [];
   private readonly foodButtons: HTMLButtonElement[] = [];
+  private readonly updates: UpdatesSlot;
   private readonly closeButton: HTMLButtonElement;
   private data: SaveData = createDefaultSave();
   private openValue = false;
@@ -90,7 +108,7 @@ export class SettingsOverlay {
     body.className = 'settings-body';
 
     const soundSection = document.createElement('section');
-    soundSection.className = 'settings-section';
+    soundSection.className = 'settings-section settings-section-sound';
     const soundTitle = document.createElement('h3');
     soundTitle.textContent = 'Звук и вибро';
     soundSection.append(soundTitle);
@@ -140,8 +158,33 @@ export class SettingsOverlay {
     soundSection.append(vibrationToggle.row);
     soundToggle.input.addEventListener('change', this.onSoundChange);
 
+    const controlSection = document.createElement('section');
+    controlSection.className = 'settings-section settings-section-control';
+    const controlTitle = document.createElement('h3');
+    controlTitle.textContent = 'Управление';
+    const controlRow = document.createElement('div');
+    controlRow.className = 'settings-segmented';
+    for (let i = 0; i < CONTROL_MODES.length; i++) {
+      const mode = CONTROL_MODES[i] as ControlMode;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'settings-segment';
+      button.dataset.controlMode = mode;
+      button.textContent = CONTROL_LABELS[mode];
+      button.setAttribute('aria-pressed', 'false');
+      this.controlButtons.push(button);
+      controlRow.append(button);
+    }
+    const controlHint = document.createElement('p');
+    controlHint.className = 'settings-control-hint';
+    controlHint.textContent =
+      'Сенсор: плавающий джойстик или «за пальцем». Клавиатура и мышь работают всегда.';
+    controlSection.append(controlTitle, controlRow, controlHint);
+    this.controlRow = controlRow;
+    controlRow.addEventListener('click', this.onControlClick);
+
     const qualitySection = document.createElement('section');
-    qualitySection.className = 'settings-section';
+    qualitySection.className = 'settings-section settings-section-quality';
     const qualityTitle = document.createElement('h3');
     qualityTitle.textContent = 'Качество графики';
     const qualityRow = document.createElement('div');
@@ -162,7 +205,7 @@ export class SettingsOverlay {
     qualityRow.addEventListener('click', this.onQualityClick);
 
     const foodSection = document.createElement('section');
-    foodSection.className = 'settings-section';
+    foodSection.className = 'settings-section settings-section-food';
     const foodTitle = document.createElement('h3');
     foodTitle.textContent = 'Набор еды';
     const foodRow = document.createElement('div');
@@ -182,7 +225,17 @@ export class SettingsOverlay {
     this.foodRow = foodRow;
     foodRow.addEventListener('click', this.onFoodClick);
 
-    body.append(soundSection, qualitySection, foodSection);
+    const updatesSection = document.createElement('section');
+    updatesSection.className = 'settings-section settings-section-updates';
+    const updatesTitle = document.createElement('h3');
+    updatesTitle.textContent = 'Обновления';
+    this.updates = new UpdatesSlot({
+      onCheckUpdates: callbacks.onCheckUpdates,
+      onUiClick: callbacks.onUiClick,
+    });
+    updatesSection.append(updatesTitle, this.updates.element);
+
+    body.append(soundSection, controlSection, qualitySection, foodSection, updatesSection);
 
     const footer = document.createElement('footer');
     footer.className = 'settings-footer';
@@ -245,6 +298,12 @@ export class SettingsOverlay {
       for (let i = 0; i < this.qualityButtons.length; i++) {
         const button = this.qualityButtons[i] as HTMLButtonElement;
         const selected = button.dataset.quality === data.settings.quality;
+        button.classList.toggle('is-selected', selected);
+        button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      }
+      for (let i = 0; i < this.controlButtons.length; i++) {
+        const button = this.controlButtons[i] as HTMLButtonElement;
+        const selected = button.dataset.controlMode === data.settings.controlMode;
         button.classList.toggle('is-selected', selected);
         button.setAttribute('aria-pressed', selected ? 'true' : 'false');
       }
@@ -319,6 +378,16 @@ export class SettingsOverlay {
     }
   };
 
+  private readonly onControlClick = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    const button = target?.closest<HTMLButtonElement>('button[data-control-mode]');
+    const value = button?.dataset.controlMode;
+    if (value === 'joystick' || value === 'follow') {
+      this.callbacks.onSetControlMode(value);
+      this.callbacks.onUiClick();
+    }
+  };
+
   private readonly onFoodClick = (event: Event): void => {
     const target = event.target as HTMLElement | null;
     const button = target?.closest<HTMLButtonElement>('button[data-food]');
@@ -354,7 +423,9 @@ export class SettingsOverlay {
     this.soundToggle.removeEventListener('change', this.onSoundChange);
     this.vibrationToggle.removeEventListener('change', this.onVibrationChange);
     this.qualityRow.removeEventListener('click', this.onQualityClick);
+    this.controlRow.removeEventListener('click', this.onControlClick);
     this.foodRow.removeEventListener('click', this.onFoodClick);
+    this.updates.destroy();
     this.overlay.remove();
   }
 }

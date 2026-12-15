@@ -64,6 +64,8 @@ export const SIGNAL_SOUND: Readonly<Record<SignalKind, SoundKind>> = {
 };
 
 export const MAX_VOICES = 12;
+/** Множитель громкости во время паузы (звук приглушён). */
+export const PAUSED_GAIN_FACTOR = 0.35;
 const DEFAULT_VOLUME = 0.8;
 const NOISE_SECONDS = 1;
 
@@ -231,6 +233,7 @@ export class AudioEngine {
   private noiseValue: AudioBufferLike | null = null;
   private volumeValue: number;
   private mutedValue: boolean;
+  private pausedValue = false;
   private unlockedValue = false;
   private disposedValue = false;
   private voiceCursor = 0;
@@ -248,6 +251,10 @@ export class AudioEngine {
 
   get muted(): boolean {
     return this.mutedValue;
+  }
+
+  get paused(): boolean {
+    return this.pausedValue;
   }
 
   get unlocked(): boolean {
@@ -270,6 +277,14 @@ export class AudioEngine {
 
   setMuted(value: boolean): void {
     this.mutedValue = Boolean(value);
+    this.applyMasterGain();
+  }
+
+  /** Пауза приглушает master gain (×0.35), не меняя пользовательскую громкость. */
+  setPaused(value: boolean): void {
+    const next = Boolean(value);
+    if (next === this.pausedValue) return;
+    this.pausedValue = next;
     this.applyMasterGain();
   }
 
@@ -402,7 +417,8 @@ export class AudioEngine {
   }
 
   private targetGain(): number {
-    return this.mutedValue ? 0 : this.volumeValue;
+    if (this.mutedValue) return 0;
+    return this.pausedValue ? this.volumeValue * PAUSED_GAIN_FACTOR : this.volumeValue;
   }
 
   private applyMasterGain(): void {
