@@ -165,11 +165,19 @@ class AudioEngine {
 | `victory` | `[40, 40, 80]` | `victory` |
 
 ```ts
+type NativeVibrateFunction = (kind: HapticKind, pattern: number[]) => boolean | Promise<boolean>;
+
 class Haptics {
-  constructor(options?: { enabled?: boolean; vibrate?: ((pattern) => boolean) | null });
+  constructor(options?: {
+    enabled?: boolean;
+    vibrate?: ((pattern) => boolean) | null;
+    nativeVibrate?: NativeVibrateFunction | null;
+  });
   get enabled(): boolean;
   get supported(): boolean;
+  get nativeSupported(): boolean;
   setEnabled(value: boolean): void;
+  setNativeVibrate(fn: NativeVibrateFunction | null): void;
   vibrate(kind: HapticKind): boolean;
 }
 ```
@@ -178,6 +186,15 @@ class Haptics {
 (или передана функция) и не бросил исключение; иначе — no-op и `false`.
 `SIGNAL_HAPTIC` сопоставляет только `kill`, `potion`, `boss-hit`, `shield`,
 `victory`; остальные сигналы вибрации не дают.
+
+Нативный выход этапа 6А (`src/native/haptics.ts`, `@capacitor/haptics`)
+подключается через `attachNativeHaptics(haptics)`. Он возвращает
+`Promise<boolean>`: успешные `impact` → `vibrate` дают `true`, а reject или
+`false` (H-1) приводят к асинхронному fallback на `navigator.vibrate`, если
+вибрация всё ещё включена. `Haptics.vibrate` для асинхронного нативного пути
+возвращает `true` сразу после запуска попытки; синхронные `boolean`-выходы
+(включая тестовые фейки) сохраняют прежнюю семантику. `supported` относится
+к браузерной функции, `nativeSupported` — к наличию нативного выхода.
 
 ## 4. Настройки и сохранение
 
@@ -231,7 +248,7 @@ setQuality(data, quality): SaveData;    // неизвестный пресет �
 | --- | --- | --- |
 | `tests/game/signals.test.ts` | 18 | буфер: порядок, read/drain/clear, ёмкость 64, переполнение и `dropped`, NaN-санитизация, некорректная ёмкость; сигналы поедания (5 видов), отсутствие сигналов бота, kill/death, босс (hit/defeat), сундук, сирена, victory/defeat кампании, финиш блица, неизменность `stateHash` |
 | `tests/audio/synth.test.ts` | 16 | таблица `SIGNAL_SOUND` (13 сигналов), ленивый контекст до `unlock`, no-op без контекста/при исключении фабрики, клампы громкости, mute и плавный master gain, лимит 12 голосов, двойной coin, 4-нотное chest, noise-burst и один буфер шума, `value`-зависимая высота, `dispose`, все 15 звуков, линейность локальной громкости 2:1 и mute (A-1) |
-| `tests/audio/haptics.test.ts` | 8 | точные паттерны, инъекция функции, выключение, отсутствие API, исключение, `false`-ответ, node no-op, `SIGNAL_HAPTIC` |
+| `tests/audio/haptics.test.ts` | 16 | точные паттерны, инъекция функции, выключение, отсутствие API, исключение, `false`-ответ, node no-op, `SIGNAL_HAPTIC`; приоритет нативного пути и fallback, включая асинхронные `false`/reject |
 | `tests/save/settings.test.ts` | 8 | чистота и неизменность входа, клампы громкости, пресеты качества, сохранение остальных полей, `controlMode` default/миграция/кламп (5Б) |
 
 `AutoFpsGovernor.setPreset` покрыт тестом в `tests/render/quality.test.ts`.
@@ -239,6 +256,12 @@ setQuality(data, quality): SaveData;    // неизвестный пресет �
 Исправление A-1 добавило ещё 1 тест synth (итого в файле 16, аудио-слой 24
 вместе с 8 haptics). Общий прогон после 4fix — 418 тестов (47 файлов):
 415 passed + 3 skipped без `dist/`, 418 passed после сборки.
+
+Этап 6 и исправления Release Gate: `tests/audio/haptics.test.ts` — 16 тестов,
+`tests/native/haptics.test.ts` — 2, `tests/native/haptics-bridge.test.ts` — 3
+(отклоняющие `impact`/`vibrate` вызывают `navigator.vibrate`, успешный путь
+его не вызывает). После исправлений общий прогон — **70 файлов, 607 тестов**,
+все passed (после `npm run build`).
 
 ## 7. Отложено на этап 5
 

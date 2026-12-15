@@ -25,7 +25,7 @@ GitHub Pages, облачную сборку APK и Release Gate (см. `docs/ci-
 | `src/render/app.ts` | создание сервиса/контроллера, `notifyAppReady()` и тихая проверка после первого кадра, `__snakeArenaDebug.updates` |
 | `src/ui/menu.ts`, `src/ui/settings.ts` | OTA-слот в меню (видимый сверху) и раздел «Обновления / Версия» в настройках |
 | `src/style.css` | стили плашки, прогресса, списка пакетов, пометки «Доступно в приложении» |
-| `tests/updater/*.test.ts` | `semver` (8), `manifest` (6), `state` (7), `service` (22), `native` (6), `ui` (20) — 69 тестов |
+| `tests/updater/*.test.ts` | `semver` (8), `manifest` (6), `state` (7), `service` (26), `native` (10), `ui` (20) — 77 тестов |
 | `scripts/e2e-cdp.mjs` | сценарий `09-updates`, блокировка `*lbb4000-dotcom.github.io*`, скриншот `reports/stage6b/update-banner.png` |
 
 ## 1. Конфигурация (`config.ts`)
@@ -87,10 +87,10 @@ JSON-строку, проверяет все обязательные поля �
 interface NativeUpdaterAdapter {
   isSupported(): Promise<boolean>;
   current(): Promise<NativeBundleInfo | null>;
+  nativeVersion(): Promise<string | null>;
   notifyAppReady(): Promise<boolean>;
   download(url: string, version: string, onProgress?: (percent: number) => void): Promise<NativeBundleInfo | null>;
   set(id: string): Promise<boolean>;
-  reload(): Promise<boolean>;
   list(): Promise<NativeBundleInfo[]>;
   reset(): Promise<boolean>;
 }
@@ -106,24 +106,47 @@ interface NativeUpdaterAdapter {
 - Сигнатуры сверены с `@capgo/capacitor-updater@7.53.0`
   (`dist/esm/definitions.d.ts`): `notifyAppReady(): Promise<AppReadyResult>`,
   `download({ url, version }): Promise<BundleInfo>`,
-  `set({ id }): Promise<void>`, `reload(): Promise<void>`,
-  `list(): Promise<{ bundles: BundleInfo[] }>`, `reset(): Promise<void>`,
-  `current(): Promise<{ bundle, native }>`,
+  `set({ id }): Promise<void>`, `list(): Promise<{ bundles: BundleInfo[] }>`,
+  `reset(): Promise<void>`, `current(): Promise<{ bundle, native }>`,
+  `reload(): Promise<void>`,
   `addListener('download', (state: DownloadEvent) => void): Promise<PluginListenerHandle>`.
+- `set()` и `reset()` — терминальные операции: `set` сразу перезагружает
+  приложение, `reset` также перезагружает его; по определениям 7.53.0 их
+  Promise может не разрешиться. Адаптер вызывает плагин без ожидания
+  результата (гасит возможный reject) и возвращает `true`, если вызов
+  инициирован; браузер/ошибка загрузки плагина — `false`.
+- `reload()` в адаптер/сервис не вынесен и не вызывается: по определениям
+  `reload()` нужен только для pending-пакета после `next()`, а `set()` уже
+  перезагружает приложение самостоятельно.
+- `nativeVersion()` читает `result.native` из `current()` — версию нативного
+  APK (не версию веб-бандла). `null` — браузер/недоступно/ошибка;
+  `resolveNativeVersion(adapter, fallback = APP_VERSION)` возвращает `null`/
+  ошибку как fallback `APP_VERSION`.
 - Прогресс: перед `download(...)` вешается `addListener('download', ...)`,
   из `state.percent` вызывается `onProgress`; слушатель снимается
   (`handle.remove()`) в `finally` и при ошибке подписки; ошибки обработчика
   прогресса не ломают загрузку.
 - Ошибки плагина/`addListener` перехватываются и превращаются в `null`/`false`/
   `[]`. Модульные функции-обёртки: `notifyAppReady()`, `download(url, version,
-  onProgress?)`, `set(id)`, `reload()`, `list()`, `reset()` — безопасный no-op
-  в браузере/тестах.
+  onProgress?)`, `set(id)`, `nativeVersion()`, `list()`, `reset()` — безопасный
+  no-op в браузере/тестах (методы-обёртки без `nativeVersion`/`isSupported`:
+  `set`/`reset` → `false`, `nativeVersion` → `null`).
 
 ## 5. Сервис (`service.ts`)
 
 `new UpdateService(options?)`: `adapter` (по умолчанию
 `capacitorUpdaterAdapter`), `manifestUrl` (`MANIFEST_URL`), `timeoutMs`
 (`3500`), `fetchImpl` (по умолчанию глобальный `fetch` или `null`).
+
+### `nativeVersion()`
+
+Возвращает `resolveNativeVersion(adapter)` — версию нативного APK из
+`adapter.current().native` (не `bundle.version`); в браузере/без нативного
+плагина/при ошибке/пустом значении — `APP_VERSION`. В `app.ts`
+`UpdatesController` создаётся с `currentVersion: APP_VERSION` и
+`nativeVersion: await updateService.nativeVersion()`, поэтому после OTA
+`currentVersion` — версия веб-бандла, а `minNativeVersion` сравнивается с
+версией APK.
 
 ### `check(currentVersion, nativeVersion, opts?)`
 
@@ -144,12 +167,16 @@ interface NativeUpdaterAdapter {
 - В браузере (`adapter.isSupported() === false`) → `{ status: 'unsupported' }`
   без вызова `download`.
 - Native: `download(manifest.url, manifest.version, onProgress)` →
-  `set(bundle.id)` → `reload()`. Прогресс клампится в `0..100`, округляется,
+  `set(bundle.id)` **без ожидания разрешения** (операция терминальна и
+  перезагружает приложение) → `{ status: 'applying', bundleId, version }`.
+  `reload()` не вызывается. Прогресс клампится в `0..100`, округляется,
   дубликаты подряд не повторяются; исключения обработчика прогресса глотаются.
-- Успех: `{ status: 'ok', bundleId, version }`.
-- Ошибки: `download — null` → `reason: 'download-failed'`; `set === false` →
-  `'set-failed'`; `reload === false` → `'reload-failed'`; исключение →
-  `{ status: 'error', reason: error.message }`. Наружу не бросает.
+- Ошибки: `download — null` → `reason: 'download-failed'`; синхронная ошибка
+  вызова `set` → `'set-failed'`; исключение загрузки → `{ status: 'error',
+  reason: error.message }`. Наружу не бросает. Reject Promise `set` после
+  инициации перезагрузки не ожидается и гасится.
+- Тесты: фейк с `set`, возвращающим никогда не разрешающийся Promise, —
+  `downloadAndApply` завершается за < 1 с со статусом `applying`.
 
 ### `listBundles()`
 
@@ -164,13 +191,18 @@ interface NativeUpdaterAdapter {
   статусы `error`/`deleted`/`deleting`/`downloading`; сортирует по `downloaded`
   по убыванию и выбирает самый свежий сохранённый предыдущий пакет.
 - Нет кандидата → `{ status: 'error', reason: 'no-previous-bundle' }`.
-- `set(id)` → `reload()`; ошибки → `'set-failed'`/`'reload-failed'`;
-  успех → `{ status: 'ok', bundleId, version }`.
+- `set(id)` вызывается без ожидания разрешения (терминальная перезагрузка);
+  синхронная ошибка → `'set-failed'`; успех → `{ status: 'applying', bundleId,
+  version }`. `reload()` не вызывается. Неразрешающийся `set` не вешает
+  `rollbackPrevious` (тест с фейком).
 
 ### `resetToBuiltin()`
 
-`reset()` плагина к базовой версии из APK: `{ status: 'ok' }` /
-`{ status: 'unsupported' }` / `{ status: 'error', reason: 'reset-failed' }`.
+`reset()` плагина к базовой версии из APK вызывается без ожидания
+разрешения (терминальная перезагрузка): `{ status: 'applying' }` /
+`{ status: 'unsupported' }` / `{ status: 'error', reason: 'reset-failed' }`
+(последнее — только синхронная ошибка вызова). Reject Promise `reset` не
+ожидается; неразрешающийся `reset` не вешает метод (тест с фейком).
 
 ### `notifyAppReady()`
 
@@ -206,11 +238,14 @@ available --«Позже»--> idle (dismissedVersion = manifest.version)
 
 - `check()` — тихая/ручная проверка (один параллельный вызов).
 - `update()` — `available → downloading(percent) → applying`; прогресс 100%
-  переводит в `applying`; `unsupported`/`error` отражаются в состоянии.
+  переводит в `applying`; результат сервиса `applying` также выставляет
+  `applying`; `unsupported`/`error` отражаются в состоянии.
 - `dismiss()` — «Позже».
 - `refreshBundles()` — `listBundles()`; в браузере `support = 'unsupported'`.
-- `rollback()` / `reset()` — вызывают сервис, пишут `actionMessage`, в
-  браузере дают «Доступно в приложении» без поломки UI.
+- `rollback()` / `reset()` — вызывают сервис, при `applying` пишут
+  сообщение о запуске отката/сброса (`refreshBundles()` после применения не
+  вызывается: приложение перезагружается), в браузере дают «Доступно в
+  приложении» без поломки UI.
 - `simulate(manifest?)`, `setStatus(kind, payload?)`, `snapshot()` — debug-хуки
   для `?e2e=1` (без сети); принимают частичный манифест и подставляют
   значения по умолчанию (`version: '1.1.0'`, `url: DIST_ZIP_URL`,
@@ -294,15 +329,25 @@ reason» (для `invalid-manifest` — «Манифест обновления 
   пакетов и disabled-кнопки отката/сброса, клики по ним ничего не ломают;
   «Обновить» в браузере даёт `unsupported` без сетевых запросов. Скриншот
   `reports/stage6b/update-banner.png` (390×844).
-- Unit-тесты этапа 6Б: **69 тестов** в 6 файлах `tests/updater/*` (semver 8,
-  manifest 6, state 7, service 22, native 6, UI 20). Всего `npm run test:run`
-  — **65 файлов, 562 теста** (493 прежних зелёные).
+- Unit-тесты этапа 6Б/исправлений Release Gate: **77 тестов** в 6 файлах
+  `tests/updater/*` (semver 8, manifest 6, state 7, service 26, native 10,
+  UI 20). Всего `npm run test:run` — **70 файлов, 607 тестов** (все passed,
+  включая dist-тесты после сборки; B-1/N-1/H-1/O-1 и NIT workflow добавили
+  26 тестов). E2E остаётся 9 сценариев / 164 проверки.
 
-## 10. Отложено на этап 6В
+## 10. Этап 6В: реализовано
 
 - `.github/workflows/release.yml` (тег `v*` и `workflow_dispatch`): `npm ci`,
-  `typecheck`, `test:run`, `build`, формирование `manifest.json` (с `url`) и
-  `dist.zip` (`cd dist && zip -r ../dist.zip .`), деплой на GitHub Pages,
-  облачная сборка `app-debug.apk` на `ubuntu-latest` (JDK 17 + Android SDK),
-  артефакты/Release.
-- Пуш в `lbb4000-dotcom/snake-arena`, публикация релиза, Release Gate.
+  `typecheck` → `build` → `test:run` → `verify:dist` (тесты после сборки,
+  dist-тесты не пропускаются), формирование `manifest.json` (с `url`) и
+  `dist.zip` (`cd dist && zip -r ../dist.zip .`), деплой на GitHub Pages
+  (`upload-pages-artifact@v3` + `deploy-pages@v4`), облачная сборка
+  `app-debug.apk` на `ubuntu-latest` (JDK 21 Temurin + Android SDK),
+  артефакт всегда и GitHub Release на теге `v*`.
+- `scripts/verify-workflow.mjs` — 74 проверки, включая новый порядок
+  `typecheck → build → test:run → verify:dist`; `scripts/verify-dist.mjs`
+  дополнительно проверяет `android/app/src/main/assets/public` (если каталог
+  существует) на отсутствие `emblem-source`/`art-source`/`release`.
+- Пуш в `lbb4000-dotcom/snake-arena`, реальный запуск GitHub Actions/Pages,
+  публикация APK и Release вживую не проверялись (нет авторизации); см.
+  `docs/release.md` и `docs/ci-cd.md`.

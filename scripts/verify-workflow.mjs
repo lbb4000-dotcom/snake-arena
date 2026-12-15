@@ -260,9 +260,13 @@ function main() {
       const step = findRunStep(web, regex);
       check(step !== undefined, `web: шаг «${label}»`, `web: отсутствует шаг «${label}»`);
     }
-    // Порядок: build → verify:dist → manifest → zip → unzip → copy → e2e → upload
+    // Порядок: typecheck → build → test:run → verify:dist → manifest → zip →
+    // unzip → copy → e2e → upload. test:run идёт после build, чтобы dist-тесты
+    // выполнялись, а не пропускались.
     const order = [
+      [/npm run typecheck\b/],
       [/npm run build\b/],
+      [/npm run test:run\b/],
       [/npm run verify:dist\b/],
       [/node scripts\/generate-manifest\.mjs --out dist\/manifest\.json/],
       [/cd dist && zip -r \.\.\/dist\.zip \./],
@@ -272,7 +276,18 @@ function main() {
     ];
     const indices = order.map(([regex]) => runIndex(web, regex));
     const ordered = indices.every((value, i) => value !== -1 && (i === 0 || value > indices[i - 1]));
-    check(ordered, 'web: порядок build → verify:dist → manifest → zip → unzip → copy → e2e', `web: нарушен порядок шагов (${indices.join(', ')})`);
+    check(
+      ordered,
+      'web: порядок typecheck → build → test:run → verify:dist → manifest → zip → unzip → copy → e2e',
+      `web: нарушен порядок шагов (${indices.join(', ')})`,
+    );
+    const buildIndex = runIndex(web, /npm run build\b/);
+    const testIndex = runIndex(web, /npm run test:run\b/);
+    check(
+      buildIndex !== -1 && testIndex > buildIndex,
+      'web: test:run выполняется после build (dist-тесты не пропускаются)',
+      `web: test:run должен идти после build (build=${buildIndex}, test:run=${testIndex})`,
+    );
     const uploadPages = findUse(web, 'actions/upload-pages-artifact');
     check(uploadPages !== undefined, 'web: actions/upload-pages-artifact@v3', 'web: нет actions/upload-pages-artifact');
     if (uploadPages !== undefined) {

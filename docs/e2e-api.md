@@ -335,25 +335,31 @@ Nodes 554→554, Documents 1→1; page-side heap после GC за финаль
   наград; победа над боссом и начисление +100 за уровень покрыты unit-тестами
   `recordRun`/`Session` (идемпотентность по `runId`), в E2E-сценарий 07 не
   входит.
-- OTA-логика этапа 6Б реализована (`src/updater/`, `src/ui/updates.ts`, `docs/updater-api.md`): в браузере/без нативного плагина нативные действия дают `unsupported`, поэтому кнопки отката/сброса в сценарии 09 проверяются disabled; реальные download/set/reload/reset проверяются unit-тестами с фейковым адаптером. GitHub Actions, публикация `manifest.json` + `dist.zip` на Pages и облачная сборка APK реализованы в этапе 6В (`.github/workflows/release.yml`, `docs/ci-cd.md`, `docs/release.md`).
+- OTA-логика этапа 6Б реализована (`src/updater/`, `src/ui/updates.ts`, `docs/updater-api.md`): в браузере/без нативного плагина нативные действия дают `unsupported`, поэтому кнопки отката/сброса в сценарии 09 проверяются disabled; реальные download/set/reset проверяются unit-тестами с фейковым адаптером (set/reset терминальные: сервис не ждёт их Promise и не вызывает reload). GitHub Actions, публикация `manifest.json` + `dist.zip` на Pages и облачная сборка APK реализованы в этапе 6В (`.github/workflows/release.yml`, `docs/ci-cd.md`, `docs/release.md`).
 
 ## Тесты
 
-- Unit-тесты 6Б: **69 новых тестов в 6 файлах** `tests/updater/*`:
-  `semver.test.ts` (8: разбор, prerelease/build, сравнение, ошибки),
-  `manifest.test.ts` (6: валидный объект/JSON, нет `url`, `http://` и
+- Unit-тесты 6Б и исправлений Release Gate: **77 тестов в 6 файлах**
+  `tests/updater/*`: `semver.test.ts` (8: разбор, prerelease/build, сравнение,
+  ошибки), `manifest.test.ts` (6: валидный объект/JSON, нет `url`, `http://` и
   относительный url, не-объекты, неверные типы), `state.test.ts` (7: переходы
-  машины состояний, «Позже», недопустимые переходы),
-  `service.test.ts` (22: `check` available/none/blocked/offline/invalid/
-  timeout с коротким таймаутом, `downloadAndApply` с прогрессом и ошибками,
-  `listBundles`/`rollbackPrevious`/`resetToBuiltin`, `notifyAppReady` ровно
-  один раз на native и no-op в браузере), `native.test.ts` (6: динамический
-  загрузчик, `addListener('download')` и снятие слушателя, ошибки, модульные
+  машины состояний, «Позже», недопустимые переходы), `service.test.ts` (26:
+  `check` available/none/blocked/offline/invalid/timeout, N-1 `minNativeVersion`
+  по native APK, `downloadAndApply` с прогрессом и ошибками, статус `applying`,
+  `listBundles`/`rollbackPrevious`/`resetToBuiltin`, терминальные set/reset с
+  неразрешающимися фейками, `notifyAppReady` ровно один раз на native и no-op в
+  браузере), `native.test.ts` (10: динамический загрузчик,
+  `addListener('download')` и снятие слушателя, ошибки, `nativeVersion` из
+  `current().native`, fallback APP_VERSION, терминальные set/reset, модульные
   обёртки), `ui.test.ts` (20: контроллер, debug-хуки, состояния слотов меню и
   настроек, браузерная пометка/disabled, откат/reset, destroy).
-- Всего unit-тестов: **65 файлов, 562 теста** (`npm run test:run` — 562
-  passed, exit 0; прежние 493 теста зелёные без изменений). Тяжёлым тестам
-  5В-2 выставлены явные таймауты 20000 мс; ассерты не менялись.
+- Всего unit-тестов: **70 файлов, 607 тестов** (`npm run test:run` — 607
+  passed, exit 0; после `npm run build` выполняются и dist-тесты). Из них
+  исправления Release Gate добавили 26 тестов: B-1
+  `back-button.test.ts` (10) и `back-integration.test.ts` (6), H-1
+  `audio/haptics.test.ts` (16) и `haptics-bridge.test.ts` (3), O-1/N-1
+  `updater/*` (+8), workflow `tests/release/workflow.test.ts` (+1). Тяжёлым
+  тестам 5В-2 выставлены явные таймауты 20000 мс; ассерты не ослаблялись.
 - E2E: **9 сценариев, 164 проверки** (`npm run e2e`, exit 0), включая новый
   `09-updates` (45 проверок): фактические значения и время — в
   `reports/stage5c/E2E-REPORT.md` и `reports/stage5c/e2e.json`, скриншот

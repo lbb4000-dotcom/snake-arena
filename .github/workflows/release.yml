@@ -41,11 +41,11 @@ jobs:
       - name: Типизация
         run: npm run typecheck
 
-      - name: Unit-тесты
-        run: npm run test:run
-
       - name: Сборка production-бандла
         run: npm run build
+
+      - name: Unit-тесты (после build, включая dist-тесты)
+        run: npm run test:run
 
       - name: Проверка артефактов dist
         run: npm run verify:dist

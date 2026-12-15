@@ -16,7 +16,7 @@
       (`src/seasons/config.ts`).
 - [ ] В проекте нет секретов/токенов:
       `git grep -nE 'ghp_|github_pat_|gho_|password|api[_-]?key'`.
-- [ ] `npm run verify:workflow` — exit 0, 73 проверки.
+- [ ] `npm run verify:workflow` — exit 0, 74 проверки.
 - [ ] `.github/workflows/release.yml` не игнорируется `.gitignore`
       (правило `/release/` привязано к корню и не затрагивает
       `tests/release` и `.github/`).
@@ -26,24 +26,24 @@
 Порядок прогона (после `pkill` зависших headless-Chrome, только headless):
 
 ```bash
+npm run typecheck
 npm run build
 npm run verify:dist
-npm run typecheck
-npm run test:run
+npm run test:run       # 70 файлов, 607 тестов (после build, включая dist-тесты)
 npm run verify:workflow
 npm run e2e            # 9/9 сценариев, 164 проверки
 npm run e2e:stress     # 20/20 проверок
 ```
 
-Ожидаемые результаты фиксируются в `reports/stage6c/RELEASE-GATE.md` и
-`reports/stage6c/RELEASE-GATE.json` (в клоне `reports/` в `.gitignore`;
+Ожидаемые результаты фиксируются в `reports/stage6c/RELEASE-GATE-FINAL.md` и
+`reports/stage6c/RELEASE-GATE-FINAL.json` (в клоне `reports/` в `.gitignore`;
 копия — в `reports/snake-arena/stage6/6c/` рабочей папки DSH_Work).
 
 - [ ] `build` — exit 0, `dist/` собран.
-- [ ] `verify:dist` — exit 0, эмблема WebP < 120 КБ, нет `art-source`/`release`.
+- [ ] `verify:dist` — exit 0, эмблема WebP < 120 КБ, нет `art-source`/`release`; при наличии `android/app/src/main/assets/public` — нет утечек `emblem-source`/`art-source`/`release`.
 - [ ] `typecheck` — exit 0.
-- [ ] `test:run` — все тесты passed (включая dist-тесты после сборки).
-- [ ] `verify:workflow` — exit 0.
+- [ ] `test:run` — все тесты passed (70 файлов, 607 тестов, включая dist-тесты после сборки).
+- [ ] `verify:workflow` — exit 0, 74 проверки.
 - [ ] `e2e` — exit 0, 9/9, 164 проверки.
 - [ ] `e2e:stress` — exit 0, 20/20 проверок, отчёт `reports/stage5c2/`.
 

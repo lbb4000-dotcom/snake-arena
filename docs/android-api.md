@@ -4,9 +4,9 @@
 конфигурацию, adaptive-иконки с безопасным отступом, разрешение `INTERNET`,
 системную кнопку «Назад», нативный Haptics и честный статус локальной сборки.
 OTA-логика (`src/updater/`), UI обновлений и GitHub Actions — этапы 6Б/6В
-(6Б реализован, см. `docs/updater-api.md`); в `capacitor.config.ts` включён
-конфиг плагина `CapacitorUpdater` с `autoUpdate: false` и
-`autoDeletePrevious: false`.
+(оба реализованы; см. `docs/updater-api.md` и `docs/ci-cd.md`); в
+`capacitor.config.ts` включён конфиг плагина `CapacitorUpdater` с
+`autoUpdate: false` и `autoDeletePrevious: false`.
 
 ## 1. Версии и peer-совместимость
 
@@ -139,6 +139,15 @@ round и foreground существуют, имеют PNG-сигнатуру и �
   | меню на вкладке `garage`/`settings`/`creator` | `gameTab` — вернуться на вкладку «Игра» |
   | меню на корневой вкладке «Игра» без оверлеев | `exit` — `App.minimizeApp()` с fallback на `App.exitApp()` |
 
+- `hasRunResults(world)` и `resolveBackScreen(screen, results)` (B-1):
+  результатами считаются Blitz (`mode: 'treasure'` и `world.finished === true`)
+  и терминальные фазы кампании `victory`/`defeat`/`complete`; если экран ещё
+  `playing`, но забег завершён, `resolveBackScreen` возвращает `'results'`.
+  В `src/render/app.ts` состояние для контроллера вычисляется через
+  `resolveBackScreen(screen.current, hasRunResults(world))`, поэтому Back с
+  результатов вызывает существующий `goToMenu()` (меню, забег не
+  продолжается), а не `pauseGame()`.
+
 - `BackButtonController.attach()` делает динамический импорт `@capacitor/core`
   и `@capacitor/app`, проверяет `Capacitor.isNativePlatform()` и только на
   нативной платформе вешает `App.addListener('backButton', ...)` в
@@ -147,8 +156,12 @@ round и foreground существуют, имеют PNG-сигнатуру и �
 - Интеграция в `src/render/app.ts`: действия замкнуты на существующие
   `pauseGame()`, `goToMenu()`, `garage.close()`, `settings.close()`,
   `menu.showTab('game')`; игровая логика и E2E-сценарии не изменены.
-- Unit-тесты `tests/native/back-button.test.ts` (6 тестов) покрывают все
-  состояния и приоритет оверлея.
+- Unit-тесты `tests/native/back-button.test.ts` (10 тестов) покрывают все
+  состояния, приоритет оверлея и `hasRunResults`/`resolveBackScreen`;
+  интеграционный `tests/native/back-integration.test.ts` (6 тестов) поднимает
+  `BackButtonController` с замоканными `@capacitor/core`/`@capacitor/app` и
+  реальным `World`: Blitz `finished`, кампания `victory`, активные
+  `treasure`/`collect`, Classic и приоритет оверлея.
 
 ## 6. Haptics-native (`@capacitor/haptics`)
 
@@ -160,13 +173,18 @@ round и foreground существуют, имеют PNG-сигнатуру и �
   импорт `@capacitor/core` и `@capacitor/haptics` в `try/catch`, только на
   нативной платформе. Для каждого `HapticKind` используется
   `NativeHaptics.impact({ style })` (`ImpactStyle.Heavy/Medium/Light`) и
-  `NativeHaptics.vibrate({ duration: pattern[0] })`; вызовы асинхронные,
-  ошибки не пробрасываются.
+  `NativeHaptics.vibrate({ duration: pattern[0] })`. Нативный путь возвращает
+  `Promise<boolean>`; при reject или `false` (H-1) `Haptics.vibrate`
+  асинхронно откатывается на `navigator.vibrate`, если вибрация всё ещё
+  включена. Синхронные фейки `true`/`false` сохранены для существующих тестов.
 - В `app.ts` мост подключается при создании `Haptics`
   (`void attachNativeHaptics(haptics)`).
-- Тесты: `tests/audio/haptics.test.ts` дополнен 4 тестами приоритета/fallback
-  нативного пути; `tests/native/haptics.test.ts` (2 теста) проверяет
-  безопасность моста в node/браузере.
+- Тесты: `tests/audio/haptics.test.ts` (16 тестов) — приоритет/fallback
+  нативного пути, синхронные и асинхронные `false`/reject, отмена fallback
+  при выключенной вибрации; `tests/native/haptics.test.ts` (2 теста) —
+  безопасность моста в node/браузере; `tests/native/haptics-bridge.test.ts`
+  (3 теста) — отклоняющие `impact`/`vibrate` вызывают `navigator.vibrate`,
+  успешный путь его не вызывает.
 
 ## 7. Локальный статус сборки
 
@@ -204,17 +222,25 @@ npm run verify:dist
 cd android && ./gradlew assembleDebug   # нужны JDK 17 + Android SDK
 ```
 
-## 9. Проверки этапа 6А
+## 9. Проверки этапа 6 (после исправлений Release Gate)
 
 - `npm run typecheck` — exit 0.
-- `npm run test:run` — 59 файлов, 493 теста, все зелёные (включая
-  `tests/android/icons.test.ts`, `tests/native/back-button.test.ts`,
-  `tests/native/haptics.test.ts`, дополненные haptics и dist-тесты;
-  без `dist/` 3 артефактных теста пропускаются).
-- `npm run build` — успешно (Vite 6.4.6, Capacitor-плагины вынесены в
+- `npm run build` — exit 0 (Vite 6.4.6, Capacitor-плагины вынесены в
   отдельные динамические чанки).
-- `npm run verify:dist` — успех, включая проверки «нет `art-source`/`release`».
-- `npx cap sync android` — успех, 3 плагина (`@capacitor/app`,
-  `@capacitor/haptics`, `@capgo/capacitor-updater`).
-- Локальный `./gradlew assembleDebug` — не собран (см. раздел 7).
-- OTA-модуль/UI и GitHub Actions — не реализованы (этапы 6Б/6В).
+- `npm run test:run` — 70 файлов, 607 тестов, все passed (включая
+  `tests/android/icons.test.ts`, `tests/native/back-button.test.ts`,
+  `tests/native/back-integration.test.ts`, `tests/native/haptics.test.ts`,
+  `tests/native/haptics-bridge.test.ts`, `tests/updater/*` и dist-тесты).
+- `npm run verify:dist` — exit 0; проверяются `dist/`, отсутствие
+  `emblem-source`/`art-source`/`release`, размеры; при наличии
+  `android/app/src/main/assets/public` он также проверяется на утечку
+  исходников. В изолированном клоне каталога `assets/public` нет (создаётся
+  `npx cap sync android`), поэтому эта ветка пропущена.
+- `npm run verify:workflow` — exit 0, 74 проверки (включая порядок
+  `typecheck → build → test:run → verify:dist`).
+- `npm run e2e` — 9/9 сценариев, 164/164 проверок; `npm run e2e:stress` —
+  20/20 проверок.
+- Локальная сборка APK в этом прогоне не выполнялась: нужны JDK 17+ и
+  Android SDK (см. раздел 7); OTA-модуль/UI (6Б) и GitHub Actions (6В)
+  реализованы: `src/updater/**`, `src/ui/updates.ts`,
+  `.github/workflows/release.yml`, `scripts/verify-workflow.mjs`.

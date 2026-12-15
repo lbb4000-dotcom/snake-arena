@@ -101,6 +101,27 @@ function main() {
     `в dist попали art-source/release: ${leakedFolders.map((f) => relative(ROOT, f.path)).join(', ')}`,
   );
 
+  // Этап 6А/6В: после `npx cap sync android` веб-ассеты копируются в
+  // android/app/src/main/assets/public. Если каталог существует, в нём не
+  // должно быть emblem-source/art-source/release (утечка исходников в APK).
+  const ANDROID_PUBLIC = join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public');
+  if (existsSync(ANDROID_PUBLIC)) {
+    const androidFiles = collect(ANDROID_PUBLIC);
+    const leakedAndroid = androidFiles.filter((f) => {
+      const rel = relative(ANDROID_PUBLIC, f.path);
+      if (rel.toLowerCase().includes('emblem-source')) return true;
+      const parts = rel.split('/');
+      return parts.includes('art-source') || parts.includes('release');
+    });
+    check(
+      leakedAndroid.length === 0,
+      `android assets/public проверен (${androidFiles.length} файлов): нет emblem-source/art-source/release`,
+      `в android assets/public попали исходники: ${leakedAndroid.map((f) => relative(ROOT, f.path)).join(', ')}`,
+    );
+  } else {
+    pass('android/app/src/main/assets/public отсутствует — проверка android-ассетов пропущена');
+  }
+
   const oversized = files.filter((f) => f.size > MAX_FILE_BYTES);
   check(
     oversized.length === 0,

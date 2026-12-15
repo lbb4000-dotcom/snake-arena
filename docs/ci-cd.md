@@ -3,7 +3,7 @@
 Документ описывает GitHub Actions workflow релиза Snake Arena 1.0.0: триггеры,
 права, jobs, артефакты, секреты, ручной запуск и действия при отсутствии
 локальной авторизации. Сам workflow лежит в `.github/workflows/release.yml`
-и проверяется статически командой `npm run verify:workflow` (73 проверки) и
+и проверяется статически командой `npm run verify:workflow` (74 проверки) и
 тестом `tests/release/workflow.test.ts`.
 
 ## 1. Триггеры, права и concurrency
@@ -42,10 +42,12 @@ concurrency:
 2. `actions/setup-node@v4`: `node-version: '22'`, `cache: npm`.
 3. `npm ci`.
 4. `npm run typecheck`.
-5. `npm run test:run` (на чистом runner без `dist/` dist-тесты пропускаются,
-   полная проверка артефактов — шагом `verify:dist` после сборки).
-6. `npm run build`.
-7. `npm run verify:dist`.
+5. `npm run build`.
+6. `npm run test:run` — **после** `build`, поэтому dist-тесты выполняются, а не
+   пропускаются (всего 70 файлов, 607 тестов).
+7. `npm run verify:dist` — проверка артефактов, включая (при наличии)
+   `android/app/src/main/assets/public` на отсутствие `emblem-source`/
+   `art-source`/`release`.
 8. `node scripts/generate-manifest.mjs --out dist/manifest.json` — версия берётся
    из `package.json`, `url` = `https://lbb4000-dotcom.github.io/snake-arena/dist.zip`.
 9. `cd dist && zip -r ../dist.zip .` — архив содержимого `dist/`, `index.html`
@@ -119,10 +121,11 @@ npx vitest run tests/release
 
 `verify-workflow.mjs` парсит YAML библиотекой `yaml`, проверяет триггеры,
 permissions, concurrency, jobs, шаги сборки/zip/Python-независимый `unzip -l`,
-Pages, APK, Release, отсутствие захардкоженных секретов и то, что workflow не
-игнорируется `.gitignore`. При нарушении — `[FAIL]` и exit 1. В тестах
+Pages, APK, Release, отсутствие захардкоженных секретов, то, что workflow не
+игнорируется `.gitignore`, и порядок `typecheck → build → test:run →
+verify:dist` (74 проверки). При нарушении — `[FAIL]` и exit 1. В тестах
 дополнительно проверяются негативные случаи (права, триггеры, Release,
-`if: always()`, токен, битый YAML).
+`if: always()`, токен, битый YAML, перепутанный порядок build/test:run).
 
 ## 6. Если авторизации нет
 

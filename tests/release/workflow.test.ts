@@ -113,6 +113,20 @@ describe('.github/workflows/release.yml: структура', () => {
     const uploadIndex = allSteps.indexOf(uploadPages);
     const e2eIndex = allSteps.findIndex((step) => typeof step.run === 'string' && step.run.includes('npm run e2e'));
     expect(uploadIndex).toBeGreaterThan(e2eIndex);
+
+    // NIT: typecheck → build → test:run → verify:dist, чтобы dist-тесты не
+    // пропускались на чистом runner.
+    const runsInOrder = steps(web).map((step) => (typeof step.run === 'string' ? step.run : ''));
+    const indexOf = (needle: string): number =>
+      runsInOrder.findIndex((run) => run.includes(needle));
+    const typecheckIndex = indexOf('npm run typecheck');
+    const buildIndex = indexOf('npm run build');
+    const testRunIndex = indexOf('npm run test:run');
+    const verifyDistIndex = indexOf('npm run verify:dist');
+    expect(typecheckIndex).toBeGreaterThanOrEqual(0);
+    expect(buildIndex).toBeGreaterThan(typecheckIndex);
+    expect(testRunIndex).toBeGreaterThan(buildIndex);
+    expect(verifyDistIndex).toBeGreaterThan(testRunIndex);
   });
 
   it('job deploy: needs web, environment github-pages, deploy-pages@v4', () => {
@@ -205,6 +219,27 @@ describe('scripts/verify-workflow.mjs: валидатор', () => {
     const always = runVerify(['--file', noAlways]);
     expect(always.status).not.toBe(0);
     expect(always.stderr).toContain('always()');
+  });
+
+  it('требует test:run после build (иначе dist-тесты пропускаются)', () => {
+    const dir = makeTempDir();
+    const wrongOrder = join(dir, 'wrong-order.yml');
+    const buildStep = `      - name: Сборка production-бандла
+        run: npm run build
+`;
+    const testStep = `      - name: Unit-тесты (после build, включая dist-тесты)
+        run: npm run test:run
+`;
+    expect(WORKFLOW_TEXT).toContain(buildStep);
+    expect(WORKFLOW_TEXT).toContain(testStep);
+    const swapped = WORKFLOW_TEXT.replace(`${buildStep}
+${testStep}`, `${testStep}
+${buildStep}`);
+    expect(swapped).not.toBe(WORKFLOW_TEXT);
+    writeFileSync(wrongOrder, swapped);
+    const result = runVerify(['--file', wrongOrder]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('test:run должен идти после build');
   });
 
   it('возвращает exit≠0 при захардкоженном токене и битом YAML', () => {

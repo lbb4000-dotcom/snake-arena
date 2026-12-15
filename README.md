@@ -9,9 +9,10 @@
 (`src/updater/**`), Capacitor 7 Android-проект, GitHub Actions workflow
 (`.github/workflows/release.yml`: тесты/сборка/OTA/E2E/Pages + облачная сборка
 APK и GitHub Release), генератор `manifest.json`, валидатор workflow и
-Release Gate. Локально пройдены `build`, `verify:dist`, `typecheck`,
-`test:run`, `verify:workflow`, `e2e` (9/9, 164 проверки) и `e2e:stress`
-(20/20); подробности — в `reports/stage6c/RELEASE-GATE.md`. Пуш в
+Release Gate. Локально пройдены `typecheck`, `build`, `verify:dist`,
+`test:run` (70 файлов, 607 тестов), `verify:workflow` (74 проверки), `e2e`
+(9/9, 164 проверки) и `e2e:stress` (20/20); подробности — в
+`reports/stage6c/RELEASE-GATE-FINAL.md`. Пуш в
 `lbb4000-dotcom/snake-arena`, публикация Pages и облачная сборка APK
 ожидают авторизации владельца (см. раздел «Пуш»); локально APK не собран —
 в окружении JDK 11 и нет Android SDK.
@@ -112,7 +113,7 @@ npm run verify:dist  # проверка артефактов и лимитов d
 | `npm run bench` | бенчмарки ядра и `world.step` (`vitest bench --run`) |
 | `npm run e2e` | Chrome CDP E2E: 9 сценариев, 164 проверки; отчёты `reports/stage5c/`, `reports/stage6b/` |
 | `npm run e2e:stress` | стресс CPU 4x + 16 акторов + 700 лута + босс/эффекты; 20/20; отчёты `reports/stage5c2/` |
-| `npm run verify:dist` | проверка `dist/`: `index.html`, JS, CSS, WebP < 120 КБ, иконки, нет `emblem-source`/`art-source`/`release`, файлы ≤ 1.5 МБ |
+| `npm run verify:dist` | проверка `dist/`: `index.html`, JS, CSS, WebP < 120 КБ, иконки, нет `emblem-source`/`art-source`/`release`, файлы ≤ 1.5 МБ; при наличии проверяется `android/app/src/main/assets/public` |
 | `npm run verify:workflow` | статическая проверка `.github/workflows/release.yml` (YAML, триггеры, permissions, jobs, шаги, секреты, `.gitignore`) |
 | `npm run assets:prepare` | `python3 scripts/prepare-assets.py`: WebP 512, favicon 64, icon-192 (Pillow) |
 | `npm run assets:icons` | `python3 scripts/prepare-android-icons.py`: Android mipmap/adaptive-иконки с assert safe-padding |
@@ -161,12 +162,16 @@ AGP 8.7.2 требует JDK 17+, поэтому локально `app-debug.apk
 - Архив: `cd dist && zip -r ../dist.zip .` — `index.html` строго в корне;
   workflow дополнительно проверяет `unzip -l dist.zip index.html` и
   `manifest.json`, затем копирует `dist.zip` в `dist/dist.zip` для Pages.
-- Сравнение версий — строгий SemVer 2.0.0; проверка `minNativeVersion`;
-  тихая проверка на старте после первого кадра и по кнопке с таймаутом 3.5 с;
+- Сравнение версий — строгий SemVer 2.0.0; `minNativeVersion` сравнивается с
+  версией нативного APK из `current().native` (`UpdateService.nativeVersion()`),
+  а не с версией веб-бандла; в браузере/при ошибке — fallback `APP_VERSION`.
+  Тихая проверка на старте после первого кадра и по кнопке с таймаутом 3.5 с;
   оффлайн/ошибка — тихие состояния без `console.error` и блокировки splash.
-- «Обновить»: `download(url, version)` с прогрессом → `set(id)` → `reload()`.
-  Ручной откат: «Откатиться на предыдущую версию» (`list`/`set`) и «Сбросить к
-  базовой версии из APK» (`reset`); `autoDeletePrevious: false`.
+- «Обновить»: `download(url, version)` с прогрессом → `set(id)` без ожидания
+  разрешения (терминальная перезагрузка приложения; `reload()` не вызывается)
+  → статус `applying`. Ручной откат: «Откатиться на предыдущую версию»
+  (`list`/`set`) и «Сбросить к базовой версии из APK» (`reset`); set/reset
+  терминальные, их Promise не ожидается; `autoDeletePrevious: false`.
 - В браузере/без нативного плагина — `unsupported` («Доступно в приложении»),
   без сетевых запросов на скачивание. Подробно — `docs/updater-api.md`.
 
@@ -178,7 +183,7 @@ Workflow `.github/workflows/release.yml` (подробно — `docs/ci-cd.md`):
 - **Permissions:** `contents: write`, `pages: write`, `id-token: write`;
   `concurrency: { group: pages, cancel-in-progress: false }`.
 - **Job `web` (ubuntu-latest, Node 22):** checkout → `setup-node@v4`
-  (`cache: npm`) → `npm ci` → `typecheck` → `test:run` → `build` →
+  (`cache: npm`) → `npm ci` → `typecheck` → `build` → `test:run` →
   `verify:dist` → `generate-manifest.mjs --out dist/manifest.json` →
   `cd dist && zip -r ../dist.zip .` → `unzip -l` (`index.html`,
   `manifest.json` в корне) → `cp dist.zip dist/dist.zip` → `npm run e2e` →
@@ -195,9 +200,10 @@ Workflow `.github/workflows/release.yml` (подробно — `docs/ci-cd.md`):
 - **Секреты:** в файле нет захардкоженных токенов; используется только
   `${{ secrets.GITHUB_TOKEN }}` (штатный токен workflow). Дополнительные
   секреты не нужны.
-- **Валидация:** `npm run verify:workflow` (парсит YAML через `yaml`, 73
-  проверки) и `tests/release/workflow.test.ts` (позитивные и негативные
-  случаи, включая exit≠0 при нарушениях).
+- **Валидация:** `npm run verify:workflow` (парсит YAML через `yaml`, 74
+  проверки, включая порядок `typecheck → build → test:run → verify:dist`) и
+  `tests/release/workflow.test.ts` (позитивные и негативные случаи, включая
+  exit≠0 при нарушениях и перепутанном порядке build/test:run).
 
 Workflow подготовлен и проверен локально; в GitHub он ещё не запускался (пуш
 не выполнялся — нет авторизации).
@@ -298,8 +304,8 @@ snake-arena/
 
 | Отчёт / скриншот | Описание |
 | --- | --- |
-| `reports/snake-arena/stage6/6c/RELEASE-GATE.md` | Release Gate этапа 6В: команды, числа, exit-коды, SHA, статус APK |
-| `reports/snake-arena/stage6/6c/RELEASE-GATE.json` | те же результаты в машиночитаемом виде |
+| `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.md` | Release Gate этапа 6В после исправлений: команды, числа, exit-коды, SHA, статус APK |
+| `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.json` | те же результаты в машиночитаемом виде |
 | `reports/snake-arena/stage6/6b/E2E-REPORT.md`, `e2e.json` | E2E 9 сценариев / 164 проверки |
 | `reports/snake-arena/stage6/6b/STRESS-REPORT.md`, `stress.json` | стресс 20/20 |
 | `reports/snake-arena/stage6/6b/menu-portrait.png` | меню (390×844) |
@@ -314,13 +320,17 @@ snake-arena/
 
 ## Тесты и Release Gate
 
-- **Unit-тесты:** 68 файлов, **581 тест** (`npm run test:run`; после
+- **Unit-тесты:** 70 файлов, **607 тестов** (`npm run test:run`; после
   `npm run build` выполняются и dist-тесты; без `dist/` они пропускаются).
-  Включая 69 тестов OTA 6Б (`tests/updater/*`), 35 тестов 4Б, 40 — 4C1,
-  59 — 4C2, 21 — 5А, 32 — 5Б, 69 — 6Б, а также новые: NIT
+  Включая 35 тестов 4Б, 40 — 4C1, 59 — 4C2, 21 — 5А, 32 — 5Б, 77 тестов
+  OTA/6Б (`tests/updater/*`), а также: NIT
   `tests/render/debug-invuln.test.ts` (5), генератор манифеста
   `tests/release/manifest.test.ts` (6), workflow
-  `tests/release/workflow.test.ts` (8).
+  `tests/release/workflow.test.ts` (9), B-1
+  `tests/native/back-button.test.ts` (10) и
+  `tests/native/back-integration.test.ts` (6), H-1
+  `tests/audio/haptics.test.ts` (16), `tests/native/haptics.test.ts` (2) и
+  `tests/native/haptics-bridge.test.ts` (3).
 - **E2E:** `npm run e2e` — 9 сценариев, 164 проверки, exit 0; сценарий
   `09-updates` (OTA-UI) блокирует `*lbb4000-dotcom.github.io*` и проверяет
   ровно 3 запроса `manifest.json`; отчёты в `reports/stage5c/` и
@@ -328,17 +338,18 @@ snake-arena/
 - **Стресс:** `npm run e2e:stress` — 20/20 проверок, exit 0; CPU 4x,
   16 акторов, 700 лута, `neon-titan`, rAF-кадры, Auto-FPS, память и пулы;
   отчёты в `reports/stage5c2/`.
-- **Workflow:** `npm run verify:workflow` — 73 проверки, exit 0.
-- **Release Gate 6В:** фактический прогон `build → verify:dist → typecheck →
-  test:run → verify:workflow → e2e → e2e:stress` зафиксирован в
-  `reports/stage6c/RELEASE-GATE.md` и `RELEASE-GATE.json`.
+- **Workflow:** `npm run verify:workflow` — 74 проверки, exit 0.
+- **Release Gate 6В (после исправлений):** фактический прогон
+  `typecheck → build → verify:dist → test:run → verify:workflow → e2e →
+  e2e:stress` зафиксирован в `reports/stage6c/RELEASE-GATE-FINAL.md` и
+  `RELEASE-GATE-FINAL.json`.
 
 ## Ограничения
 
 - **Локальный APK не собран:** JDK 11 и нет Android SDK; облачная сборка
   выполняется workflow на `ubuntu-latest` (JDK 21 + Android SDK) после пуша.
   Реальная установка APK на Android-устройство, кнопка «Назад», Haptics и
-  нативный OTA (download/set/reload/reset) на устройстве не проверялись —
+  нативный OTA (download/set/reset) на устройстве не проверялись —
   OTA-действия покрыты unit-тестами с фейковым адаптером, в браузере дают
   `unsupported`.
 - **Headless-стресс — не эталон устройства:** `--disable-gpu` = программный
