@@ -140,7 +140,7 @@ describe('World.eventVisualState', () => {
     const initial = world.eventVisualState;
     expect(initial.activeKind).toBe('chest');
     expect(initial.bannerKind).toBe('chest');
-    expect(initial.bannerTimer).toBe(2);
+    expect(initial.bannerTimer).toBe(3.5);
     expect(initial.bannerTitle.length).toBeGreaterThan(0);
     expect(initial.chestActive).toBe(true);
     const chestX = initial.chestX;

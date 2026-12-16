@@ -24,6 +24,7 @@ export type SoundKind =
   | 'chest'
   | 'siren'
   | 'victory'
+  | 'fanfare'
   | 'defeat'
   | 'ui-click'
   | 'combo';
@@ -41,10 +42,19 @@ export const SOUND_KINDS: readonly SoundKind[] = [
   'chest',
   'siren',
   'victory',
+  'fanfare',
   'defeat',
   'ui-click',
   'combo',
 ];
+
+/**
+ * Звук победы в кампании: уровни 1..5 — обычная тема `victory`,
+ * финальная тема `fanfare` — только после 6-го босса.
+ */
+export function campaignVictorySound(level: number): SoundKind {
+  return Number.isFinite(level) && level >= 6 ? 'fanfare' : 'victory';
+}
 
 /** Чистая таблица «сигнал мира → звук» (тестируется без Web Audio). */
 export const SIGNAL_SOUND: Readonly<Record<SignalKind, SoundKind>> = {
@@ -184,6 +194,7 @@ const SOUND_VOICES: Readonly<Record<SoundKind, number>> = {
   chest: 4,
   siren: 2,
   victory: 4,
+  fanfare: 8,
   defeat: 2,
   'ui-click': 1,
   combo: 1,
@@ -202,6 +213,7 @@ const SOUND_DURATIONS: Readonly<Record<SoundKind, number>> = {
   chest: 0.4,
   siren: 0.68,
   victory: 0.52,
+  fanfare: 1.25,
   defeat: 0.58,
   'ui-click': 0.05,
   combo: 0.1,
@@ -220,6 +232,7 @@ const SOUND_PEAKS: Readonly<Record<SoundKind, number>> = {
   chest: 0.065,
   siren: 0.07,
   victory: 0.075,
+  fanfare: 0.09,
   defeat: 0.09,
   'ui-click': 0.045,
   combo: 0.05,
@@ -382,6 +395,9 @@ export class AudioEngine {
         break;
       case 'victory':
         this.playVictory(context, master, now, peak);
+        break;
+      case 'fanfare':
+        this.playFanfare(context, master, now, peak);
         break;
       case 'defeat':
         this.playDefeat(context, master, now, peak);
@@ -628,6 +644,23 @@ export class AudioEngine {
     this.tone(context, master, 'triangle', 659.25, 659.25, now + 0.12, 0.22, peak, null, 0);
     this.tone(context, master, 'triangle', 783.99, 783.99, now + 0.24, 0.24, peak, null, 0);
     this.tone(context, master, 'triangle', 1046.5, 1046.5, now + 0.36, 0.3, peak * 1.1, null, 0);
+  }
+
+  /** Финальная тема кампании после шестого босса: длинное арпеджио с басом. */
+  private playFanfare(
+    context: AudioContextLike,
+    master: GainNodeLike,
+    now: number,
+    peak: number,
+  ): void {
+    this.tone(context, master, 'triangle', 392, 392, now, 0.16, peak, null, 0);
+    this.tone(context, master, 'triangle', 523.25, 523.25, now + 0.12, 0.2, peak, null, 0);
+    this.tone(context, master, 'triangle', 659.25, 659.25, now + 0.24, 0.22, peak, null, 0);
+    this.tone(context, master, 'triangle', 783.99, 783.99, now + 0.38, 0.24, peak, null, 0);
+    this.tone(context, master, 'triangle', 1046.5, 1046.5, now + 0.52, 0.36, peak * 1.1, null, 0);
+    this.tone(context, master, 'sawtooth', 1046.5, 1046.5, now + 0.78, 0.3, peak * 0.7, 'lowpass', 2400);
+    this.tone(context, master, 'triangle', 1318.5, 1318.5, now + 0.78, 0.42, peak * 1.05, null, 0);
+    this.tone(context, master, 'sawtooth', 130.81, 130.81, now, 1.05, peak * 0.55, 'lowpass', 420);
   }
 
   private playDefeat(

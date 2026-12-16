@@ -397,3 +397,37 @@ Headless Chrome (`--headless=new --disable-gpu --hide-scrollbars
   хук `onCheckUpdates` без сетевых запросов.
 - Тряска камеры, игровые награды Санты/подарков и весенних коробок (сейчас
   это визуальный хук), выбор сезона из меню (пока только конфиг/query/OTA-хук).
+
+## Этап 7А — бейджи уровней, импакт, нижние баннеры, стрелки и FPS
+
+- **Бейдж «Ур. N»**: `LevelBadgeCache` (`src/render/level-badge.ts`) кэширует
+  10 уровней × 4 состояния (игрок/нейтральный/добыча/хищник) в offscreen
+  canvas 62×26 (×2); `Renderer.drawLevelBadges` в экранных координатах рисует
+  только `drawImage`, скрывает за пределами экрана (замена числовых меток
+  силы). Цвета: золотой — игрок, зелёный — `player.level ≥ bot.level + 2`,
+  красный — `bot.level ≥ player.level + 2`, голубой — нейтральный.
+- **Ореол эволюции**: у головы змеи Ур. ≥ 2 дополнительный `drawImage` свечения
+  с размером от толщины/уровня (без `shadowBlur`).
+- **Импакт**: `Renderer` следит за `World.impactVisualState.bossImpactSerial` →
+  `CameraShake` (0.25 с, амплитуда 12 px, затухание квадратом, смещение
+  world-трансформа); `drawImpactPopups` рисует тексты «МИНА! -1 БРОНЯ!» /
+  «ХВОСТ! -1 БРОНЯ!» (1.3 с, подъём вверх); `drawLevelLossFlash` — крупная
+  вспышка «-1 УРОВЕНЬ!» (1.8 с) по `levelLossFlashTimer`.
+- **Финал босса**: при `defeatTimer > 0` тело босса дорисовывается с затуханием,
+  `drawBossDefeatExplosions` по 8 точкам `Boss.defeatX/Y` рисует вспышки,
+  частицы и искры из атласа; при `stun > 0` вокруг головы искры оглушения.
+- **Баннеры**: `drawBanner` перенесён в нижнюю безопасную зону (см.
+  `docs/events-api.md`), крупные шрифты, полоса остатка времени без строк.
+- **Стрелки**: `radar.ts` дополнен `RadarRectZone`, `RadarCircleZone`,
+  `RadarExclusions`, `applyRadarExclusions` (zero-GC выталкивание из зон с
+  приоритетом точки вне всех зон), `createHudExclusions`, `fillHudExclusions`
+  (панель HUD, верхняя полоса, пауза, гараж/настройки при ширине > 700 и
+  высоте > 500, мини-карта, круглая BOOST-зона), `isInExclusionZone`.
+  `computeRadarArrow(..., exclusions?)` и `Renderer.drawRadarArrow` используют
+  зоны для стрелок к кучам лута, боссу и метке события.
+- **FPS-счётчик**: `Renderer.setShowFps(enabled)`; по умолчанию скрыт; при
+  включении `updateFps` раз в 0.25 с обновляет строку и `drawHud` рисует
+  компактный бокс под панелью HUD. Тумблеры — в Паузе и Настройках (см.
+  `docs/save-api.md`).
+- **Чистые модули**: `radar.ts` и `camera.ts` (`CameraShake`) по-прежнему без
+  DOM и тестируются в node; `level-badge.ts` — браузерный модуль инициализации.

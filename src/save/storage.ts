@@ -99,6 +99,8 @@ function normalizeSettings(raw: unknown): SaveData['settings'] {
     volume: clampNumber(source.volume, 0, 1, 0.8),
     vibration: boolOr(source.vibration, true),
     controlMode,
+    // Совместимость с будущим v3: допускаем также сырой флаг debugHud.
+    showFps: boolOr(source.showFps, boolOr(source.debugHud, false)),
   };
 }
 

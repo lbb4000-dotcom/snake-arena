@@ -261,6 +261,13 @@ describe('World: кампания и блиц', () => {
     boss.contactCooldown = 0;
     expect(boss.hitArmor(world.time, 'contact')).toBe(true);
     world.step(DT);
+    // Этап 7А: victory приходит после 1.2-сек серии взрывов вдоль тела босса.
+    expect(world.campaignPhase).toBe('boss');
+    let guard = 0;
+    while (world.campaignPhase !== 'victory' && guard < 120) {
+      world.step(DT);
+      guard++;
+    }
 
     const records = collect(world.signals);
     expect(world.campaignPhase).toBe('victory');

@@ -25,6 +25,7 @@ describe('Сохранение: схема v2, нормализация и ми�
       volume: 0.8,
       vibration: true,
       controlMode: 'joystick',
+      showFps: false,
     });
     expect(save.campaign).toEqual({ level: 1, complete: false });
     expect(save.stats).toEqual({ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 });
@@ -46,6 +47,7 @@ describe('Сохранение: схема v2, нормализация и ми�
       volume: 0.35,
       vibration: false,
       controlMode: 'follow',
+      showFps: true,
     };
     save.campaign = { level: 4, complete: false };
     save.stats = { kills: 17, bosses: 3, maxLength: 960.5, crystals: 204, runs: 9 };
@@ -82,7 +84,7 @@ describe('Сохранение: схема v2, нормализация и ми�
         selectedFood: 'pizza',
         upgrades: 'max',
         best: 7,
-        settings: { quality: 'cinema', mute: 'yes', volume: 'loud', vibration: 0 },
+        settings: { quality: 'cinema', mute: 'yes', volume: 'loud', vibration: 0, showFps: 'yes' },
         campaign: { level: 'six', complete: 'yes' },
         stats: { kills: 'many', bosses: null, maxLength: 'long', crystals: {}, runs: [] },
         lastRunId: 42,
@@ -101,6 +103,7 @@ describe('Сохранение: схема v2, нормализация и ми�
       volume: 0.8,
       vibration: true,
       controlMode: 'joystick',
+      showFps: false,
     });
     expect(parsed.campaign).toEqual({ level: 1, complete: false });
     expect(parsed.stats).toEqual({ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 });
@@ -216,7 +219,7 @@ describe('Сохранение: схема v2, нормализация и ми�
     expect(parsed.selectedFood).toBe('neon');
     expect(parsed.upgrades).toEqual(v1.upgrades);
     expect(parsed.best).toEqual(v1.best);
-    expect(parsed.settings).toEqual({ ...v1.settings, controlMode: 'joystick' });
+    expect(parsed.settings).toEqual({ ...v1.settings, controlMode: 'joystick', showFps: false });
     expect(parsed.campaign).toEqual(v1.campaign);
     expect(parsed.updatedAt).toBe(v1.updatedAt);
     expect(parsed.stats).toEqual({ kills: 0, bosses: 0, maxLength: 0, crystals: 0, runs: 0 });

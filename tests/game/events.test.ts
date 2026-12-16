@@ -117,26 +117,26 @@ describe('События: расписание, баннер и метки', () 
     expect(kinds).not.toContain('compression');
   });
 
-  it('баннер живёт 2 с, метка держится всё событие', () => {
+  it('баннер живёт 3.5 с (этап 7А), метка держится всё событие', () => {
     const { director } = makeFixture(102);
     director.startEvent('frenzy', 10);
     expect(director.bannerKind).toBe('frenzy');
     expect(director.bannerTitle.length).toBeGreaterThan(0);
     expect(director.bannerSubtitle.length).toBeGreaterThan(0);
-    expect(director.bannerTimer).toBe(2);
+    expect(director.bannerTimer).toBe(3.5);
     expect(director.markerKind).toBe('frenzy');
     expect(director.timeLeft).toBeCloseTo(FRENZY_DURATION, 6);
 
     director.step(1, 11);
-    expect(director.bannerTimer).toBeCloseTo(1, 6);
+    expect(director.bannerTimer).toBeCloseTo(2.5, 6);
     expect(director.isFrenzyActive()).toBe(true);
 
-    director.step(1.1, 12.1);
+    director.step(2.6, 13.6);
     expect(director.bannerTimer).toBe(0);
     expect(director.bannerKind).toBeNull();
     expect(director.markerKind).toBe('frenzy');
 
-    director.step(8, 20.1);
+    director.step(6.5, 20.1);
     expect(director.isFrenzyActive()).toBe(false);
     expect(director.activeKind).toBeNull();
     expect(director.markerKind).toBe('');

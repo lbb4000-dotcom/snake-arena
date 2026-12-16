@@ -5,6 +5,7 @@ export {
   PAUSED_GAIN_FACTOR,
   SIGNAL_SOUND,
   SOUND_KINDS,
+  campaignVictorySound,
 } from './synth';
 export type {
   AudioBufferLike,

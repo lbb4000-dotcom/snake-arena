@@ -2398,3 +2398,106 @@ body {
     animation: none;
   }
 }
+
+/* ===== Этап 7А: экран поражения Кампании и тумблер FPS ===== */
+.campaign-defeat-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+  background:
+    radial-gradient(640px 380px at 50% 10%, rgba(255, 70, 60, 0.28), transparent 62%),
+    rgba(2, 5, 13, 0.82);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  overflow: auto;
+}
+
+.campaign-defeat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(440px, 100%);
+  padding: 20px;
+  border: 1px solid rgba(255, 110, 96, 0.6);
+  border-radius: 18px;
+  background:
+    radial-gradient(480px 240px at 50% -10%, rgba(255, 90, 70, 0.24), transparent 64%),
+    linear-gradient(158deg, #1b0d14 0%, #0a0912 60%, #05070f 100%);
+  box-shadow: 0 0 46px rgba(255, 80, 70, 0.28), inset 0 0 60px rgba(53, 216, 255, 0.04);
+  color: #ffe9e4;
+}
+
+.campaign-defeat-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+}
+
+.campaign-defeat-title {
+  margin: 0;
+  font: 900 28px/1.05 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.08em;
+  color: #ff8a7a;
+}
+
+.campaign-defeat-subtitle {
+  margin: 0;
+  font: 600 13px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #ffd8d2;
+}
+
+.campaign-defeat-summary {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 170, 150, 0.3);
+  border-radius: 12px;
+  background: rgba(255, 120, 100, 0.08);
+  text-align: center;
+  font: 700 14px/1.3 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #ffe58a;
+}
+
+.campaign-defeat-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.campaign-defeat-button {
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 150, 130, 0.4);
+  border-radius: 12px;
+  background: rgba(10, 16, 30, 0.78);
+  color: #ffe9e4;
+  font: 700 13px/1.15 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.campaign-defeat-button-primary {
+  border-color: rgba(255, 213, 94, 0.65);
+  background: rgba(86, 62, 8, 0.6);
+  color: #ffe58a;
+}
+
+.campaign-defeat-button:hover,
+.campaign-defeat-button:focus-visible {
+  border-color: #ffd24a;
+  outline: none;
+}
+
+.pause-debug-row {
+  margin-top: 8px;
+}
+
+@media (max-width: 420px) {
+  .campaign-defeat-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

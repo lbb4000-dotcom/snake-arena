@@ -5,6 +5,10 @@ import type { Boss } from '../../src/game/boss';
 import { BOSS_ID_BASE } from '../../src/game/boss';
 import { BOSS_DEFINITIONS } from '../../src/game/bosses';
 import {
+  BOSS_DEFEAT_BURSTS,
+} from '../../src/game/boss';
+import {
+  CAMPAIGN_BANNER_DURATION,
   CAMPAIGN_BOSS_ENTRY_INVULN,
   CAMPAIGN_COIN_REWARD,
   CAMPAIGN_LEVEL_COUNT,
@@ -63,7 +67,10 @@ function activeBoss(world: World): Boss {
   return boss;
 }
 
-/** Снимает последнюю броню босса и ждёт победу в том же шаге. */
+/**
+ * Снимает последнюю броню босса и ждёт победу после 1.2-сек серии взрывов
+ * (этап 7А): victory наступает не в том же шаге, а через BOSS_DEFEAT_DURATION.
+ */
 function defeatBoss(world: World): Boss {
   const boss = activeBoss(world);
   boss.armor = 1;
@@ -72,6 +79,15 @@ function defeatBoss(world: World): Boss {
   boss.invulnUntil = 0;
   expect(boss.hitArmor(world.time, 'contact')).toBe(true);
   world.step(DT);
+  expect(boss.defeated).toBe(true);
+  expect(world.campaignPhase).toBe('boss');
+  expect(boss.defeatTimer).toBeGreaterThan(0);
+  expect(boss.defeatBursts).toBe(1);
+  const steps = advanceUntil(world, () => world.campaignPhase === 'victory', 120);
+  expect(steps).toBeGreaterThanOrEqual(70);
+  expect(steps).toBeLessThanOrEqual(73);
+  expect(boss.defeatBursts).toBe(BOSS_DEFEAT_BURSTS);
+  expect(boss.defeatTimer).toBe(0);
   expect(world.campaignPhase).toBe('victory');
   return boss;
 }
@@ -170,7 +186,7 @@ describe('Кампания: сирена и появление босса', () =
     expect(world.campaignPhase).toBe('siren');
     expect(world.sirenTimer).toBe(CAMPAIGN_SIREN_DURATION);
     expect(world.campaignState.bannerTitle).toBe(CAMPAIGN_SIREN_TITLE);
-    expect(world.campaignState.bannerTimer).toBe(2);
+    expect(world.campaignState.bannerTimer).toBe(CAMPAIGN_BANNER_DURATION);
     expect(world.player.invulnUntil).toBeGreaterThan(world.time);
     expect(world.massProgress).toBe(1);
     expect(world.actors.length).toBe(1);

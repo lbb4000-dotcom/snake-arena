@@ -98,6 +98,13 @@ function campaignVictory(): World {
   boss.invulnUntil = 0;
   expect(boss.hitArmor(world.time, 'contact')).toBe(true);
   world.step(DT);
+  // Этап 7А: до победы идёт 1.2-сек серия взрывов вдоль тела босса.
+  expect(world.campaignPhase).toBe('boss');
+  let guard = 0;
+  while (world.campaignPhase !== 'victory' && guard < 120) {
+    world.step(DT);
+    guard++;
+  }
   expect(world.campaignPhase).toBe('victory');
   return world;
 }

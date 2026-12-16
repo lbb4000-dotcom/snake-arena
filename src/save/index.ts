@@ -56,7 +56,7 @@ export {
   unlockSkin,
 } from './skins';
 export { foodSetIds, selectFood } from './food';
-export { setControlMode, setMute, setQuality, setVibration, setVolume } from './settings';
+export { setControlMode, setMute, setQuality, setShowFps, setVibration, setVolume } from './settings';
 export { creatorStats, recordRun } from './progress';
 export type { CreatorStats, RunSummary, RunSummaryMode } from './progress';
 export { PERSIST_INTERVAL_MS, SaveSession } from './session';

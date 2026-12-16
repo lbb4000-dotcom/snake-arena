@@ -49,7 +49,8 @@ export const TREASURE_DURATION = 180;
 export const EVENT_FIRST_DELAY = 45;
 export const EVENT_INTERVAL_MIN = 45;
 export const EVENT_INTERVAL_MAX = 60;
-export const BANNER_DURATION = 2;
+/** Показ баннера события в нижней безопасной зоне, секунды (этап 7А). */
+export const BANNER_DURATION = 3.5;
 
 export const METEOR_COUNT = 60;
 export const METEOR_DURATION = 6;
@@ -90,23 +91,66 @@ export const EVENT_WEIGHT_CHEST_TREASURE = 50;
 const TAU = Math.PI * 2;
 const WRAP_ANGLE_BUFFER_SIZE = 2048;
 const CHEST_REWARD_TITLE = 'Сундук открыт!';
-const CHEST_REWARD_SUBTITLE = '+300 очков, 30 монет и случайное зелье';
 
-const BANNER_TITLES: Readonly<Record<EventKind, string>> = {
-  meteor: 'Метеоритный дождь!',
-  chest: 'Сундук!',
-  bounty: 'Охота за головой!',
-  frenzy: 'Безумная лихорадка!',
-  compression: 'Королевское сжатие!',
+/** Живая фраза баннера события: заголовок и подпись. */
+export interface EventPhrase {
+  readonly title: string;
+  readonly subtitle: string;
+}
+
+/** 3–4 живые фразы на каждое событие (ротация детерминирована). */
+export const EVENT_PHRASES: Readonly<Record<EventKind, readonly EventPhrase[]>> = {
+  meteor: [
+    { title: 'Метеоритный дождь!', subtitle: 'Кристаллы падают в отмеченный сектор' },
+    { title: 'Небо горит!', subtitle: 'Кристаллы сыплются в отмеченный сектор — успейте' },
+    { title: 'Звёздный ливень!', subtitle: 'Держитесь ближе к метке: сектор ×35°' },
+    { title: 'Кристаллопад!', subtitle: 'Метеоры несут кристаллы в отмеченный сектор' },
+  ],
+  chest: [
+    { title: 'Сундук!', subtitle: 'Удерживайтесь в круге 2.5 с или обвейте сундук телом' },
+    { title: 'Сюрприз на арене!', subtitle: '2.5 с в круге — и сундук ваш' },
+    { title: 'Заветный ящик!', subtitle: 'Обвейте сундук телом, чтобы открыть его вдвое быстрее' },
+    { title: 'Лут-сундук!', subtitle: 'Не отпускайте круг 2.5 с — внутри 300 очков и зелье' },
+  ],
+  bounty: [
+    { title: 'Охота за головой!', subtitle: 'Самый жирный бот: награда ×3 за убийство, 20 с' },
+    { title: 'Награда за голову!', subtitle: 'Цель отмечена короной: ×3 очков за 20 с' },
+    { title: 'Охота объявлена!', subtitle: 'Догоните цель с короной — убийство даст ×3' },
+    { title: 'Жирная цель!', subtitle: 'Самый крупный бот в прицеле: 20 с на охоту' },
+  ],
+  frenzy: [
+    { title: 'Безумная лихорадка!', subtitle: 'Бесплатный буст и ×2 пополнение лута, 10 с' },
+    { title: 'Дикий буст!', subtitle: '10 с бесплатного ускорения без траты энергии' },
+    { title: 'Лихорадка!', subtitle: 'Жмите BOOST без энергии — лут сыплется вдвое чаще' },
+    { title: 'Разгон на максимум!', subtitle: '10 с свободы: буст бесплатный, лута ×2' },
+  ],
+  compression: [
+    { title: 'Королевское сжатие!', subtitle: 'Арена сжимается 20 с, оставайтесь внутри' },
+    { title: 'Арена сжимается!', subtitle: '20 с — и безопасное кольцо станет меньше' },
+    { title: 'Сжатие!', subtitle: 'Держитесь в центре: граница арены наступает' },
+    { title: 'Пора домой!', subtitle: 'Кольцо сужается 20 с — не останьтесь за границей' },
+  ],
 };
 
-const BANNER_SUBTITLES: Readonly<Record<EventKind, string>> = {
-  meteor: 'Кристаллы падают в отмеченный сектор',
-  chest: 'Удерживайтесь в круге 2.5 с или обвейте сундук телом',
-  bounty: 'Самый жирный бот: награда ×3 за убийство, 20 с',
-  frenzy: 'Бесплатный буст и ×2 пополнение лута, 10 с',
-  compression: 'Арена сжимается 20 с, оставайтесь внутри',
-};
+/** Подписи награды за сундук (заголовок остаётся «Сундук открыт!»). */
+export const CHEST_REWARD_SUBTITLES: readonly string[] = [
+  '+300 очков, 30 монет и случайное зелье',
+  '+300 очков, 30 монет и сюрприз-зелье в подарок',
+  '+300 очков, 30 монет и бонусный эликсир',
+];
+
+/** Детерминированный выбор фразы события по номеру показа. */
+export function eventPhraseAt(kind: EventKind, index: number): EventPhrase {
+  const phrases = EVENT_PHRASES[kind];
+  const safe = Number.isFinite(index) && index > 0 ? Math.trunc(index) : 0;
+  return phrases[safe % phrases.length] as EventPhrase;
+}
+
+/** Детерминированный выбор подписи награды сундука. */
+export function chestRewardSubtitleAt(index: number): string {
+  const safe = Number.isFinite(index) && index > 0 ? Math.trunc(index) : 0;
+  return CHEST_REWARD_SUBTITLES[safe % CHEST_REWARD_SUBTITLES.length] as string;
+}
 
 export class EventDirector {
   private readonly rng: Rng;
@@ -126,6 +170,8 @@ export class EventDirector {
   private bannerTitleValue = '';
   private bannerSubtitleValue = '';
   private bannerKindValue: EventKind | null = null;
+  /** Счётчик показов для детерминированной ротации живых фраз. */
+  private phraseSerialValue = 0;
 
   private markerXValue = 0;
   private markerYValue = 0;
@@ -214,6 +260,7 @@ export class EventDirector {
     this.bannerTitleValue = '';
     this.bannerSubtitleValue = '';
     this.bannerKindValue = null;
+    this.phraseSerialValue = 0;
     this.markerXValue = 0;
     this.markerYValue = 0;
     this.markerKindValue = '';
@@ -501,9 +548,11 @@ export class EventDirector {
     this.currentEvent = kind;
     this.lastEventKind = kind;
     this.eventTimer = 0;
+    const phrase = eventPhraseAt(kind, this.phraseSerialValue);
+    this.phraseSerialValue++;
     this.bannerKindValue = kind;
-    this.bannerTitleValue = BANNER_TITLES[kind];
-    this.bannerSubtitleValue = BANNER_SUBTITLES[kind];
+    this.bannerTitleValue = phrase.title;
+    this.bannerSubtitleValue = phrase.subtitle;
     this.bannerTimerValue = BANNER_DURATION;
     this.markerKindValue = kind;
 
@@ -671,7 +720,8 @@ export class EventDirector {
 
     this.bannerKindValue = 'chest';
     this.bannerTitleValue = CHEST_REWARD_TITLE;
-    this.bannerSubtitleValue = CHEST_REWARD_SUBTITLE;
+    this.bannerSubtitleValue = chestRewardSubtitleAt(this.phraseSerialValue);
+    this.phraseSerialValue++;
     this.bannerTimerValue = BANNER_DURATION;
     this.finishEvent();
   }

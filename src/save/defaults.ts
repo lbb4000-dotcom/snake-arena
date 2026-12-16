@@ -32,6 +32,7 @@ export function createDefaultSave(): SaveData {
       volume: 0.8,
       vibration: true,
       controlMode: DEFAULT_CONTROL_MODE,
+      showFps: false,
     },
     campaign: { level: 1, complete: false },
     stats: createEmptyStats(),

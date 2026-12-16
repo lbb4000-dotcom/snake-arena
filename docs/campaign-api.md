@@ -217,3 +217,35 @@ world.restartLevel();   // полный сброс текущего уровня
   баннеры, фанфары, полосы брони, лучи телеграфа, миникарта.
 - Звук сирены/фанфар, вибрация, пауза, скины, гараж, апгрейды, `activeSeason`.
 - Capacitor и сборка APK.
+
+## Этап 7А — потеря уровня, фразы Кампании, задержка победы и экран поражения
+
+- `CAMPAIGN_BANNER_DURATION = 3.5` (было 2). Заголовки прежние
+  (`CAMPAIGN_SIREN_TITLE`, `CAMPAIGN_VICTORY_TITLE`, `CAMPAIGN_DEFEAT_TITLE`,
+  `CAMPAIGN_COMPLETE_TITLE`), подписи ротируются массивами по 4 фразы:
+  `CAMPAIGN_SIREN_SUBTITLES`, `CAMPAIGN_VICTORY_SUBTITLES`,
+  `CAMPAIGN_DEFEAT_SUBTITLES`, `CAMPAIGN_COMPLETE_SUBTITLES`;
+  `campaignPhraseAt(list, index)` и внутренний `phraseSerialValue`
+  (сброс в `startCampaign`) дают детерминированную ротацию.
+- **Потеря уровня**: смерть игрока в фазе `boss` при `lives > 0` вызывает
+  `lengthAfterLevelLoss` (длина = порог текущего уровня − 1 → ровно на один
+  уровень ниже, Ур. 1 не меняется), `syncEvolution()` возвращает толщину,
+  роняет 8–10 кристаллов массы 2 у центра, ставит
+  `levelLossFlashTimer = 1.8 с`/`levelLossFlashSerial++`; число кристаллов в
+  `ImpactVisualState.levelLossDropCount`. `respawnCampaignPlayer(invuln, startLength)`
+  возрождает с новой длиной. В `collect` и при `lives = 0` уровень не теряется.
+- **Победа после серии взрывов**: `updateCampaignVictory()` ждёт
+  `boss.defeatTimer === 0` — переход `boss → victory` происходит через
+  `BOSS_DEFEAT_DURATION = 1.2 с` после снятия последней брони (8 взрывов вдоль
+  тела, см. `docs/bosses-api.md`); награда +500/+100 и сигнал `victory` — в
+  момент перехода.
+- **Звук победы**: `campaignVictorySound(level)` возвращает `'victory'` для
+  уровней 1..5 и `'fanfare'` для 6-го; `app.ts` в кампании проигрывает
+  `campaignVictorySound(value)` для сигнала `victory` фазы `victory` и не
+  дублирует звук при переходе в `complete`.
+- **Экран поражения**: `CampaignDefeatOverlay` (`src/ui/campaign-defeat.ts`,
+  стили `.campaign-defeat-*`) показывает «ПОРАЖЕНИЕ», сводку (уровень, очки,
+  убийства) и кнопки «Ещё раз», «В Гараж» (рядом с «Ещё раз»), «В меню».
+  `app.ts` открывает оверлей при `phase === 'defeat'`; «В Гараж» закрывает
+  поражение, выходит в меню и открывает гараж; «Ещё раз» — `restartLevel`
+  (через `restartCurrentMode`), «В меню» — `goToMenu`.

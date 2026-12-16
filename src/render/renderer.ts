@@ -11,8 +11,18 @@ import type { Boss } from '../game/boss';
 import type { HudState } from '../game/visual';
 import type { EventKind } from '../game/events';
 import type { LootItem } from '../game/loot';
+import { badgeRelationFor } from '../game/evolution';
+import {
+  CAMERA_SHAKE_AMPLITUDE,
+  CAMERA_SHAKE_DURATION,
+  IMPACT_TEXT_LEVEL_LOSS,
+  LEVEL_LOSS_FLASH_DURATION,
+  impactText,
+} from '../game/impact';
+import { BOSS_DEFEAT_DURATION, BOSS_DEFEAT_INTERVAL, BOSS_DEFEAT_BURSTS } from '../game/boss';
 import { DEFAULT_SKIN_ID, SKINS, skinIndex } from '../game/skins';
 import { activeSeason } from '../seasons/config';
+import { CameraShake } from './camera';
 import type { Camera, CameraBounds, CameraPoint } from './camera';
 import type { AutoFpsGovernor, QualityPreset } from './quality';
 import type { AtlasSprite, BossSprites, SkinSprites, SpriteAtlas } from './atlas';
@@ -25,10 +35,19 @@ import {
   RADAR_MAX_HEAPS,
   RADAR_EDGE_MARGIN,
   computeRadarArrow,
+  createHudExclusions,
   createRadarArrow,
   createRadarHeap,
+  fillHudExclusions,
 } from './radar';
-import type { RadarArrow, RadarHeap } from './radar';
+import type { MutableRadarExclusions, RadarArrow, RadarHeap } from './radar';
+import {
+  BADGE_RELATION_NEUTRAL,
+  BADGE_RELATION_PLAYER,
+  BADGE_RELATION_PREDATOR,
+  BADGE_RELATION_PREY,
+  LevelBadgeCache,
+} from './level-badge';
 import {
   armorSegmentCount,
   formatArmor,
@@ -39,8 +58,6 @@ import {
   formatMode,
   formatScore,
   formatTimer,
-  strengthRelation,
-  strengthValue,
 } from './hud-format';
 import { bossVisual, bossVisualIndex, eventVisual } from './visual-descriptors';
 import { bodySegmentStep, isCircleVisible, isPointVisible } from './lod';
@@ -112,6 +129,14 @@ export class Renderer {
   private readonly bounds: CameraBounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   private readonly point: { x: number; y: number } = { x: 0, y: 0 };
   private readonly screenPoint: CameraPoint = { x: 0, y: 0 };
+  private readonly badgeCache = new LevelBadgeCache();
+  private readonly shake = new CameraShake();
+  private readonly exclusions: MutableRadarExclusions = createHudExclusions();
+  private lastBossImpactSerial = 0;
+  private showFps = false;
+  private fpsText = '';
+  private fpsSampleMs = 0;
+  private fpsSampleFrames = 0;
 
   private cssWidth = 1;
   private cssHeight = 1;
@@ -178,6 +203,16 @@ export class Renderer {
     this.followCamera = Boolean(enabled);
   }
 
+  /** Тумблер FPS-счётчика (этап 7А, по умолчанию скрыт). */
+  setShowFps(enabled: boolean): void {
+    this.showFps = Boolean(enabled);
+    if (!this.showFps) {
+      this.fpsText = '';
+      this.fpsSampleMs = 0;
+      this.fpsSampleFrames = 0;
+    }
+  }
+
   /** Смена пресета качества из настроек: governor, сезонные частицы, размер. */
   setPreset(preset: QualityPreset): void {
     this.governor.setPreset(preset);
@@ -222,6 +257,15 @@ export class Renderer {
     );
     if (this.followCamera) this.camera.snapTo(player.snake.x, player.snake.y);
     this.camera.getVisibleBounds(this.bounds);
+    const impactState = world.impactVisualState;
+    if (impactState.bossImpactSerial !== this.lastBossImpactSerial) {
+      this.lastBossImpactSerial = impactState.bossImpactSerial;
+      if (impactState.bossImpactSerial > 0) {
+        this.shake.trigger(CAMERA_SHAKE_DURATION, CAMERA_SHAKE_AMPLITUDE);
+      }
+    }
+    this.shake.update(dt, totalTime);
+    this.updateFps(dt);
     this.updateParticles(dt);
     this.seasonal.update(
       dt,
@@ -269,7 +313,9 @@ export class Renderer {
 
     ctx.setTransform(pixel, 0, 0, pixel, 0, 0);
     this.seasonal.draw(ctx, this.atlas, totalTime);
-    this.drawStrengthLabels(ctx, world);
+    this.drawImpactPopups(ctx, world);
+    this.drawLevelBadges(ctx, world);
+    this.drawLevelLossFlash(ctx, world);
     this.drawRadar(ctx, world, totalTime);
     drawMinimap(
       ctx,
@@ -291,9 +337,26 @@ export class Renderer {
   private setWorldTransform(ctx: CanvasRenderingContext2D): void {
     const zoom = this.camera.zoom;
     const scale = this.pixelScale * zoom;
-    const tx = this.pixelScale * (this.cssWidth * 0.5 - this.camera.x * zoom);
-    const ty = this.pixelScale * (this.cssHeight * 0.5 - this.camera.y * zoom);
+    const tx =
+      this.pixelScale * (this.cssWidth * 0.5 - this.camera.x * zoom) +
+      this.shake.offsetX * this.pixelScale;
+    const ty =
+      this.pixelScale * (this.cssHeight * 0.5 - this.camera.y * zoom) +
+      this.shake.offsetY * this.pixelScale;
     ctx.setTransform(scale, 0, 0, scale, tx, ty);
+  }
+
+  private updateFps(dt: number): void {
+    if (!this.showFps) return;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    this.fpsSampleMs += dt * 1000;
+    this.fpsSampleFrames++;
+    if (this.fpsSampleMs >= 250) {
+      const fps = (this.fpsSampleFrames * 1000) / this.fpsSampleMs;
+      this.fpsText = `FPS ${Math.round(fps)}`;
+      this.fpsSampleMs = 0;
+      this.fpsSampleFrames = 0;
+    }
   }
 
   private drawArenaBorder(ctx: CanvasRenderingContext2D, world: World, time: number): void {
@@ -637,6 +700,12 @@ export class Renderer {
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    if (actor.level >= 2) {
+      // Визуальный ореол эволюции: растёт с уровнем и толщиной, только drawImage.
+      const auraSize = thickness * (3.4 + 0.22 * actor.level + 0.18 * Math.sin(time * 2.2 + actor.snake.id));
+      const auraAlpha = Math.min(0.5, 0.14 + 0.04 * actor.level);
+      this.drawSprite(ctx, sprites.glow, headX, headY, auraSize, auraSize, 0, auraAlpha);
+    }
     const glowSize = thickness * (3.2 + 0.35 * Math.sin(time * 3.2 + actor.snake.id));
     this.drawSprite(ctx, sprites.glow, headX, headY, glowSize, glowSize, 0, 0.55);
     ctx.restore();
@@ -695,16 +764,42 @@ export class Renderer {
 
   private drawBoss(ctx: CanvasRenderingContext2D, world: World, time: number): void {
     const visual = world.bossVisualState;
-    if (!visual.active || visual.kind === '') return;
+    if (visual.kind === '') return;
+    const defeatActive = visual.defeatTimer > 0;
+    if (!visual.active && !defeatActive) return;
     const boss = world.boss;
     if (boss === null) return;
     const descriptor = bossVisual(visual.kind);
     const spriteIndex = bossVisualIndex(visual.kind);
     const sprites = this.atlas.bosses[spriteIndex];
     if (sprites === undefined) return;
-    this.drawBossBody(ctx, boss, sprites, descriptor.scale, descriptor.alpha, time);
-    this.drawBossArmor(ctx, visual.x, visual.y, visual.angle, visual.armor, visual.maxArmor, visual.invulnUntil > world.time, time);
-    if (this.seasonal.hatsEnabled && this.seasonal.particleCount > 0) {
+    const alpha = defeatActive
+      ? Math.max(0.25, descriptor.alpha * (visual.defeatTimer / BOSS_DEFEAT_DURATION))
+      : descriptor.alpha;
+    this.drawBossBody(ctx, boss, sprites, descriptor.scale, alpha, time);
+    if (visual.active) {
+      this.drawBossArmor(ctx, visual.x, visual.y, visual.angle, visual.armor, visual.maxArmor, visual.invulnUntil > world.time, time);
+      if (visual.stun > 0) {
+        const radius = boss.snake.thickness * 0.95;
+        for (let i = 0; i < 3; i++) {
+          const a = time * 5 + i * 2.094;
+          this.drawSprite(
+            ctx,
+            this.atlas.effects.spark,
+            visual.x + Math.cos(a) * radius,
+            visual.y + Math.sin(a) * radius,
+            28,
+            28,
+            a,
+            0.85,
+          );
+        }
+      }
+    }
+    if (defeatActive) {
+      this.drawBossDefeatExplosions(ctx, boss, visual.defeatElapsed, visual.defeatBursts);
+    }
+    if (this.seasonal.hatsEnabled && this.seasonal.particleCount > 0 && visual.active) {
       this.drawSprite(
         ctx,
         this.atlas.seasonal.santaHat,
@@ -717,6 +812,27 @@ export class Renderer {
       );
     }
     this.stats.drawnBosses = 1;
+  }
+
+  /** 1.2-сек серия взрывов вдоль тела босса (пул спрайтов атласа, без аллокаций). */
+  private drawBossDefeatExplosions(
+    ctx: CanvasRenderingContext2D,
+    boss: Boss,
+    elapsed: number,
+    bursts: number,
+  ): void {
+    const count = Math.min(BOSS_DEFEAT_BURSTS, bursts);
+    for (let i = 0; i < count; i++) {
+      const age = elapsed - i * BOSS_DEFEAT_INTERVAL;
+      if (age < 0 || age > 0.45) continue;
+      const k = age / 0.45;
+      const x = boss.defeatX[i] ?? 0;
+      const y = boss.defeatY[i] ?? 0;
+      const size = 46 + 86 * k;
+      this.drawSprite(ctx, this.atlas.flash, x, y, size, size, 0, (1 - k) * 0.85);
+      this.drawSprite(ctx, this.atlas.particle, x, y, size * 1.2, size * 1.2, i + k * 3, (1 - k) * 0.55);
+      this.drawSprite(ctx, this.atlas.effects.spark, x, y, 36, 36, k * 4, (1 - k) * 0.9);
+    }
   }
 
   private drawBossBody(
@@ -930,39 +1046,98 @@ export class Renderer {
 
   private drawRadar(ctx: CanvasRenderingContext2D, world: World, time: number): void {
     const event = world.eventVisualState;
-    if (!event.lootRadar || this.heapCount === 0) return;
+    const boss = world.bossVisualState;
+    const hasBossArrow = boss.active;
+    const hasEventArrow = event.markerKind !== '';
+    if (!event.lootRadar && !hasBossArrow && !hasEventArrow) return;
     const player = world.player;
+    fillHudExclusions(this.exclusions, this.cssWidth, this.cssHeight, world.mode === 'campaign');
     this.camera.worldToScreen(player.snake.x, player.snake.y, this.screenPoint);
     const playerScreenX = this.screenPoint.x;
     const playerScreenY = this.screenPoint.y;
-    for (let i = 0; i < this.heapCount; i++) {
-      const heap = this.heaps[i];
-      if (heap === undefined) continue;
-      this.camera.worldToScreen(heap.x, heap.y, this.screenPoint);
-      computeRadarArrow(
+    if (event.lootRadar) {
+      for (let i = 0; i < this.heapCount; i++) {
+        const heap = this.heaps[i];
+        if (heap === undefined) continue;
+        this.camera.worldToScreen(heap.x, heap.y, this.screenPoint);
+        this.drawRadarArrow(
+          ctx,
+          playerScreenX,
+          playerScreenY,
+          this.screenPoint.x,
+          this.screenPoint.y,
+          time,
+          i,
+          34,
+        );
+      }
+    }
+    if (hasBossArrow) {
+      this.camera.worldToScreen(boss.x, boss.y, this.screenPoint);
+      this.drawRadarArrow(
+        ctx,
         playerScreenX,
         playerScreenY,
         this.screenPoint.x,
         this.screenPoint.y,
-        this.cssWidth,
-        this.cssHeight,
-        RADAR_EDGE_MARGIN,
-        this.arrow,
+        time,
+        0.5,
+        40,
       );
-      if (this.arrow.onScreen) continue;
-      const pulse = 0.78 + 0.22 * Math.sin(time * 5 + i);
-      this.drawSprite(
-        ctx,
-        this.atlas.effects.arrow,
-        this.arrow.x,
-        this.arrow.y,
-        34,
-        34,
-        this.arrow.angle,
-        pulse,
-      );
-      this.stats.radarArrows++;
     }
+    if (hasEventArrow) {
+      this.camera.worldToScreen(event.markerX, event.markerY, this.screenPoint);
+      this.drawRadarArrow(
+        ctx,
+        playerScreenX,
+        playerScreenY,
+        this.screenPoint.x,
+        this.screenPoint.y,
+        time,
+        1.3,
+        34,
+      );
+    }
+  }
+
+  /**
+   * Стрелка-указатель к цели (куча лута, босс или метка события). Позиция
+   * отсекается от запретных зон HUD (BOOST, пауза, верхние панели, мини-карта).
+   */
+  private drawRadarArrow(
+    ctx: CanvasRenderingContext2D,
+    playerScreenX: number,
+    playerScreenY: number,
+    targetScreenX: number,
+    targetScreenY: number,
+    time: number,
+    seed: number,
+    size: number,
+  ): void {
+    computeRadarArrow(
+      playerScreenX,
+      playerScreenY,
+      targetScreenX,
+      targetScreenY,
+      this.cssWidth,
+      this.cssHeight,
+      RADAR_EDGE_MARGIN,
+      this.arrow,
+      this.exclusions,
+    );
+    if (this.arrow.onScreen) return;
+    const pulse = 0.78 + 0.22 * Math.sin(time * 5 + seed);
+    this.drawSprite(
+      ctx,
+      this.atlas.effects.arrow,
+      this.arrow.x,
+      this.arrow.y,
+      size,
+      size,
+      this.arrow.angle,
+      pulse,
+    );
+    this.stats.radarArrows++;
   }
 
   private drawSprite(
@@ -1010,14 +1185,14 @@ export class Renderer {
   }
 
   /**
-   * Числовое обозначение силы (длины) у голов всех живых змеек. Цвет:
-   * золотой — игрок, красный — сильнее игрока, зелёный — слабее, голубой —
-   * равный. Рисуется в экранных координатах, чтобы число читалось при любом
-   * масштабе камеры.
+   * Компактный бейдж «Ур. N» над видимыми головами змей (этап 7А).
+   * Цвет: золотой — игрок, зелёный — добыча (player.level ≥ bot.level + 2),
+   * красный — опасный хищник (bot.level ≥ player.level + 2), голубой — нейтральный.
+   * Спрайты уровней закэшированы в LevelBadgeCache, в кадре только drawImage.
    */
-  private drawStrengthLabels(ctx: CanvasRenderingContext2D, world: World): void {
+  private drawLevelBadges(ctx: CanvasRenderingContext2D, world: World): void {
     const actors = world.actors;
-    const playerLength = world.player.snake.length;
+    const playerLevel = world.player.level;
     for (let i = 0; i < actors.length; i++) {
       const actor = actors[i] as Actor;
       if (!actor.alive) continue;
@@ -1025,43 +1200,77 @@ export class Renderer {
       this.camera.worldToScreen(snake.x, snake.y, this.screenPoint);
       const x = this.screenPoint.x;
       const y = this.screenPoint.y;
-      if (x < -40 || x > this.cssWidth + 40 || y < -40 || y > this.cssHeight + 40) continue;
-      const label = String(strengthValue(snake.length));
-      const relation = strengthRelation(snake.length, playerLength, actor.isPlayer);
-      let fill = 'rgba(10, 20, 36, 0.88)';
-      let border = '#9fe7ff';
-      let color = '#e6f7ff';
-      if (relation === 'player') {
-        fill = 'rgba(46, 32, 4, 0.9)';
-        border = '#ffe58a';
-        color = '#fff3b0';
-      } else if (relation === 'stronger') {
-        fill = 'rgba(54, 8, 14, 0.9)';
-        border = '#ff7a6a';
-        color = '#ffd0c8';
-      } else if (relation === 'weaker') {
-        fill = 'rgba(4, 38, 30, 0.88)';
-        border = '#58ffc2';
-        color = '#b6ffe6';
+      if (x < -60 || x > this.cssWidth + 60 || y < -60 || y > this.cssHeight + 60) continue;
+      let relation = BADGE_RELATION_NEUTRAL;
+      if (actor.isPlayer) {
+        relation = BADGE_RELATION_PLAYER;
+      } else {
+        const chain = badgeRelationFor(playerLevel, actor.level, false);
+        if (chain === 'prey') relation = BADGE_RELATION_PREY;
+        else if (chain === 'predator') relation = BADGE_RELATION_PREDATOR;
       }
-      const badgeW = Math.max(30, label.length * 8 + 12);
-      const badgeH = 16;
-      const offset = snake.headRadius * this.camera.zoom + 10;
-      const bx = Math.round(x - badgeW * 0.5);
-      const by = Math.round(y - offset - badgeH);
-      ctx.globalAlpha = 1;
+      const offset = snake.headRadius * this.camera.zoom + 22;
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = fill;
-      ctx.fillRect(bx, by, badgeW, badgeH);
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx + 0.5, by + 0.5, badgeW - 1, badgeH - 1);
-      ctx.font = '700 11px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = color;
-      ctx.fillText(label, x, by + badgeH * 0.5 + 0.5);
+      this.badgeCache.draw(ctx, actor.level, relation, x, y - offset, 1);
     }
+  }
+
+  /** Всплывающие боевые тексты снятия брони (мировые координаты → экран). */
+  private drawImpactPopups(ctx: CanvasRenderingContext2D, world: World): void {
+    const state = world.impactVisualState;
+    if (state.popupCount === 0) return;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(8, 6, 12, 0.88)';
+    for (let i = 0; i < state.popupCount; i++) {
+      const popup = state.popups[i];
+      if (popup === undefined) continue;
+      const text = impactText(popup.code);
+      if (text === '') continue;
+      this.camera.worldToScreen(popup.x, popup.y, this.screenPoint);
+      const k = popup.life > 0 ? Math.max(0, Math.min(1, popup.age / popup.life)) : 1;
+      const alpha = Math.max(0, Math.min(1, (1 - k) * 1.6));
+      if (alpha <= 0) continue;
+      const sx = this.screenPoint.x;
+      const sy = this.screenPoint.y - 34 - k * 48;
+      ctx.globalAlpha = alpha;
+      ctx.strokeText(text, sx, sy);
+      ctx.fillStyle = popup.code === 1 ? '#ffd24a' : '#ff9a6a';
+      ctx.fillText(text, sx, sy);
+    }
+    ctx.restore();
+  }
+
+  /** Крупная вспышка «-1 УРОВЕНЬ!» при потере уровня в Кампании (~1.8 с). */
+  private drawLevelLossFlash(ctx: CanvasRenderingContext2D, world: World): void {
+    const timer = world.impactVisualState.levelLossFlashTimer;
+    if (timer <= 0) return;
+    const k = Math.max(0, Math.min(1, timer / LEVEL_LOSS_FLASH_DURATION));
+    const alpha = Math.max(0, Math.min(1, Math.min(1, k * 4) * Math.min(1, (1 - k) * 6 + 0.25)));
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.16;
+    ctx.fillStyle = '#ff3024';
+    ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const pop = 1 + (1 - k) * 0.12;
+    ctx.translate(this.cssWidth * 0.5, this.cssHeight * 0.42);
+    ctx.scale(pop, pop);
+    ctx.font =
+      this.cssWidth < 600
+        ? '900 34px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+        : '900 54px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#2a0505';
+    ctx.strokeText(IMPACT_TEXT_LEVEL_LOSS, 0, 0);
+    ctx.fillStyle = '#ffe58a';
+    ctx.fillText(IMPACT_TEXT_LEVEL_LOSS, 0, 0);
+    ctx.restore();
   }
 
   private updateHud(world: World, dt: number): void {
@@ -1171,6 +1380,20 @@ export class Renderer {
       ctx.fillStyle = '#ff9a9a';
       ctx.fillText(this.hudLives, panelX + panelW - 12, panelY + 116);
       ctx.textAlign = 'left';
+    }
+
+    if (this.showFps) {
+      const fx = panelX;
+      const fy = panelY + panelH + 8;
+      ctx.fillStyle = 'rgba(4, 10, 22, 0.72)';
+      ctx.fillRect(fx, fy, 96, 22);
+      ctx.strokeStyle = 'rgba(53, 216, 255, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(fx + 0.5, fy + 0.5, 95, 21);
+      ctx.textAlign = 'left';
+      ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.fillStyle = '#9fe7ff';
+      ctx.fillText(this.fpsText === '' ? 'FPS …' : this.fpsText, fx + 10, fy + 12);
     }
 
     const narrow = this.cssWidth < 600;
@@ -1294,34 +1517,49 @@ export class Renderer {
     }
     if (title === '' || timer <= 0) return;
     const alpha = Math.min(1, timer / 0.35);
-    const width = Math.min(620, this.cssWidth - 24);
-    const height = 78;
-    const x = this.cssWidth * 0.5 - width * 0.5;
-    const y = this.cssWidth < 600 ? 20 : 96;
+    const height = 88;
+    let width: number;
+    let x: number;
+    let y: number;
+    if (this.cssHeight < 560 && this.cssWidth >= 560) {
+      // Ландшафт смартфона: нижняя зона слева от BOOST, не закрывая центр.
+      const reserve = 150;
+      width = Math.min(620, this.cssWidth - reserve - 24);
+      x = 12 + Math.max(0, (this.cssWidth - reserve - 24 - width) * 0.5);
+      y = this.cssHeight - 12 - height;
+    } else {
+      // Портрет/десктоп: нижняя безопасная зона над BOOST-кнопкой.
+      width = Math.min(620, this.cssWidth - 24);
+      x = this.cssWidth * 0.5 - width * 0.5;
+      y = Math.max(90, this.cssHeight - 140 - height);
+    }
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    ctx.fillStyle = 'rgba(4, 10, 22, 0.82)';
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(4, 10, 22, 0.88)';
     ctx.fillRect(x, y, width, height);
-    ctx.strokeStyle = 'rgba(255, 210, 74, 0.38)';
+    ctx.strokeStyle = 'rgba(255, 210, 74, 0.55)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(x + 0.75, y + 0.75, width - 1.5, height - 1.5);
     if (kind !== null) {
       const icon = this.eventIcon(kind);
       if (icon !== null) {
-        this.drawSprite(ctx, icon, x + 40, y + height * 0.5, 44, 44, 0, 0.95);
+        this.drawSprite(ctx, icon, x + 46, y + height * 0.5, 48, 48, 0, 0.95);
       }
     }
     ctx.textAlign = 'left';
-    ctx.font = '800 19px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.font = '800 22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
     ctx.fillStyle = '#ffe58a';
-    ctx.fillText(title, x + 76, y + 27);
-    ctx.font = '500 12px system-ui, -apple-system, "Segoe UI", sans-serif';
-    ctx.fillStyle = '#cfe9f7';
-    ctx.fillText(subtitle, x + 76, y + 51);
-    ctx.textAlign = 'right';
-    ctx.font = '600 11px system-ui, -apple-system, "Segoe UI", sans-serif';
-    ctx.fillStyle = '#8fd8ff';
-    ctx.fillText(`${Math.ceil(timer)} с`, x + width - 16, y + 20);
+    ctx.fillText(title, x + 86, y + 30);
+    ctx.font = '600 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.fillStyle = '#e6f7ff';
+    ctx.fillText(subtitle, x + 86, y + 58);
+    // Полоса остатка показа вместо строки секунд (без аллокаций в кадре).
+    const ratio = Math.max(0, Math.min(1, timer / 3.5));
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(x + 16, y + height - 9, width - 32, 4);
+    ctx.fillStyle = '#ffd24a';
+    ctx.fillRect(x + 16, y + height - 9, (width - 32) * ratio, 4);
     ctx.restore();
   }
 

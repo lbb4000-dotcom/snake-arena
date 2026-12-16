@@ -71,8 +71,8 @@ export const CAMPAIGN_RESPAWN_INVULN = 2.5;
 export const CAMPAIGN_BOSS_ENTRY_INVULN = 2.5;
 /** Неуязвимость при старте уровня (как при обычном респавне), секунды. */
 export const CAMPAIGN_LEVEL_START_INVULN = 1.5;
-/** Длительность баннеров сирены/победы, секунды. */
-export const CAMPAIGN_BANNER_DURATION = 2;
+/** Длительность баннеров сирены/победы/поражения, секунды (этап 7А). */
+export const CAMPAIGN_BANNER_DURATION = 3.5;
 /** Допуск сравнения таймеров, чтобы 2.0 с не превращались в 2.0167 с. */
 export const CAMPAIGN_TIMER_EPSILON = 1e-9;
 
@@ -82,13 +82,46 @@ export const CAMPAIGN_TRANSITION_BOSS = 2;
 export const CAMPAIGN_TRANSITION_VICTORY_END = 3;
 
 export const CAMPAIGN_SIREN_TITLE = 'ВНИМАНИЕ: БОСС!';
-export const CAMPAIGN_SIREN_SUBTITLE = 'Босс уже близко — приготовьтесь';
 export const CAMPAIGN_VICTORY_TITLE = 'УРОВЕНЬ ПРОЙДЕН!';
-export const CAMPAIGN_VICTORY_SUBTITLE = '+500 очков и +100 монет кампании';
 export const CAMPAIGN_DEFEAT_TITLE = 'ПОРАЖЕНИЕ';
-export const CAMPAIGN_DEFEAT_SUBTITLE = 'Жизни закончились — уровень можно повторить';
 export const CAMPAIGN_COMPLETE_TITLE = 'КАМПАНИЯ ПРОЙДЕНА!';
-export const CAMPAIGN_COMPLETE_SUBTITLE = 'Все шесть боссов повержены';
+
+/** Живые фразы рации/баннеров кампании (ротация детерминирована). */
+export const CAMPAIGN_SIREN_SUBTITLES: readonly string[] = [
+  'Босс уже близко — приготовьтесь',
+  'Сирена воет: на арене появился босс',
+  'Крупная цель на радаре — соберитесь!',
+  'Босс вышел на охоту, держите дистанцию',
+];
+export const CAMPAIGN_VICTORY_SUBTITLES: readonly string[] = [
+  '+500 очков и +100 монет кампании',
+  'Босс повержен! +500 очков и +100 монет',
+  'Чистая победа: +500 очков, +100 монет кампании',
+  'Арена свободна! Награда: +500 очков и +100 монет',
+];
+export const CAMPAIGN_DEFEAT_SUBTITLES: readonly string[] = [
+  'Жизни закончились — уровень можно повторить',
+  'Босс оказался сильнее — попробуйте ещё раз',
+  'Ничего страшного: прокачайтесь в Гараже и возвращайтесь',
+  'Поражение — не конец: «Ещё раз» или «В Гараж»',
+];
+export const CAMPAIGN_COMPLETE_SUBTITLES: readonly string[] = [
+  'Все шесть боссов повержены',
+  'Кампания пройдена! Шесть боссов позади',
+  'Легенда арены: все шесть боссов повержены',
+  'Финальный босс пал — кампания пройдена!',
+];
+export const CAMPAIGN_SIREN_SUBTITLE = CAMPAIGN_SIREN_SUBTITLES[0] as string;
+export const CAMPAIGN_VICTORY_SUBTITLE = CAMPAIGN_VICTORY_SUBTITLES[0] as string;
+export const CAMPAIGN_DEFEAT_SUBTITLE = CAMPAIGN_DEFEAT_SUBTITLES[0] as string;
+export const CAMPAIGN_COMPLETE_SUBTITLE = CAMPAIGN_COMPLETE_SUBTITLES[0] as string;
+
+/** Детерминированный выбор фразы из списка по номеру показа. */
+export function campaignPhraseAt(list: readonly string[], index: number): string {
+  if (list.length === 0) return '';
+  const safe = Number.isFinite(index) && index > 0 ? Math.trunc(index) : 0;
+  return list[safe % list.length] as string;
+}
 
 function bossDefinitionAt(index: number): { kind: BossKind; title: string } {
   const definition = BOSS_DEFINITIONS[index];
@@ -208,6 +241,7 @@ export class Campaign {
   private bannerTitleValue = '';
   private bannerSubtitleValue = '';
   private bannerTimerValue = 0;
+  private phraseSerialValue = 0;
   private readonly stateValue: CampaignState;
 
   constructor(level = 1) {
@@ -316,6 +350,7 @@ export class Campaign {
   startCampaign(level = 1): void {
     this.campaignCoinsValue = 0;
     this.campaignCompleteValue = false;
+    this.phraseSerialValue = 0;
     this.startLevel(level);
   }
 
@@ -398,7 +433,10 @@ export class Campaign {
     this.sirenTimerValue = CAMPAIGN_SIREN_DURATION;
     this.massProgressValue = 1;
     this.fanfareValue = false;
-    this.setBanner(CAMPAIGN_SIREN_TITLE, CAMPAIGN_SIREN_SUBTITLE);
+    this.setBanner(
+      CAMPAIGN_SIREN_TITLE,
+      campaignPhraseAt(CAMPAIGN_SIREN_SUBTITLES, this.phraseSerialValue++),
+    );
   }
 
   /** Босс на арене; баннер сирены снимается. */
@@ -418,7 +456,10 @@ export class Campaign {
     // Шестой босс повержен — кампания пройдена уже во время фанфары.
     if (this.levelValue === CAMPAIGN_LEVEL_COUNT) this.campaignCompleteValue = true;
     this.fanfareValue = true;
-    this.setBanner(CAMPAIGN_VICTORY_TITLE, CAMPAIGN_VICTORY_SUBTITLE);
+    this.setBanner(
+      CAMPAIGN_VICTORY_TITLE,
+      campaignPhraseAt(CAMPAIGN_VICTORY_SUBTITLES, this.phraseSerialValue++),
+    );
   }
 
   /** Потеря жизни в бою с боссом; на нуле — defeat и вечный баннер поражения. */
@@ -430,7 +471,10 @@ export class Campaign {
       this.sirenTimerValue = 0;
       this.victoryTimerValue = 0;
       this.fanfareValue = false;
-      this.setBanner(CAMPAIGN_DEFEAT_TITLE, CAMPAIGN_DEFEAT_SUBTITLE);
+      this.setBanner(
+        CAMPAIGN_DEFEAT_TITLE,
+        campaignPhraseAt(CAMPAIGN_DEFEAT_SUBTITLES, this.phraseSerialValue++),
+      );
     }
     return this.livesValue;
   }
@@ -441,7 +485,10 @@ export class Campaign {
     this.campaignCompleteValue = true;
     this.victoryTimerValue = 0;
     this.fanfareValue = true;
-    this.setBanner(CAMPAIGN_COMPLETE_TITLE, CAMPAIGN_COMPLETE_SUBTITLE);
+    this.setBanner(
+      CAMPAIGN_COMPLETE_TITLE,
+      campaignPhraseAt(CAMPAIGN_COMPLETE_SUBTITLES, this.phraseSerialValue++),
+    );
   }
 
   private setBanner(title: string, subtitle: string): void {

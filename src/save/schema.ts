@@ -41,6 +41,11 @@ export interface SaveSettings {
   vibration: boolean;
   /** Режим сенсорного управления: плавающий джойстик или «тык и полёт». */
   controlMode: ControlMode;
+  /**
+   * Показ FPS-счётчика в HUD (этап 7А, по умолчанию скрыт). Совместимое
+   * поле v2; в v3 этапа 7В переедет в общий `debugHud`.
+   */
+  showFps: boolean;
 }
 
 export interface SaveCampaign {

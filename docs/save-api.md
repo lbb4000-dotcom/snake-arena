@@ -333,3 +333,18 @@ console.log(next.best.classicMass, next.stats.runs, creatorStats(next).skinsUnlo
   reload без повторного начисления, `commit` покупки.
 
 Итого слой сохранений: **51 тест** в 7 файлах (48 после 5А + 3 новых 5Б).
+
+## Этап 7А — `settings.showFps` (v2-совместимо)
+
+- `SaveSettings.showFps: boolean` (по умолчанию `false`): тумблер отладочного
+  FPS-счётчика в HUD. Поле добавлено в схему v2 без смены `SAVE_VERSION` и
+  ключа хранилища; старые v0/v1/v2 без поля получают `false`.
+- `parseSave` читает `settings.showFps`; для совместимости с будущей v3
+  допускается также `settings.debugHud` (используется, если `showFps` не
+  задан). Неверные типы → `false`.
+- Чистая операция `setShowFps(data, enabled)` (клон без мутации входа) в
+  `src/save/settings.ts`; реэкспорт из `src/save/index.ts`.
+- UI: тумблер «FPS-счётчик» в `PauseOverlay` (`.pause-fps-button`,
+  `onSetShowFps`) и в `SettingsOverlay` (`settings-show-fps`, `onSetShowFps`);
+  `Renderer.setShowFps()` рисует счётчик только при включении, по умолчанию
+  скрыт. В v3 этапа 7В поле переедет в общий `debugHud`.

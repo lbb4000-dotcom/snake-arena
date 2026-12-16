@@ -122,6 +122,9 @@ function setup(overrides: Partial<PauseCallbacks> = {}): SetupResult {
     onSetControlMode: () => {
       calls.push('mode');
     },
+    onSetShowFps: () => {
+      calls.push('fps');
+    },
     onUiClick: () => {
       calls.push('ui');
     },

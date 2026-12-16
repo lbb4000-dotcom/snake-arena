@@ -17,6 +17,7 @@ export interface SettingsCallbacks {
   onSetVibration(enabled: boolean): void;
   onSetQuality(quality: QualitySetting): void;
   onSetControlMode(mode: ControlMode): void;
+  onSetShowFps(enabled: boolean): void;
   onSelectFood(food: FoodSetId): void;
   updates: UpdatesController;
   onUiClick(): void;
@@ -53,6 +54,7 @@ export function createSettingsShowcaseSave(): SaveData {
       volume: 0.65,
       vibration: true,
       controlMode: 'joystick',
+      showFps: false,
     },
     selectedFood: 'crystals',
   };
@@ -66,6 +68,7 @@ export class SettingsOverlay {
   private readonly volumeSlider: HTMLInputElement;
   private readonly volumeValue: HTMLSpanElement;
   private readonly vibrationToggle: HTMLInputElement;
+  private readonly fpsToggle: HTMLInputElement;
   private readonly qualityRow: HTMLDivElement;
   private readonly controlRow: HTMLDivElement;
   private readonly foodRow: HTMLDivElement;
@@ -236,7 +239,20 @@ export class SettingsOverlay {
     });
     updatesSection.append(updatesTitle, this.updates.element);
 
-    body.append(soundSection, controlSection, qualitySection, foodSection, updatesSection);
+    const debugSection = document.createElement('section');
+    debugSection.className = 'settings-section settings-section-debug';
+    const debugTitle = document.createElement('h3');
+    debugTitle.textContent = 'Отладка';
+    const fpsToggle = this.createToggle(
+      'FPS-счётчик',
+      'Показывать счётчик кадров в HUD (по умолчанию скрыт)',
+      'settings-show-fps',
+    );
+    this.fpsToggle = fpsToggle.input;
+    fpsToggle.input.addEventListener('change', this.onFpsChange);
+    debugSection.append(debugTitle, fpsToggle.row);
+
+    body.append(soundSection, controlSection, qualitySection, foodSection, debugSection, updatesSection);
 
     const footer = document.createElement('footer');
     footer.className = 'settings-footer';
@@ -296,6 +312,7 @@ export class SettingsOverlay {
       this.volumeSlider.value = String(percent);
       this.volumeValue.textContent = `${percent}%`;
       this.vibrationToggle.checked = data.settings.vibration;
+      this.fpsToggle.checked = data.settings.showFps === true;
       for (let i = 0; i < this.qualityButtons.length; i++) {
         const button = this.qualityButtons[i] as HTMLButtonElement;
         const selected = button.dataset.quality === data.settings.quality;
@@ -370,6 +387,12 @@ export class SettingsOverlay {
     this.callbacks.onUiClick();
   };
 
+  private readonly onFpsChange = (): void => {
+    if (this.syncing) return;
+    this.callbacks.onSetShowFps(this.fpsToggle.checked);
+    this.callbacks.onUiClick();
+  };
+
   private readonly onQualityClick = (event: Event): void => {
     const target = event.target as HTMLElement | null;
     const button = target?.closest<HTMLButtonElement>('button[data-quality]');
@@ -424,6 +447,7 @@ export class SettingsOverlay {
     this.volumeSlider.removeEventListener('change', this.onVolumeChange);
     this.soundToggle.removeEventListener('change', this.onSoundChange);
     this.vibrationToggle.removeEventListener('change', this.onVibrationChange);
+    this.fpsToggle.removeEventListener('change', this.onFpsChange);
     this.qualityRow.removeEventListener('click', this.onQualityClick);
     this.controlRow.removeEventListener('click', this.onControlClick);
     this.foodRow.removeEventListener('click', this.onFoodClick);

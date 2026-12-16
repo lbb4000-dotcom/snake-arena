@@ -22,6 +22,7 @@ import {
   setControlMode,
   setMute,
   setQuality,
+  setShowFps,
   setVibration,
   setVolume,
 } from '../save/settings';
@@ -29,7 +30,7 @@ import { SaveSession } from '../save/session';
 import type { SaveChangeReason } from '../save/session';
 import { cloneSave } from '../save/storage';
 import type { ControlMode, QualitySetting, SaveData } from '../save/schema';
-import { AudioEngine, SIGNAL_SOUND, Haptics, SIGNAL_HAPTIC } from '../audio';
+import { AudioEngine, SIGNAL_SOUND, Haptics, SIGNAL_HAPTIC, campaignVictorySound } from '../audio';
 import { GarageHudButton, GarageOverlay, createGarageShowcaseSave } from '../ui/garage';
 import {
   SettingsHudButton,
@@ -40,6 +41,7 @@ import { MenuOverlay, createMenuShowcaseSave } from '../ui/menu';
 import type { MenuGameMode } from '../ui/menu';
 import { PauseOverlay, PauseHudButton } from '../ui/pause';
 import { BlitzResultsOverlay } from '../ui/blitz-results';
+import { CampaignDefeatOverlay } from '../ui/campaign-defeat';
 import { BoostButton } from '../ui/controls';
 import { ScreenState } from '../ui/pause-state';
 import type { PlayScreen } from '../ui/pause-state';
@@ -591,6 +593,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       santaNow,
       boxesNow,
     });
+    renderer.setShowFps(saveData.settings.showFps === true);
     const frozen = setupDemo(world, demo) || isShowcaseUi;
     const screen = new ScreenState(initialScreen);
 
@@ -626,6 +629,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let menu!: MenuOverlay;
     let pause!: PauseOverlay;
     let results!: BlitzResultsOverlay;
+    let defeatOverlay!: CampaignDefeatOverlay;
     let session!: SaveSession;
     let lastDeathMass = -1;
     let blitzNewRecord = false;
@@ -680,7 +684,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     const updateChrome = (): void => {
       root.dataset.screen = screen.current;
-      const resultsOpen = results?.isOpen === true;
+      const resultsOpen = results?.isOpen === true || (defeatOverlay !== undefined && defeatOverlay.isOpen);
       root.dataset.results = resultsOpen ? '1' : '0';
       const allowed = controlsAllowed() && !resultsOpen;
       pauseHud.setVisible(allowed);
@@ -709,6 +713,13 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       audio.setMuted(next.settings.mute);
       audio.setVolume(next.settings.volume);
       haptics.setEnabled(next.settings.vibration);
+      renderer.setShowFps(next.settings.showFps === true);
+    };
+
+    const applyShowFps = (enabled: boolean): void => {
+      const next = setShowFps(session.data, enabled);
+      session.commit(next);
+      renderer.setShowFps(next.settings.showFps === true);
     };
 
     const applyQuality = (quality: QualitySetting): void => {
@@ -778,6 +789,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         const next = setControlMode(session.data, controlMode);
         session.commit(next);
       },
+      onSetShowFps: (enabled) => {
+        applyShowFps(enabled);
+      },
       onSelectFood: (food) => {
         selectFoodFromUi(food);
       },
@@ -837,12 +851,30 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         const next = setControlMode(session.data, controlMode);
         session.commit(next);
       },
+      onSetShowFps: (enabled) => {
+        applyShowFps(enabled);
+      },
       onUiClick: () => audio.play('ui-click'),
     });
 
     results = new BlitzResultsOverlay(root, {
       onRestart: () => {
         restartCurrentMode();
+      },
+      onGoMenu: () => {
+        goToMenu();
+      },
+      onUiClick: () => audio.play('ui-click'),
+    });
+
+    defeatOverlay = new CampaignDefeatOverlay(root, {
+      onRestart: () => {
+        restartCurrentMode();
+      },
+      onGoGarage: () => {
+        defeatOverlay.close();
+        goToMenu();
+        garage.open();
       },
       onGoMenu: () => {
         goToMenu();
@@ -949,6 +981,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       completeRunSummary();
       resetActiveInput();
       results.close();
+      defeatOverlay.close();
       blitzNewRecord = false;
       menu.close();
       pause.close();
@@ -988,6 +1021,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       completeRunSummary();
       resetActiveInput();
       results.close();
+      defeatOverlay.close();
       blitzNewRecord = false;
       pause.close();
       menu.close();
@@ -1006,6 +1040,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       completeRunSummary();
       resetActiveInput();
       results.close();
+      defeatOverlay.close();
       blitzNewRecord = false;
       pause.close();
       garage.close();
@@ -1049,7 +1084,14 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     void backController.attach();
 
     const onSignal: SignalVisitor = (kind, _x, _y, value) => {
-      audio.play(SIGNAL_SOUND[kind], { value });
+      if (kind === 'victory' && world.mode === 'campaign') {
+        // Промежуточные победы 1..5 — обычная тема victory; финальная — только после 6-го.
+        if (world.campaignPhase !== 'complete') {
+          audio.play(campaignVictorySound(value), { value });
+        }
+      } else {
+        audio.play(SIGNAL_SOUND[kind], { value });
+      }
       const haptic = SIGNAL_HAPTIC[kind];
       if (haptic !== undefined) haptics.vibrate(haptic);
       if (kind === 'death') lastDeathMass = value;
@@ -1112,6 +1154,15 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
               campaignComplete: false,
               coinsEarned: 0,
             });
+          }
+          if (!defeatOverlay.isOpen) {
+            resetActiveInput();
+            defeatOverlay.open({
+              level: world.campaignLevel,
+              score: player.score,
+              kills: player.kills,
+            });
+            updateChrome();
           }
           return;
         }
@@ -1640,6 +1691,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         basicInput.detach();
         pause.destroy();
         results.destroy();
+        defeatOverlay.destroy();
         menu.destroy();
         garage.destroy();
         settings.destroy();

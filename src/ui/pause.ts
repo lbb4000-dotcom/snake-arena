@@ -12,6 +12,7 @@ export interface PauseCallbacks {
   onOpenSettings(): void;
   onOpenGarage(): void;
   onSetControlMode(mode: ControlMode): void;
+  onSetShowFps(showFps: boolean): void;
   onUiClick(): void;
 }
 
@@ -28,6 +29,7 @@ export class PauseOverlay {
   private readonly panel: HTMLDivElement;
   private readonly resumeButton: HTMLButtonElement;
   private readonly controlButtons: HTMLButtonElement[] = [];
+  private readonly fpsButton: HTMLButtonElement;
   private data: SaveData = createDefaultSave();
   private openValue = false;
 
@@ -89,6 +91,18 @@ export class PauseOverlay {
       'Джойстик появляется под пальцем. «Тык и полёт» ведёт змейку к точке касания.';
     controlSection.append(controlTitle, controlRow, controlHint);
 
+    const debugRow = document.createElement('div');
+    debugRow.className = 'pause-segmented pause-debug-row';
+    const fpsButton = document.createElement('button');
+    fpsButton.type = 'button';
+    fpsButton.className = 'pause-segment pause-fps-button';
+    fpsButton.dataset.showFps = 'true';
+    fpsButton.textContent = 'FPS-счётчик';
+    fpsButton.setAttribute('aria-pressed', 'false');
+    fpsButton.addEventListener('click', () => this.onFpsClick());
+    debugRow.append(fpsButton);
+    controlSection.append(debugRow);
+
     panel.append(header, actions, controlSection);
     overlay.append(panel);
     host.append(overlay);
@@ -96,6 +110,7 @@ export class PauseOverlay {
     this.overlay = overlay;
     this.panel = panel;
     this.resumeButton = resumeButton;
+    this.fpsButton = fpsButton;
     this.actions = actions;
     this.overlay.addEventListener('click', this.onBackdropClick);
   }
@@ -114,6 +129,9 @@ export class PauseOverlay {
       button.classList.toggle('is-selected', selected);
       button.setAttribute('aria-pressed', selected ? 'true' : 'false');
     }
+    const fpsSelected = data.settings.showFps === true;
+    this.fpsButton.classList.toggle('is-selected', fpsSelected);
+    this.fpsButton.setAttribute('aria-pressed', fpsSelected ? 'true' : 'false');
   }
 
   open(): void {
@@ -182,6 +200,11 @@ export class PauseOverlay {
   private onControlClick(mode: ControlMode): void {
     this.callbacks.onUiClick();
     this.callbacks.onSetControlMode(mode);
+  }
+
+  private onFpsClick(): void {
+    this.callbacks.onUiClick();
+    this.callbacks.onSetShowFps(!(this.data.settings.showFps === true));
   }
 
   /**

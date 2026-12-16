@@ -231,3 +231,19 @@
 - Рендер/UI событий, радар, звук, Capacitor — этапы 4–6; для них готовы
   `eventState`, `chestState`, `markerX/Y/Kind`, `banner*`, `timeLeft` и
   `World.campaignState`.
+
+## Этап 7А — нижние баннеры, живые фразы и длительность 3.5 с
+
+- `BANNER_DURATION = 3.5` (было 2): баннер события показывается ~3.5 с;
+  `EventState.bannerTimer` отсчитывает это время. Рендерер рисует баннер в
+  нижней безопасной зоне: портрет/десктоп — над BOOST-кнопкой
+  (`cssHeight − 140 − 88`), ландшафт смартфона — слева от BOOST
+  (`width − 150 − 24`, низ экрана), не перекрывая центр; шрифт заголовка
+  22 px, подписи 14 px, полоса остатка времени.
+- `EVENT_PHRASES` — по 4 живые фразы `{ title, subtitle }` на каждое событие
+  (`meteor`, `chest`, `bounty`, `frenzy`, `compression`); `eventPhraseAt(kind,
+  index)` выбирает фразу детерминированно (`index % 4`, отрицательные/NaN → 0).
+  `EventDirector` хранит `phraseSerialValue` (сброс в `reset()`), инкрементирует
+  его на каждом `beginEvent` и на награде сундука; `CHEST_REWARD_SUBTITLES` —
+  3 варианта подписи (заголовок остаётся «Сундук открыт!»),
+  `chestRewardSubtitleAt(index)`.

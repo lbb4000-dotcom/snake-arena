@@ -43,3 +43,10 @@ export function setControlMode(data: SaveData, mode: ControlMode): SaveData {
   if (isControlMode(mode)) next.settings.controlMode = mode;
   return next;
 }
+
+/** Тумблер FPS-счётчика (этап 7А): по умолчанию скрыт, значение персистентно. */
+export function setShowFps(data: SaveData, enabled: boolean): SaveData {
+  const next = cloneSave(data);
+  next.settings.showFps = Boolean(enabled);
+  return next;
+}
