@@ -348,6 +348,7 @@ export class Renderer {
     this.drawYoung(ctx, world, totalTime);
     this.drawActors(ctx, world, totalTime);
     this.drawPerkEffects(ctx, world, totalTime);
+    this.drawEquipmentEffects(ctx, world, totalTime);
     this.drawCompanion(ctx, world, totalTime);
     this.drawBounty(ctx, world, totalTime);
     this.drawBoss(ctx, world, totalTime);
@@ -791,6 +792,150 @@ export class Renderer {
         thickness * 1.35,
         angle - Math.PI * 0.5,
         0.96,
+      );
+    }
+    if (actor.isPlayer) this.drawPlayerEquipment(ctx, actor, world, time);
+  }
+
+  /**
+   * Визуал надетой экипировки игрока (этап 7В): оружие у головы (с
+   * энергомечом при бусте), броня на корпусе, реактор у хвоста и ядро-аура.
+   * Только drawImage из атласа, без shadowBlur и аллокаций в кадре.
+   */
+  private drawPlayerEquipment(
+    ctx: CanvasRenderingContext2D,
+    actor: Actor,
+    world: World,
+    time: number,
+  ): void {
+    const eqv = world.equipmentVisualState;
+    if (eqv.activeCount <= 0 && !eqv.bladeActive) return;
+    const snake = actor.snake;
+    const thickness = snake.thickness;
+    const headX = snake.x;
+    const headY = snake.y;
+    const angle = snake.angle;
+    const forwardX = Math.cos(angle);
+    const forwardY = Math.sin(angle);
+
+    if (eqv.coreIcon >= 0) {
+      const coreSprite = this.atlas.equipment[eqv.coreIcon];
+      if (coreSprite !== undefined) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const auraSize = thickness * (3.0 + 0.16 * Math.sin(time * 3.4));
+        this.drawSprite(ctx, coreSprite, headX, headY, auraSize, auraSize, 0, 0.2);
+        ctx.restore();
+        const orbit = thickness * (1.5 + 0.08 * Math.sin(time * 2.8));
+        const cx = headX - forwardX * thickness * 0.85 - forwardY * orbit * 0.55;
+        const cy = headY - forwardY * thickness * 0.85 + forwardX * orbit * 0.55;
+        const size = thickness * (1.15 + 0.06 * Math.sin(time * 5));
+        this.drawSprite(ctx, coreSprite, cx, cy, size, size, time * 1.4, 0.95);
+      }
+    }
+
+    if (eqv.bladeActive) {
+      const length = snake.headRadius + eqv.bladeLength;
+      const center = snake.headRadius * 0.35 + length * 0.5;
+      const bx = headX + forwardX * center;
+      const by = headY + forwardY * center;
+      const bladeHeight = Math.max(thickness * 1.5, eqv.bladeRadius * 2.1);
+      const flicker = 0.86 + 0.14 * Math.sin(time * 18);
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.blade,
+        bx,
+        by,
+        length,
+        bladeHeight,
+        angle,
+        flicker,
+      );
+    }
+
+    if (eqv.weaponIcon >= 0) {
+      const weaponSprite = this.atlas.equipment[eqv.weaponIcon];
+      if (weaponSprite !== undefined) {
+        const reach = snake.headRadius + thickness * 0.9;
+        const size = thickness * 1.3;
+        this.drawSprite(
+          ctx,
+          weaponSprite,
+          headX + forwardX * reach,
+          headY + forwardY * reach,
+          size,
+          size,
+          angle,
+          1,
+        );
+      }
+    }
+
+    if (eqv.armorIcon >= 0) {
+      const armorSprite = this.atlas.equipment[eqv.armorIcon];
+      if (armorSprite !== undefined && snake.getBodyPointAtDistance(snake.length * 0.38, this.point)) {
+        const size = thickness * 1.65;
+        this.drawSprite(ctx, armorSprite, this.point.x, this.point.y, size, size, angle, 0.96);
+      }
+    }
+
+    if (eqv.tailIcon >= 0) {
+      const tailSprite = this.atlas.equipment[eqv.tailIcon];
+      if (tailSprite !== undefined && snake.getBodyPointAtDistance(snake.length, this.point)) {
+        const pulse = 1 + (actor.boostActive ? 0.16 * Math.sin(time * 20) : 0.05 * Math.sin(time * 4));
+        const size = thickness * 1.5 * pulse;
+        this.drawSprite(ctx, tailSprite, this.point.x, this.point.y, size, size, time * 2.2, 0.98);
+      }
+    }
+
+    if (eqv.autoShieldFlash > 0) {
+      const flash = Math.min(1, eqv.autoShieldFlash / 0.6);
+      const shieldSize = thickness * 3.1;
+      this.drawSprite(ctx, this.atlas.shield, headX, headY, shieldSize, shieldSize, 0, flash * 0.75);
+    }
+  }
+
+  /** Мини-мины «Сверхновой» и кольцо ударной волны экипировки (drawImage, 0 аллокаций). */
+  private drawEquipmentEffects(
+    ctx: CanvasRenderingContext2D,
+    world: World,
+    time: number,
+  ): void {
+    const eqv = world.equipmentVisualState;
+    if (eqv.mineCount > 0) {
+      const mineSprite = this.atlas.effects.miniMine;
+      for (let i = 0; i < eqv.mineCount; i++) {
+        const life = eqv.mineLife[i] as number;
+        const maxLife = eqv.mineMaxLife[i] as number;
+        const ratio = maxLife > 0 ? Math.max(0, Math.min(1, life / maxLife)) : 1;
+        const pulse = 1 + 0.1 * Math.sin(time * 12 + i * 1.7);
+        const size = Math.max(28, eqv.mineRadius * 2.1) * pulse;
+        this.drawSprite(
+          ctx,
+          mineSprite,
+          eqv.mineX[i] as number,
+          eqv.mineY[i] as number,
+          size,
+          size,
+          time * 1.6 + i,
+          0.55 + 0.4 * ratio,
+        );
+      }
+    }
+    if (eqv.shockwaveTimer > 0) {
+      const duration = eqv.shockwaveDuration > 0 ? eqv.shockwaveDuration : 0.45;
+      const progress = 1 - Math.max(0, Math.min(1, eqv.shockwaveTimer / duration));
+      const size = eqv.shockwaveRadius * 2 * (0.35 + 0.65 * progress);
+      const alpha = (1 - progress) * 0.85;
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.wave,
+        eqv.shockwaveX,
+        eqv.shockwaveY,
+        size,
+        size,
+        0,
+        alpha,
       );
     }
   }

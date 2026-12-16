@@ -595,6 +595,11 @@ describe('Режимы: treasure и classic', () => {
       chestScore: 0,
       lootScore: 0,
       timePlayed: 0,
+      maxLevel: 0,
+      contracts: 0,
+      coins: 0,
+      xp: 0,
+      trophies: 0,
     });
   }, 30000);
 });

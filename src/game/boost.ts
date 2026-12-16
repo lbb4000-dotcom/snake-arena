@@ -28,13 +28,22 @@ export interface BoostState {
  * При удержании буста на нуле каждые 0.6 с копится pendingOverload,
  * который World превращает в сброс кристалла с хвоста.
  */
-export function updateBoostState(state: BoostState, dt: number, turboActive: boolean): void {
+export function updateBoostState(
+  state: BoostState,
+  dt: number,
+  turboActive: boolean,
+  drainScale = 1,
+  regenScale = 1,
+): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
+  const drain = Number.isFinite(drainScale) && drainScale > 0 ? drainScale : 1;
+  const regen = Number.isFinite(regenScale) && regenScale > 0 ? regenScale : 1;
+  const regenPerSec = BOOST_REGEN_PER_SEC * regen;
   if (turboActive) {
     state.boostActive = false;
     state.overloadTimer = 0;
     if (!state.boostWanted && state.energy < BOOST_MAX_ENERGY) {
-      state.energy = Math.min(BOOST_MAX_ENERGY, state.energy + BOOST_REGEN_PER_SEC * dt);
+      state.energy = Math.min(BOOST_MAX_ENERGY, state.energy + regenPerSec * dt);
     }
     return;
   }
@@ -43,7 +52,7 @@ export function updateBoostState(state: BoostState, dt: number, turboActive: boo
     state.boostActive = false;
     state.overloadTimer = 0;
     if (state.energy < BOOST_MAX_ENERGY) {
-      state.energy = Math.min(BOOST_MAX_ENERGY, state.energy + BOOST_REGEN_PER_SEC * dt);
+      state.energy = Math.min(BOOST_MAX_ENERGY, state.energy + regenPerSec * dt);
     }
     return;
   }
@@ -53,7 +62,7 @@ export function updateBoostState(state: BoostState, dt: number, turboActive: boo
   }
 
   if (state.boostActive) {
-    state.energy -= BOOST_DRAIN_PER_SEC * dt;
+    state.energy -= BOOST_DRAIN_PER_SEC * drain * dt;
     if (state.energy <= 0) {
       state.energy = 0;
       state.boostActive = false;
@@ -69,14 +78,15 @@ export function updateBoostState(state: BoostState, dt: number, turboActive: boo
   } else if (state.energy > 0) {
     state.overloadTimer = 0;
     if (!state.boostActive && state.energy < BOOST_MIN_START) {
-      state.energy = Math.min(BOOST_MIN_START, state.energy + BOOST_REGEN_PER_SEC * dt);
+      state.energy = Math.min(BOOST_MIN_START, state.energy + regenPerSec * dt);
     }
   }
 }
 
 /** Восстановление энергии без удержания буста (для тестов и UI-подсказок). */
-export function regenerateBoost(state: BoostState, dt: number): void {
+export function regenerateBoost(state: BoostState, dt: number, regenScale = 1): void {
   if (!Number.isFinite(dt) || dt <= 0) return;
   if (state.boostActive) return;
-  state.energy = Math.min(BOOST_MAX_ENERGY, state.energy + BOOST_REGEN_PER_SEC * dt);
+  const regen = Number.isFinite(regenScale) && regenScale > 0 ? regenScale : 1;
+  state.energy = Math.min(BOOST_MAX_ENERGY, state.energy + BOOST_REGEN_PER_SEC * regen * dt);
 }

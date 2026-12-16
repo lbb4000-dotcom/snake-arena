@@ -64,6 +64,12 @@ describe('Blitz: итоги, разбивка очков и таблица ли�
     expect(result.lootScore).toBe(580);
     expect(result.timePlayed).toBe(TREASURE_DURATION);
     expect(result.rank).toBe(2);
+    // Этап 7В: поля экрана итогов Арены.
+    expect(result.maxLevel).toBe(1);
+    expect(result.contracts).toBe(0);
+    expect(result.coins).toBe(0);
+    expect(result.xp).toBe(0);
+    expect(result.trophies).toBe(5);
 
     const standings = world.blitzStandings;
     expect(standings.length).toBe(2);

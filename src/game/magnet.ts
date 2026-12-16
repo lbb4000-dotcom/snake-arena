@@ -65,6 +65,24 @@ export class MagnetSystem {
     return this.pull(actor, loot, dt, this.radius * actor.reachScale + bonus, speed);
   }
 
+  /**
+   * Точечное притяжение лута к произвольной точке (экипировка 7В: пассивное
+   * ядро магнита и вихрь у хвоста). Без аллокаций, фиксированный буфер.
+   */
+  applyPull(
+    x: number,
+    y: number,
+    loot: LootPool,
+    dt: number,
+    radius: number,
+    maxSpeed: number,
+  ): number {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(dt) || dt <= 0) return 0;
+    if (!Number.isFinite(radius) || radius <= 0) return 0;
+    const speedLimit = Number.isFinite(maxSpeed) && maxSpeed > 0 ? maxSpeed : MAGNET_MAX_SPEED;
+    return this.pullAt(x, y, loot, dt, radius, speedLimit);
+  }
+
   private pull(
     actor: Actor,
     loot: LootPool,
@@ -73,13 +91,24 @@ export class MagnetSystem {
     maxSpeed: number,
   ): number {
     const head = actor.snake;
-    const found = loot.grid.queryCircle(head.x, head.y, radius, this.buffer);
+    return this.pullAt(head.x, head.y, loot, dt, radius, maxSpeed);
+  }
+
+  private pullAt(
+    x: number,
+    y: number,
+    loot: LootPool,
+    dt: number,
+    radius: number,
+    maxSpeed: number,
+  ): number {
+    const found = loot.grid.queryCircle(x, y, radius, this.buffer);
     let moved = 0;
     for (let i = 0; i < found; i++) {
       const item = loot.getItem(this.buffer[i] as number);
       if (!item.active) continue;
-      const dx = head.x - item.x;
-      const dy = head.y - item.y;
+      const dx = x - item.x;
+      const dy = y - item.y;
       const distSq = dx * dx + dy * dy;
       if (distSq < 1e-6) continue;
       const dist = Math.sqrt(distSq);

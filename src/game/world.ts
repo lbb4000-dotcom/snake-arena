@@ -77,7 +77,7 @@ import type {
   HudState,
   ImpactVisualState,
 } from './visual';
-import { EVOLUTION_BASE_THICKNESS, lengthAfterLevelLoss } from './evolution';
+import { EVOLUTION_BASE_THICKNESS, FOOD_CHAIN_LEVEL_GAP, lengthAfterLevelLoss } from './evolution';
 import { ImpactPopupPool, LEVEL_LOSS_FLASH_DURATION } from './impact';
 import {
   ARMOR_TAIL_COIN_MULTIPLIER,
@@ -121,8 +121,23 @@ import type { CompanionDefinition, CompanionVisualState } from './companions';
 import {
   TROPHY_MIN_TIME,
   TROPHY_TOP5_MAX_RANK,
+  runXpFor,
   starsForCampaignResult,
+  trophyDeltaForRun,
 } from './progression';
+import {
+  EQUIPMENT_MIN_BOT_LENGTH,
+  EQUIPMENT_SHIELD_FLASH,
+  EquipmentState,
+  FANGS_SLOW_DURATION,
+  HEART_WAVE_SLOW_DURATION,
+  SHOCKWAVE_FLASH_DURATION,
+  SUPERNOVA_MINE_COOLDOWN,
+  SUPERNOVA_MINE_POOL,
+  VORTEX_SLOW_DURATION,
+  createEquipmentVisualState,
+} from './equipment';
+import type { EquipmentLoadout, EquipmentVisualState } from './equipment';
 
 export type GameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -145,6 +160,8 @@ export interface WorldOptions {
   effectScale?: number;
   /** Активный спутник (id из `COMPANION_DEFINITIONS`); по умолчанию без спутника. */
   companion?: string;
+  /** Этап 7В: экипировка игрока (4 слота); по умолчанию пусто. */
+  equipment?: EquipmentLoadout | null;
 }
 
 /** Счётчики текущего забега для прогрессии 7Б (объект переиспользуется). */
@@ -227,6 +244,16 @@ export interface TreasureResult {
   lootScore: number;
   /** Длительность забега на время, секунды. */
   timePlayed: number;
+  /** Этап 7В: максимальный уровень эволюции за забег. */
+  maxLevel: number;
+  /** Этап 7В: выполненные контракты. */
+  contracts: number;
+  /** Этап 7В: собранные монеты (сигналы `coin`). */
+  coins: number;
+  /** Этап 7В: базовый XP забега (без множителей сохранения). */
+  xp: number;
+  /** Этап 7В: базовая дельта кубков (контракты + ранг/Топ-5/смерть). */
+  trophies: number;
 }
 
 /** Строка таблицы лидеров Blitz (сортировка по очкам). */
@@ -285,6 +312,11 @@ export class World {
     chestScore: 0,
     lootScore: 0,
     timePlayed: 0,
+    maxLevel: 0,
+    contracts: 0,
+    coins: 0,
+    xp: 0,
+    trophies: 0,
   };
   private readonly blitzStandingsValue: BlitzStanding[] = [];
 
@@ -302,6 +334,7 @@ export class World {
   private readonly tailPoint: { x: number; y: number };
   private readonly bounceConfig: SnakeConfig;
   private readonly levelConfig: SnakeConfig;
+  private readonly pushConfig: SnakeConfig;
   private readonly deadIndices: Int32Array;
   private readonly deadKillers: Int32Array;
   private readonly eatBuffer: Int32Array;
@@ -350,6 +383,9 @@ export class World {
   private companionTimer = 0;
   private companionShieldFlash = 0;
   private readonly companionVisualValue: CompanionVisualState = createCompanionVisualState();
+  /** Этап 7В: экипировка игрока и её визуальный снимок (zero-GC). */
+  private readonly equipmentState = new EquipmentState();
+  private readonly equipmentVisualValue: EquipmentVisualState = createEquipmentVisualState();
   private prevHeadX = 0;
   private prevHeadY = 0;
   private lastPlayerChests = 0;
@@ -437,6 +473,15 @@ export class World {
       thickness: 0,
       startLength: 0,
     };
+    this.pushConfig = {
+      x: 0,
+      y: 0,
+      angle: 0,
+      speed: 0,
+      turnRate: 0,
+      thickness: 0,
+      startLength: 0,
+    };
 
     const maxBotCount = mode === 'campaign' ? Math.max(CAMPAIGN_MAX_BOTS, botCount) : botCount;
     const actorCount = maxBotCount + 1;
@@ -468,6 +513,8 @@ export class World {
     this.dropSystem = new DropSystem();
     this.magnetSystem = new MagnetSystem();
     this.magnetSystem.configure(this.upgradeState.magnetScale);
+    this.equipmentState.setLoadout(options.equipment ?? null);
+    this.applyPlayerStats();
     this.botContext = {
       arena: this.arena,
       bodies: this.bodies,
@@ -548,12 +595,71 @@ export class World {
     this.upgradeState.speedScale = sanitizeScale(effects.speedScale);
     this.upgradeState.magnetScale = sanitizeScale(effects.magnetScale);
     this.upgradeState.effectScale = sanitizeScale(effects.effectScale);
+    this.applyPlayerStats();
+  }
+
+  /** Этап 7В: доступ к состоянию экипировки (для тестов и отладки). */
+  get equipment(): EquipmentState {
+    return this.equipmentState;
+  }
+
+  /**
+   * Применяет статы игрока из апгрейдов и экипировки (скорость, длина,
+   * неуязвимость, буст, регенерация). Вызывается при старте, покупке
+   * апгрейда и смене экипировки.
+   */
+  private applyPlayerStats(): void {
     const player = this.player;
-    player.baseSpeed = ACTOR_DEFAULT_SPEED * this.upgradeState.speedScale;
-    player.startLength = this.upgradeState.startLength;
-    player.invulnScale = this.upgradeState.effectScale;
-    player.effects.durationScale = this.upgradeState.effectScale;
-    this.magnetSystem.configure(this.upgradeState.magnetScale);
+    const up = this.upgradeState;
+    const eq = this.equipmentState;
+    player.baseSpeed = ACTOR_DEFAULT_SPEED * up.speedScale * (1 + eq.speedBonus);
+    player.startLength = up.startLength;
+    player.invulnScale = up.effectScale * (1 + eq.protection);
+    player.effects.durationScale = up.effectScale;
+    player.boostSpeedScale = 1 + eq.boostSpeedBonus;
+    player.boostDrainScale = Math.max(0.25, 1 - eq.boostDrainReduction);
+    player.energyRegenScale = 1 + eq.energyRegenBonus;
+    this.magnetSystem.configure(up.magnetScale);
+  }
+
+  /** Этап 7В: смена экипировки в рантайме (гараж). */
+  setEquipment(loadout: EquipmentLoadout | null): void {
+    this.equipmentState.setLoadout(loadout);
+    this.applyPlayerStats();
+    if (this.campaign !== null) this.campaign.setExtraLives(this.equipmentState.extraLives);
+  }
+
+  /** Снимок визуала экипировки (объект переиспользуется, без аллокаций). */
+  get equipmentVisualState(): EquipmentVisualState {
+    const eq = this.equipmentState;
+    const v = this.equipmentVisualValue;
+    v.activeCount = eq.activeCount;
+    v.weaponIcon = eq.has[0] === 1 ? (eq.itemIndex[0] as number) * 4 + (eq.rarityIndex[0] as number) : -1;
+    v.armorIcon = eq.has[1] === 1 ? (eq.itemIndex[1] as number) * 4 + (eq.rarityIndex[1] as number) : -1;
+    v.tailIcon = eq.has[2] === 1 ? (eq.itemIndex[2] as number) * 4 + (eq.rarityIndex[2] as number) : -1;
+    v.coreIcon = eq.has[3] === 1 ? (eq.itemIndex[3] as number) * 4 + (eq.rarityIndex[3] as number) : -1;
+    v.bladeActive = eq.bladeActive;
+    v.bladeLength = eq.bladeLength;
+    v.bladeRadius = eq.bladeRadius;
+    v.autoShieldFlash = eq.autoShieldFlash;
+    v.shockwaveSerial = eq.shockwaveSerial;
+    v.shockwaveTimer = eq.shockwaveTimer;
+    v.shockwaveDuration = SHOCKWAVE_FLASH_DURATION;
+    v.shockwaveX = eq.shockwaveX;
+    v.shockwaveY = eq.shockwaveY;
+    v.shockwaveRadius = eq.shockwaveVisualRadius;
+    v.mineRadius = eq.supernovaRadius;
+    let count = 0;
+    for (let i = 0; i < SUPERNOVA_MINE_POOL; i++) {
+      if (eq.mineActive[i] !== 1) continue;
+      v.mineX[count] = eq.mineX[i] as number;
+      v.mineY[count] = eq.mineY[i] as number;
+      v.mineLife[count] = eq.mineLife[i] as number;
+      v.mineMaxLife[count] = eq.supernovaMineLife;
+      count++;
+    }
+    v.mineCount = count;
+    return v;
   }
 
   /** Снимок текущих эффектов гаража (для UI/тестов). */
@@ -1049,8 +1155,13 @@ export class World {
       );
     }
     const data = campaignLevelData(level);
-    if (this.campaign === null) this.campaign = new Campaign(data.index);
-    else this.campaign.startCampaign(data.index);
+    if (this.campaign === null) {
+      this.campaign = new Campaign(data.index);
+      this.campaign.setExtraLives(this.equipmentState.extraLives);
+    } else {
+      this.campaign.setExtraLives(this.equipmentState.extraLives);
+      this.campaign.startCampaign(data.index);
+    }
     this.player.score = 0;
     this.player.kills = 0;
     this.player.chests = 0;
@@ -1086,6 +1197,8 @@ export class World {
     const data = campaign.levelData;
     this.arena.radius = data.arenaRadius;
     this.lootTargetValue = data.lootTarget;
+    campaign.setExtraLives(this.equipmentState.extraLives);
+    this.equipmentState.resetTransient();
 
     const count = data.botCount + 1;
     const actors = this.actorsValue;
@@ -1332,6 +1445,15 @@ export class World {
     const campaign = this.campaign;
     if (campaign === null) return;
     if (campaign.phase !== 'boss') return;
+    const eq = this.equipmentState;
+    if (eq.aegisActive) {
+      this.triggerShockwave(
+        this.player.snake.x,
+        this.player.snake.y,
+        eq.shockwaveRadius,
+        eq.shockwavePush,
+      );
+    }
     const lives = campaign.loseLife();
     if (lives <= 0) {
       this.player.respawnIn = 0;
@@ -1529,8 +1651,9 @@ export class World {
     // 7. Босс: атаки, пулы эффектов, мины и замедление игрока лужей.
     this.updateBoss(h);
 
-    // 7.5. Перки игрока, спутник и счётчики забега (zero-GC).
+    // 7.5. Перки игрока, экипировка, спутник и счётчики забега (zero-GC).
     this.updatePlayerPerks(h);
+    this.updateEquipment(h);
     this.updateCompanion(h);
     this.updateRunStats(h);
 
@@ -1573,6 +1696,28 @@ export class World {
         QUANTUM_VACUUM_RADIUS_BONUS,
         QUANTUM_VACUUM_SPEED,
       );
+    }
+    // Этап 7В: Ядро Магнита — усиление активного магнита и пассивный магнит.
+    if (this.player.alive && this.equipmentState.magnetActive) {
+      const eq = this.equipmentState;
+      if (this.player.effects.magnet) {
+        this.magnetSystem.applyPassive(
+          this.player,
+          this.loot,
+          h,
+          eq.magnetBonus,
+          this.magnetSystem.maxSpeed,
+        );
+      } else if (eq.passiveRadius > 0) {
+        this.magnetSystem.applyPull(
+          this.player.snake.x,
+          this.player.snake.y,
+          this.loot,
+          h,
+          eq.passiveRadius * this.player.reachScale,
+          eq.passiveSpeed,
+        );
+      }
     }
 
     // 10. Сундуки: удержание и награда после магнита (в кампании — только collect).
@@ -1930,6 +2075,31 @@ export class World {
     hash = this.mix(hash, runStats.kingReached ? 1 : 0);
     hash = this.mix(hash, this.campaignLevelTimeValue);
     hash = this.mix(hash, this.campaignStarsValue);
+    const equipment = this.equipmentState;
+    for (let i = 0; i < 4; i++) {
+      hash = this.mix(hash, equipment.has[i] as number);
+      hash = this.mix(hash, equipment.itemIndex[i] as number);
+      hash = this.mix(hash, equipment.rarityIndex[i] as number);
+      hash = this.mix(hash, equipment.level[i] as number);
+    }
+    hash = this.mix(hash, equipment.fangsTimer);
+    hash = this.mix(hash, equipment.autoShieldTimer);
+    hash = this.mix(hash, equipment.autoShieldFlash);
+    hash = this.mix(hash, equipment.supernovaTimer);
+    hash = this.mix(hash, equipment.heartTimer);
+    hash = this.mix(hash, equipment.vortexTimer);
+    hash = this.mix(hash, equipment.coinAccumulator);
+    hash = this.mix(hash, equipment.shockwaveTimer);
+    hash = this.mix(hash, equipment.shockwaveSerial);
+    hash = this.mix(hash, equipment.bladeActive ? 1 : 0);
+    for (let i = 0; i < SUPERNOVA_MINE_POOL; i++) {
+      if (equipment.mineActive[i] !== 1) continue;
+      hash = this.mix(hash, i + 1);
+      hash = this.mix(hash, equipment.mineX[i] as number);
+      hash = this.mix(hash, equipment.mineY[i] as number);
+      hash = this.mix(hash, equipment.mineLife[i] as number);
+      hash = this.mix(hash, equipment.mineCooldown[i] as number);
+    }
     return hash >>> 0;
   }
 
@@ -1959,6 +2129,16 @@ export class World {
         this.signals.push('coin', item.x, item.y, item.score);
         this.runStatsValue.coins++;
         this.contracts.onCoin(1);
+        const eq = this.equipmentState;
+        if (eq.greedActive && eq.coinBonus > 0) {
+          eq.coinAccumulator += eq.coinBonus;
+          while (eq.coinAccumulator >= 1 - 1e-9) {
+            eq.coinAccumulator = Math.max(0, eq.coinAccumulator - 1);
+            this.signals.push('coin', item.x, item.y, item.score);
+            this.runStatsValue.coins++;
+            this.contracts.onCoin(1);
+          }
+        }
       } else if (item.kind === 'potion') {
         this.signals.push('potion', item.x, item.y, item.variant);
         this.runStatsValue.potions++;
@@ -2003,8 +2183,11 @@ export class World {
     actor.overloadTimer = 0;
     actor.dropDone = false;
     const playerKiller = killer !== undefined && killer !== actor && killer.alive && killer.isPlayer;
-    const coinMultiplier =
+    const perkCoinMultiplier =
       playerKiller && this.perks.hasId('armor-tail') ? ARMOR_TAIL_COIN_MULTIPLIER : 1;
+    const greedMultiplier =
+      playerKiller && this.equipmentState.greedActive ? 1 + this.equipmentState.coinBonus : 1;
+    const coinMultiplier = perkCoinMultiplier * greedMultiplier;
     this.dropSystem.drop(actor, this.loot, this.arena, this.rng, this.timeValue, coinMultiplier);
     if (actor.isPlayer) this.signals.push('death', deathX, deathY, mass);
     if (killer !== undefined && killer !== actor && killer.alive) {
@@ -2051,6 +2234,27 @@ export class World {
         break;
       }
     }
+    const stats = this.runStatsValue;
+    const contractTotal = this.contracts.completedCount;
+    result.maxLevel = stats.maxLevel;
+    result.contracts = contractTotal;
+    result.coins = stats.coins;
+    result.xp =
+      runXpFor({
+        crystals: stats.crystals,
+        kills: stats.kills,
+        bosses: stats.bosses,
+        distance: stats.distance,
+      }) + this.contracts.awardedXp;
+    result.trophies =
+      this.contracts.awardedTrophies +
+      trophyDeltaForRun({
+        mode: 'treasure',
+        timePlayed: TREASURE_DURATION,
+        rank: result.rank,
+        top5Reached: stats.top5Reached,
+        kingReached: stats.kingReached,
+      });
     this.signals.push('victory', player.snake.x, player.snake.y, score);
   }
 
@@ -2256,11 +2460,11 @@ export class World {
       if (ownerId >= 0 && ownerId < this.actors.length) {
         const other = this.actors[ownerId] as Actor;
         if (!other.alive) continue;
-        if (actor.level >= other.level + 2) {
+        if (actor.level >= other.level + this.eatGapFor(actor)) {
           this.handleLethal(other, ownerId, index);
           return;
         }
-        if (other.level >= actor.level + 2) {
+        if (other.level >= actor.level + this.eatGapFor(other)) {
           this.handleLethal(actor, index, ownerId);
           return;
         }
@@ -2305,11 +2509,13 @@ export class World {
   private handleHeadOn(actor: Actor, index: number, otherIndex: number): void {
     const other = this.actors[otherIndex] as Actor;
     const levelDiff = actor.level - other.level;
-    if (levelDiff >= 2) {
+    const gapActor = this.eatGapFor(actor);
+    const gapOther = this.eatGapFor(other);
+    if (levelDiff >= gapActor) {
       this.handleLethal(other, otherIndex, index);
       return;
     }
-    if (levelDiff <= -2) {
+    if (levelDiff <= -gapOther) {
       this.handleLethal(actor, index, otherIndex);
       return;
     }
@@ -2332,12 +2538,18 @@ export class World {
     if (actor.shieldCharges > 0) {
       actor.shieldCharges = 0;
       actor.invulnUntil = this.timeValue + 1.5 * actor.invulnScale;
+      if (actor.isPlayer) this.triggerAegisOnShieldBreak(actor);
       this.bounce(actor);
       return;
     }
     const length = actor.snake.length;
     if (length > TAIL_CUT_MIN_LENGTH) {
-      const cut = Math.max(TAIL_CUT_MIN_CUT, length * TAIL_CUT_FRACTION);
+      // Этап 7В: Карбон-Чешуя снижает потерю хвоста при столкновениях.
+      const reduction =
+        actor.isPlayer && this.equipmentState.carbonActive
+          ? this.equipmentState.damageReduction
+          : 0;
+      const cut = Math.max(TAIL_CUT_MIN_CUT * (1 - reduction), length * TAIL_CUT_FRACTION * (1 - reduction));
       const remaining = Math.max(TAIL_CUT_MIN_LENGTH, length - cut);
       if (remaining < length) {
         actor.snake.shrink(length - remaining);
@@ -2420,7 +2632,10 @@ export class World {
     // 2. Шоковая аура: раз в 3 с молния по ближайшему змеёнышу в радиусе 220.
     if (perks.hasId('shock-aura')) {
       if (perks.shockTimer < SHOCK_AURA_INTERVAL) {
-        perks.shockTimer = Math.min(SHOCK_AURA_INTERVAL, perks.shockTimer + dt);
+        perks.shockTimer = Math.min(
+          SHOCK_AURA_INTERVAL,
+          perks.shockTimer + dt * this.equipmentState.chargeRate,
+        );
       }
       if (perks.shockTimer >= SHOCK_AURA_INTERVAL) {
         const index = this.bossEffects.nearestYoungIndex(
@@ -2469,6 +2684,416 @@ export class World {
         time,
       );
     }
+  }
+
+  /** Порог разницы уровней для пожирания: у игрока с Легендарным Клинком +1. */
+  private eatGapFor(actor: Actor): number {
+    if (actor.isPlayer) return this.equipmentState.eatGap;
+    return FOOD_CHAIN_LEVEL_GAP;
+  }
+
+  /** Укорачивает бота уроном экипировки (не ниже EQUIPMENT_MIN_BOT_LENGTH). */
+  private shrinkBot(bot: Actor, amount: number): boolean {
+    if (!Number.isFinite(amount) || amount <= 0) return false;
+    const length = bot.snake.length;
+    if (length <= EQUIPMENT_MIN_BOT_LENGTH) return false;
+    const next = Math.max(EQUIPMENT_MIN_BOT_LENGTH, length - amount);
+    if (next >= length) return false;
+    bot.snake.shrink(length - next);
+    bot.syncEvolution();
+    return true;
+  }
+
+  /**
+   * Эффекты экипировки игрока за шаг: авто-щит Анкило, плазменные клыки,
+   * крио-жало, квантовый клинок при бусте, вихрь-турбина, мини-мины
+   * «Сверхновой» и ударная волна Сердца Метатрона. Без аллокаций.
+   */
+  private updateEquipment(dt: number): void {
+    const eq = this.equipmentState;
+    if (eq.shockwaveTimer > 0) {
+      eq.shockwaveTimer = eq.shockwaveTimer > dt ? eq.shockwaveTimer - dt : 0;
+    }
+    if (eq.autoShieldFlash > 0) {
+      eq.autoShieldFlash = eq.autoShieldFlash > dt ? eq.autoShieldFlash - dt : 0;
+    }
+    this.updateSupernovaMines(dt);
+    const player = this.player;
+    if (!player.alive) {
+      eq.bladeActive = false;
+      return;
+    }
+    const snake = player.snake;
+    const time = this.timeValue;
+    const charge = eq.chargeRate;
+    eq.bladeActive = false;
+
+    // 1. Анкило-Панцирь: периодический авто-щит, если щита нет.
+    if (eq.ankyloActive && eq.autoShieldInterval > 0) {
+      if (player.shieldCharges === 0) {
+        eq.autoShieldTimer += dt * charge;
+        if (eq.autoShieldTimer >= eq.autoShieldInterval) {
+          eq.autoShieldTimer = 0;
+          player.shieldCharges = 1;
+          eq.autoShieldFlash = EQUIPMENT_SHIELD_FLASH;
+        }
+      } else if (eq.autoShieldTimer > eq.autoShieldInterval) {
+        eq.autoShieldTimer = eq.autoShieldInterval;
+      }
+    }
+
+    // 2. Плазменные Клыки: урон и замедление мелких ботов, сбивание снарядов/миньонов.
+    if (eq.fangsActive && eq.fangsInterval > 0) {
+      eq.fangsTimer += dt * charge;
+      while (eq.fangsTimer >= eq.fangsInterval) {
+        eq.fangsTimer -= eq.fangsInterval;
+        const reach = snake.headRadius + eq.fangsRadius;
+        for (let i = 1; i < this.actors.length; i++) {
+          const bot = this.actors[i] as Actor;
+          if (!bot.alive) continue;
+          if (bot.level > player.level + 1) continue;
+          const dx = bot.snake.x - snake.x;
+          const dy = bot.snake.y - snake.y;
+          const r = reach + bot.snake.headRadius;
+          if (dx * dx + dy * dy > r * r) continue;
+          this.shrinkBot(bot, eq.fangsDamage);
+          const until = time + FANGS_SLOW_DURATION;
+          if (until > bot.slowUntil) bot.slowUntil = until;
+        }
+        this.bossEffects.projectilesOnContact(snake.x, snake.y, reach);
+        this.bossEffects.youngOnContact(
+          snake.x,
+          snake.y,
+          reach,
+          this.loot,
+          this.arena,
+          this.rng,
+          time,
+        );
+      }
+    }
+
+    // 3. Крио-Жало: замедление ботов в радиусе головы.
+    if (eq.cryoActive) {
+      const reach = snake.headRadius + eq.cryoRadius;
+      const until = time + eq.cryoSlowDuration;
+      for (let i = 1; i < this.actors.length; i++) {
+        const bot = this.actors[i] as Actor;
+        if (!bot.alive) continue;
+        const dx = bot.snake.x - snake.x;
+        const dy = bot.snake.y - snake.y;
+        const r = reach + bot.snake.headRadius;
+        if (dx * dx + dy * dy <= r * r && until > bot.slowUntil) bot.slowUntil = until;
+      }
+    }
+
+    // 4. Квантовый Клинок Всевластия: энергомеч при бусте рубит снаряды и миньонов.
+    if (eq.bladePresent && (player.boostActive || player.freeBoost)) {
+      eq.bladeActive = true;
+      const cos = Math.cos(snake.angle);
+      const sin = Math.sin(snake.angle);
+      const start = snake.headRadius * 0.5;
+      const steps = 4;
+      for (let s = 0; s <= steps; s++) {
+        const d = start + (eq.bladeLength * s) / steps;
+        const bx = snake.x + cos * d;
+        const by = snake.y + sin * d;
+        this.bossEffects.projectilesOnContact(bx, by, eq.bladeRadius);
+        this.bossEffects.youngOnContact(
+          bx,
+          by,
+          eq.bladeRadius,
+          this.loot,
+          this.arena,
+          this.rng,
+          time,
+        );
+      }
+    }
+
+    // 5. Вихрь-Турбина: притяжение лута к хвосту и периодический урон.
+    if (eq.vortexActive) {
+      let tailX: number;
+      let tailY: number;
+      if (snake.getBodyPointAtDistance(snake.length, this.tailPoint)) {
+        tailX = this.tailPoint.x;
+        tailY = this.tailPoint.y;
+      } else {
+        const back = snake.headRadius + 12;
+        tailX = snake.x - Math.cos(snake.angle) * back;
+        tailY = snake.y - Math.sin(snake.angle) * back;
+      }
+      this.magnetSystem.applyPull(tailX, tailY, this.loot, dt, eq.vortexRadius, eq.vortexPull);
+      eq.vortexTimer += dt * charge;
+      while (eq.vortexTimer >= eq.vortexInterval && eq.vortexInterval > 0) {
+        eq.vortexTimer -= eq.vortexInterval;
+        const slowUntil = time + VORTEX_SLOW_DURATION;
+        for (let i = 1; i < this.actors.length; i++) {
+          const bot = this.actors[i] as Actor;
+          if (!bot.alive) continue;
+          const dx = bot.snake.x - tailX;
+          const dy = bot.snake.y - tailY;
+          const sum = eq.vortexRadius + bot.snake.headRadius;
+          if (dx * dx + dy * dy > sum * sum) continue;
+          this.shrinkBot(bot, eq.vortexDamage);
+          if (slowUntil > bot.slowUntil) bot.slowUntil = slowUntil;
+        }
+        this.bossEffects.youngOnContact(
+          tailX,
+          tailY,
+          eq.vortexRadius,
+          this.loot,
+          this.arena,
+          this.rng,
+          time,
+        );
+      }
+    }
+
+    // 6. Реактор «Сверхновая»: при бусте периодически роняет мини-мины за хвостом.
+    if (eq.supernovaActive && (player.boostActive || player.freeBoost)) {
+      eq.supernovaTimer += dt * charge;
+      const interval = eq.supernovaInterval > 0 ? eq.supernovaInterval : 0.6;
+      let guard = 0;
+      while (eq.supernovaTimer >= interval && guard < 8) {
+        eq.supernovaTimer -= interval;
+        guard++;
+        this.spawnSupernovaMine();
+      }
+      if (eq.supernovaTimer > interval) eq.supernovaTimer = interval;
+    } else if (eq.supernovaTimer > 0) {
+      eq.supernovaTimer = 0;
+    }
+
+    // 7. Сердце Метатрона: ударная волна по врагам/снарядам с кулдауном.
+    if (eq.heartActive && eq.heartWaveCooldown > 0) {
+      if (eq.heartTimer < eq.heartWaveCooldown) {
+        eq.heartTimer = Math.min(eq.heartWaveCooldown, eq.heartTimer + dt * charge);
+      }
+      if (eq.heartTimer >= eq.heartWaveCooldown) {
+        if (this.heartWaveHasTargets(snake.x, snake.y, eq.heartWaveRadius)) {
+          this.applyHeartWave(snake.x, snake.y);
+          eq.heartTimer = 0;
+        }
+      }
+    }
+  }
+
+  /** Мини-мина «Сверхновой» за хвостом (клэмп в арену, пул ≤8). */
+  private spawnSupernovaMine(): void {
+    const eq = this.equipmentState;
+    if (eq.mineCount >= SUPERNOVA_MINE_POOL) return;
+    const snake = this.player.snake;
+    let x: number;
+    let y: number;
+    if (snake.getBodyPointAtDistance(snake.length, this.tailPoint)) {
+      x = this.tailPoint.x;
+      y = this.tailPoint.y;
+    } else {
+      const back = snake.headRadius + 12;
+      x = snake.x - Math.cos(snake.angle) * back;
+      y = snake.y - Math.sin(snake.angle) * back;
+    }
+    this.arena.clampInto(x, y, eq.supernovaRadius + 4, this.clampPoint);
+    eq.spawnMine(this.clampPoint.x, this.clampPoint.y, eq.supernovaMineLife);
+  }
+
+  /**
+   * Жизнь и срабатывание мини-мин: истечение срока, кулдаун 0.8 с на мину,
+   * урон ботам/миньонам и броне босса. Не чаще одного срабатывания за шаг.
+   */
+  private updateSupernovaMines(dt: number): void {
+    const eq = this.equipmentState;
+    for (let i = 0; i < SUPERNOVA_MINE_POOL; i++) {
+      if (eq.mineActive[i] !== 1) continue;
+      const life = (eq.mineLife[i] as number) - dt;
+      if (life <= 0) {
+        eq.releaseMine(i);
+        continue;
+      }
+      eq.mineLife[i] = life;
+      let cooldown = (eq.mineCooldown[i] as number) - dt;
+      if (cooldown > 0) {
+        eq.mineCooldown[i] = cooldown;
+        continue;
+      }
+      eq.mineCooldown[i] = 0;
+      const mx = eq.mineX[i] as number;
+      const my = eq.mineY[i] as number;
+      const radius = eq.supernovaRadius;
+      let triggered = false;
+      const slowUntil = this.timeValue + VORTEX_SLOW_DURATION;
+      for (let a = 1; a < this.actors.length; a++) {
+        const bot = this.actors[a] as Actor;
+        if (!bot.alive) continue;
+        const dx = bot.snake.x - mx;
+        const dy = bot.snake.y - my;
+        const sum = radius + bot.snake.headRadius;
+        if (dx * dx + dy * dy > sum * sum) continue;
+        this.shrinkBot(bot, eq.supernovaDamage);
+        if (slowUntil > bot.slowUntil) bot.slowUntil = slowUntil;
+        triggered = true;
+      }
+      if (
+        this.bossEffects.youngOnContact(mx, my, radius, this.loot, this.arena, this.rng, this.timeValue) > 0
+      ) {
+        triggered = true;
+      }
+      const boss = this.bossValue;
+      if (boss !== null && boss.alive && !boss.defeated) {
+        const dx = boss.snake.x - mx;
+        const dy = boss.snake.y - my;
+        const sum = radius + boss.snake.headRadius;
+        if (dx * dx + dy * dy <= sum * sum && boss.hitArmor(this.timeValue, 'mine')) {
+          this.applyBossArmorHit(boss, mx, my);
+          triggered = true;
+        }
+      }
+      if (triggered) eq.mineCooldown[i] = SUPERNOVA_MINE_COOLDOWN;
+    }
+  }
+
+  private heartWaveHasTargets(x: number, y: number, radius: number): boolean {
+    for (let i = 1; i < this.actors.length; i++) {
+      const bot = this.actors[i] as Actor;
+      if (!bot.alive) continue;
+      const dx = bot.snake.x - x;
+      const dy = bot.snake.y - y;
+      const sum = radius + bot.snake.headRadius;
+      if (dx * dx + dy * dy <= sum * sum) return true;
+    }
+    const boss = this.bossValue;
+    if (boss !== null && boss.alive && !boss.defeated) {
+      const dx = boss.snake.x - x;
+      const dy = boss.snake.y - y;
+      const sum = radius + boss.snake.headRadius;
+      if (dx * dx + dy * dy <= sum * sum) return true;
+    }
+    if (this.bossEffects.nearestYoungIndex(x, y, radius) >= 0) return true;
+    if (this.bossEffects.nearestProjectileIndex(x, y, radius) >= 0) return true;
+    return false;
+  }
+
+  /** Ударная волна Сердца Метатрона: боты, миньоны, снаряды и броня босса. */
+  private applyHeartWave(x: number, y: number): void {
+    const eq = this.equipmentState;
+    const radius = eq.heartWaveRadius;
+    const slowUntil = this.timeValue + HEART_WAVE_SLOW_DURATION;
+    for (let i = 1; i < this.actors.length; i++) {
+      const bot = this.actors[i] as Actor;
+      if (!bot.alive) continue;
+      const dx = bot.snake.x - x;
+      const dy = bot.snake.y - y;
+      const sum = radius + bot.snake.headRadius;
+      if (dx * dx + dy * dy > sum * sum) continue;
+      this.shrinkBot(bot, eq.heartWaveDamage);
+      if (slowUntil > bot.slowUntil) bot.slowUntil = slowUntil;
+    }
+    this.bossEffects.projectilesOnContact(x, y, radius);
+    this.bossEffects.youngOnContact(x, y, radius, this.loot, this.arena, this.rng, this.timeValue);
+    const boss = this.bossValue;
+    if (boss !== null && boss.alive && !boss.defeated) {
+      const dx = boss.snake.x - x;
+      const dy = boss.snake.y - y;
+      const sum = radius + boss.snake.headRadius;
+      if (dx * dx + dy * dy <= sum * sum && boss.hitArmor(this.timeValue, 'mine')) {
+        this.applyBossArmorHit(boss, x, y);
+      }
+    }
+    this.triggerShockwaveVisual(x, y, radius);
+  }
+
+  private triggerAegisOnShieldBreak(actor: Actor): void {
+    const eq = this.equipmentState;
+    if (!eq.aegisActive) return;
+    this.triggerShockwave(actor.snake.x, actor.snake.y, eq.shockwaveRadius, eq.shockwavePush);
+  }
+
+  /** Волна отброса Эгиды: боты, миньоны и босс отлетают, не покидая арену. */
+  private triggerShockwave(x: number, y: number, radius: number, push: number): void {
+    if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(push) || push <= 0) return;
+    for (let i = 1; i < this.actors.length; i++) {
+      const bot = this.actors[i] as Actor;
+      if (!bot.alive) continue;
+      const dx = bot.snake.x - x;
+      const dy = bot.snake.y - y;
+      const sum = radius + bot.snake.headRadius;
+      if (dx * dx + dy * dy > sum * sum) continue;
+      this.pushSnakeAway(bot.snake, x, y, push);
+    }
+    const youngPool = this.bossEffects.young.pool;
+    for (let i = 0; i < youngPool.capacity; i++) {
+      const young = youngPool.getAt(i);
+      if (!young.active) continue;
+      const dx = young.snake.x - x;
+      const dy = young.snake.y - y;
+      const sum = radius + young.snake.headRadius;
+      if (dx * dx + dy * dy > sum * sum) continue;
+      this.pushSnakeAway(young.snake, x, y, push);
+    }
+    const boss = this.bossValue;
+    if (boss !== null && boss.alive && !boss.defeated) {
+      const dx = boss.snake.x - x;
+      const dy = boss.snake.y - y;
+      const sum = radius + boss.snake.headRadius;
+      if (dx * dx + dy * dy <= sum * sum) {
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        let nx: number;
+        let ny: number;
+        if (dist < 1e-6) {
+          nx = Math.cos(boss.snake.angle);
+          ny = Math.sin(boss.snake.angle);
+        } else {
+          nx = dx / dist;
+          ny = dy / dist;
+        }
+        this.arena.clampInto(
+          boss.snake.x + nx * push,
+          boss.snake.y + ny * push,
+          boss.snake.headRadius + 4,
+          this.clampPoint,
+        );
+        boss.teleportTo(this.clampPoint.x, this.clampPoint.y, boss.snake.angle);
+      }
+    }
+    this.triggerShockwaveVisual(x, y, radius);
+  }
+
+  private pushSnakeAway(snake: Actor['snake'], fromX: number, fromY: number, distance: number): void {
+    let dx = snake.x - fromX;
+    let dy = snake.y - fromY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < 1e-6) {
+      dx = Math.cos(snake.angle);
+      dy = Math.sin(snake.angle);
+    } else {
+      dx /= dist;
+      dy /= dist;
+    }
+    this.arena.clampInto(
+      snake.x + dx * distance,
+      snake.y + dy * distance,
+      snake.headRadius + 4,
+      this.clampPoint,
+    );
+    const config = this.pushConfig;
+    config.x = this.clampPoint.x;
+    config.y = this.clampPoint.y;
+    config.angle = snake.angle;
+    config.speed = snake.speed;
+    config.turnRate = snake.turnRate;
+    config.thickness = snake.thickness;
+    config.startLength = snake.length;
+    snake.reset(config);
+  }
+
+  private triggerShockwaveVisual(x: number, y: number, radius: number): void {
+    const eq = this.equipmentState;
+    eq.shockwaveTimer = SHOCKWAVE_FLASH_DURATION;
+    eq.shockwaveX = x;
+    eq.shockwaveY = y;
+    eq.shockwaveVisualRadius = radius;
+    eq.shockwaveSerial++;
   }
 
   /** Спутник: сглаженное следование за головой и роль (сборщик/защитник/охотник). */
@@ -2728,8 +3353,11 @@ export class World {
     const boss = this.bossValue;
     if (boss === null || !boss.alive || boss.defeated) return;
     if (!this.mines.collideBoss(boss, this.timeValue)) return;
-    const hitX = this.mines.hitX;
-    const hitY = this.mines.hitY;
+    this.applyBossArmorHit(boss, this.mines.hitX, this.mines.hitY);
+  }
+
+  /** Общий эффект снятия брони босса миной (энерго-мина или мини-мина 7В). */
+  private applyBossArmorHit(boss: Boss, hitX: number, hitY: number): void {
     this.signals.push('boss-hit', hitX, hitY, boss.armor);
     this.registerBossImpact('boss-armor-mine', hitX, hitY);
     this.onBossArmorHit();
@@ -2817,6 +3445,7 @@ export class World {
     if (actor.shieldCharges > 0) {
       actor.shieldCharges = 0;
       actor.invulnUntil = this.timeValue + 1.5 * actor.invulnScale;
+      if (actor.isPlayer) this.triggerAegisOnShieldBreak(actor);
       this.bounce(actor);
       return;
     }
@@ -2902,6 +3531,7 @@ export class World {
   private resetRunState(): void {
     this.perks.reset();
     this.contracts.reset();
+    this.equipmentState.resetTransient();
     this.resetRunStats();
     this.rankAtDeathValue = 0;
     this.lastAliveRankValue = 0;

@@ -242,6 +242,7 @@ export class Campaign {
   private bannerSubtitleValue = '';
   private bannerTimerValue = 0;
   private phraseSerialValue = 0;
+  private extraLivesValue = 0;
   private readonly stateValue: CampaignState;
 
   constructor(level = 1) {
@@ -354,12 +355,32 @@ export class Campaign {
     this.startLevel(level);
   }
 
-  /** Начало/перезапуск уровня: collect, 3 жизни, нулевые таймеры и награды. */
+  /** Этап 7В: дополнительные жизни от Эгиды Титана (0..1). */
+  get extraLives(): number {
+    return this.extraLivesValue;
+  }
+
+  /**
+   * Устанавливает бонус жизней (Эгида Титана): старт уровня даёт
+   * `CAMPAIGN_LIVES + extraLives`; разница сразу применяется к текущим
+   * жизням, пока они не исчерпаны.
+   */
+  setExtraLives(extra: number): void {
+    const next = Number.isFinite(extra) ? Math.max(0, Math.min(1, Math.trunc(extra))) : 0;
+    if (next === this.extraLivesValue) return;
+    const delta = next - this.extraLivesValue;
+    this.extraLivesValue = next;
+    if (this.livesValue > 0) {
+      this.livesValue = Math.max(0, this.livesValue + delta);
+    }
+  }
+
+  /** Начало/перезапуск уровня: collect, 3 жизни (+бонус), нулевые таймеры и награды. */
   startLevel(level: number): void {
     const data = campaignLevelData(level);
     this.levelValue = data.index;
     this.phaseValue = 'collect';
-    this.livesValue = CAMPAIGN_LIVES;
+    this.livesValue = CAMPAIGN_LIVES + this.extraLivesValue;
     this.massProgressValue = 0;
     this.sirenTimerValue = 0;
     this.victoryTimerValue = 0;

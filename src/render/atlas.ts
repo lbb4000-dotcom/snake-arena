@@ -10,14 +10,16 @@ import { COMPANION_DEFINITIONS } from '../game/companions';
 import type { FoodSet } from '../game/loot';
 import { BOSS_VISUALS } from './visual-descriptors';
 import type { BossVisualDescriptor } from './visual-descriptors';
+import { EQUIPMENT_ITEMS, EQUIPMENT_RARITIES, RARITY_COLORS } from '../game/equipment';
 
 export const ATLAS_CELL = 96;
 export const ATLAS_COLUMNS = 12;
 const STATIC_SPRITES = 21;
 const SKIN_SPRITES = 6;
 const BOSS_SPRITES = 6;
-const EFFECT_SPRITES = 11;
+const EFFECT_SPRITES = 14;
 const COMPANION_SPRITES = COMPANION_DEFINITIONS.length;
+const EQUIPMENT_SPRITES = EQUIPMENT_ITEMS.length * EQUIPMENT_RARITIES.length;
 /** Сезонные ключи: снежинка, шапка, подарок, сани, лепесток, весенняя коробка. */
 export const SEASONAL_SPRITE_KEYS = [
   'snowflake',
@@ -34,6 +36,7 @@ const TOTAL_SPRITES =
   BOSS_VISUALS.length * BOSS_SPRITES +
   EFFECT_SPRITES +
   COMPANION_SPRITES +
+  EQUIPMENT_SPRITES +
   SEASONAL_SPRITES;
 
 export interface AtlasSprite {
@@ -72,6 +75,12 @@ export interface EffectSprites {
   readonly arrow: AtlasSprite;
   /** Орбитальный щит перка «Орбитальный щит» (этап 7Б). */
   readonly orb: AtlasSprite;
+  /** Этап 7В: энергомеч Квантового Клинка при бусте. */
+  readonly blade: AtlasSprite;
+  /** Этап 7В: кольцо ударной волны / отброса. */
+  readonly wave: AtlasSprite;
+  /** Этап 7В: мини-мина Реактора «Сверхновая». */
+  readonly miniMine: AtlasSprite;
 }
 
 /** Сезонные хуки: снежинка, шапка, подарок, сани, лепесток и весенняя коробка. */
@@ -1275,6 +1284,242 @@ function paintPetal(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
+
+function paintEquipmentIcon(
+  ctx: CanvasRenderingContext2D,
+  itemIndex: number,
+  rarityIndex: number,
+): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  const rarity = EQUIPMENT_RARITIES[rarityIndex] ?? 'common';
+  const item = EQUIPMENT_ITEMS[itemIndex];
+  const color = RARITY_COLORS[rarity];
+  const accent = item === undefined ? '#ffffff' : item.color;
+  const slotIndex = item === undefined ? 0 : item.slotIndex;
+  const variant = itemIndex % 3;
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = rarity === 'legendary' ? 16 : 10;
+  const outer = ctx.createLinearGradient(12, 12, 84, 84);
+  outer.addColorStop(0, accent);
+  outer.addColorStop(0.55, color);
+  outer.addColorStop(1, shade(color, 0.45));
+  ctx.fillStyle = outer;
+  ctx.strokeStyle = rgba('#ffffff', 0.78);
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  if (slotIndex === 0) {
+    // Оружие: клинок, направленный вправо.
+    ctx.moveTo(14, cy);
+    ctx.lineTo(30, cy - 9);
+    ctx.lineTo(78, cy - 5);
+    ctx.lineTo(86, cy);
+    ctx.lineTo(78, cy + 5);
+    ctx.lineTo(30, cy + 9);
+    ctx.closePath();
+  } else if (slotIndex === 1) {
+    // Броня: щит-гексагон.
+    ctx.moveTo(cx, 12);
+    ctx.lineTo(80, 26);
+    ctx.lineTo(74, 62);
+    ctx.lineTo(cx, 86);
+    ctx.lineTo(22, 62);
+    ctx.lineTo(16, 26);
+    ctx.closePath();
+  } else if (slotIndex === 2) {
+    // Хвостовой реактор: сопло с лопатками.
+    ctx.moveTo(22, cy - 18);
+    ctx.lineTo(54, cy - 22);
+    ctx.lineTo(82, cy - 12);
+    ctx.lineTo(82, cy + 12);
+    ctx.lineTo(54, cy + 22);
+    ctx.lineTo(22, cy + 18);
+    ctx.closePath();
+  } else {
+    // Квантовое ядро: гексагон.
+    for (let i = 0; i < 6; i++) {
+      const angle = (Math.PI / 3) * i - Math.PI / 2;
+      const px = cx + Math.cos(angle) * 34;
+      const py = cy + Math.sin(angle) * 34;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.stroke();
+  // Внутренний рисунок: различает предметы внутри слота.
+  ctx.beginPath();
+  if (slotIndex === 0) {
+    if (variant === 0) {
+      ctx.moveTo(42, cy - 4);
+      ctx.lineTo(70, cy);
+      ctx.lineTo(42, cy + 4);
+    } else if (variant === 1) {
+      ctx.moveTo(46, cy);
+      ctx.lineTo(58, cy - 8);
+      ctx.lineTo(58, cy + 8);
+    } else {
+      ctx.moveTo(40, cy);
+      ctx.lineTo(52, cy - 6);
+      ctx.lineTo(64, cy);
+      ctx.lineTo(76, cy);
+    }
+    ctx.closePath();
+  } else if (slotIndex === 1) {
+    if (variant === 0) {
+      ctx.moveTo(cx, 26);
+      ctx.lineTo(cx + 16, cy + 4);
+      ctx.lineTo(cx, 72);
+      ctx.lineTo(cx - 16, cy + 4);
+    } else if (variant === 1) {
+      ctx.moveTo(cx - 16, cy - 8);
+      ctx.lineTo(cx + 16, cy - 8);
+      ctx.lineTo(cx + 16, cy + 10);
+      ctx.lineTo(cx - 16, cy + 10);
+    } else {
+      ctx.moveTo(cx, 24);
+      ctx.lineTo(cx + 14, 52);
+      ctx.lineTo(cx, 74);
+      ctx.lineTo(cx - 14, 52);
+    }
+    ctx.closePath();
+  } else if (slotIndex === 2) {
+    if (variant === 0) {
+      ctx.moveTo(40, cy);
+      ctx.lineTo(70, cy - 10);
+      ctx.lineTo(70, cy + 10);
+    } else if (variant === 1) {
+      ctx.moveTo(44, cy - 8);
+      ctx.lineTo(64, cy - 8);
+      ctx.lineTo(64, cy + 8);
+      ctx.lineTo(44, cy + 8);
+    } else {
+      ctx.moveTo(38, cy);
+      ctx.lineTo(50, cy - 7);
+      ctx.lineTo(62, cy);
+      ctx.lineTo(50, cy + 7);
+    }
+    ctx.closePath();
+  } else {
+    if (variant === 0) {
+      ctx.moveTo(cx, cy - 16);
+      ctx.lineTo(cx + 15, cy);
+      ctx.lineTo(cx, cy + 16);
+      ctx.lineTo(cx - 15, cy);
+    } else if (variant === 1) {
+      ctx.moveTo(cx, cy - 14);
+      ctx.lineTo(cx + 12, cy + 10);
+      ctx.lineTo(cx - 12, cy + 10);
+    } else {
+      ctx.moveTo(cx - 12, cy);
+      ctx.lineTo(cx, cy - 12);
+      ctx.lineTo(cx + 12, cy);
+      ctx.lineTo(cx, cy + 12);
+    }
+    ctx.closePath();
+  }
+  ctx.fillStyle = rgba('#ffffff', 0.55);
+  ctx.fill();
+  ctx.strokeStyle = rgba('#ffffff', 0.4);
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  if (rarity === 'legendary') {
+    // Золотая корона реликвии: три луча над иконкой.
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      const x = cx + i * 16;
+      ctx.moveTo(x, 12);
+      ctx.lineTo(x + 4, 4);
+      ctx.lineTo(x - 4, 4);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffe58a';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function paintBlade(ctx: CanvasRenderingContext2D): void {
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ffc83d';
+  ctx.shadowBlur = 18;
+  const beam = ctx.createLinearGradient(6, cy, 94, cy);
+  beam.addColorStop(0, 'rgba(255, 232, 150, 0.55)');
+  beam.addColorStop(0.35, 'rgba(255, 200, 61, 0.95)');
+  beam.addColorStop(0.75, 'rgba(255, 255, 255, 1)');
+  beam.addColorStop(1, 'rgba(255, 200, 61, 0.25)');
+  ctx.fillStyle = beam;
+  ctx.beginPath();
+  ctx.moveTo(4, cy - 12);
+  ctx.lineTo(64, cy - 16);
+  ctx.lineTo(94, cy);
+  ctx.lineTo(64, cy + 16);
+  ctx.lineTo(4, cy + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.beginPath();
+  ctx.moveTo(12, cy - 4);
+  ctx.lineTo(74, cy - 4);
+  ctx.lineTo(90, cy);
+  ctx.lineTo(74, cy + 4);
+  ctx.lineTo(12, cy + 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#35d8ff';
+  ctx.fillRect(0, cy - 14, 8, 28);
+  ctx.restore();
+}
+
+function paintWave(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  const ring = ctx.createRadialGradient(cx, cy, 22, cx, cy, 44);
+  ring.addColorStop(0, 'rgba(53, 216, 255, 0)');
+  ring.addColorStop(0.62, 'rgba(53, 216, 255, 0.18)');
+  ring.addColorStop(0.8, 'rgba(255, 232, 150, 0.92)');
+  ring.addColorStop(1, 'rgba(255, 200, 61, 0)');
+  ctx.fillStyle = ring;
+  circle(ctx, cx, cy, 45);
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintMiniMine(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#ff8a3d';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = '#ff8a3d';
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const angle = (Math.PI / 4) * i;
+    const reach = i % 2 === 0 ? 30 : 18;
+    const px = cx + Math.cos(angle) * reach;
+    const py = cy + Math.sin(angle) * reach;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#fff3b0';
+  circle(ctx, cx, cy, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.lineWidth = 2;
+  circle(ctx, cx, cy, 14);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export class SpriteAtlas {
   readonly canvas: HTMLCanvasElement;
   crystals: AtlasSprite[] = [];
@@ -1300,8 +1545,13 @@ export class SpriteAtlas {
     armor: emptySprite(),
     arrow: emptySprite(),
     orb: emptySprite(),
+    blade: emptySprite(),
+    wave: emptySprite(),
+    miniMine: emptySprite(),
   };
   companions: AtlasSprite[] = [];
+  /** Этап 7В: 48 спрайтов предметов (itemIndex × 4 + rarityIndex). */
+  equipment: AtlasSprite[] = [];
   seasonal: SeasonalSprites = {
     snowflake: emptySprite(),
     santaHat: emptySprite(),
@@ -1346,6 +1596,7 @@ export class SpriteAtlas {
     this.skins = [];
     this.bosses = [];
     this.companions = [];
+    this.equipment = [];
 
     const crystalPalettes: readonly (readonly [string, string, string])[] = [
       ['#ffd1dc', '#ff3d6e', '#8a0b2e'],
@@ -1448,6 +1699,12 @@ export class SpriteAtlas {
     const arrow = this.lastSprite();
     this.paint(paintOrb);
     const orb = this.lastSprite();
+    this.paint(paintBlade);
+    const blade = this.lastSprite();
+    this.paint(paintWave);
+    const wave = this.lastSprite();
+    this.paint(paintMiniMine);
+    const miniMine = this.lastSprite();
     this.effects = {
       beam,
       puddle,
@@ -1460,7 +1717,19 @@ export class SpriteAtlas {
       armor,
       arrow,
       orb,
+      blade,
+      wave,
+      miniMine,
     };
+
+    for (let itemIndex = 0; itemIndex < EQUIPMENT_ITEMS.length; itemIndex++) {
+      for (let rarityIndex = 0; rarityIndex < EQUIPMENT_RARITIES.length; rarityIndex++) {
+        const item = itemIndex;
+        const rarity = rarityIndex;
+        this.paint((current) => paintEquipmentIcon(current, item, rarity));
+        this.equipment.push(this.lastSprite());
+      }
+    }
 
     for (const companion of COMPANION_DEFINITIONS) {
       this.paint((current) => paintCompanion(current, companion.color));

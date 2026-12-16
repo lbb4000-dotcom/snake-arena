@@ -42,6 +42,12 @@ export class Actor {
   startLength: number;
   /** Множитель неуязвимости щита (апгрейд `effects`). */
   invulnScale: number;
+  /** Этап 7В: множитель скорости буста (Форсаж Раптора), по умолчанию 1. */
+  boostSpeedScale = 1;
+  /** Этап 7В: множитель расхода энергии буста, по умолчанию 1. */
+  boostDrainScale = 1;
+  /** Этап 7В: множитель регенерации энергии (Сердце Метатрона), по умолчанию 1. */
+  energyRegenScale = 1;
   /** Базовая скорость; `World` пересчитывает её при покупке апгрейда. */
   baseSpeed: number;
   readonly baseTurnRate: number;
@@ -140,14 +146,21 @@ export class Actor {
       this.boostActive = true;
       this.overloadTimer = 0;
       const turbo = this.effects.turbo ? BOOST_TURBO_MULTIPLIER : 1;
-      this.snake.speed = this.baseSpeed * BOOST_SPEED_MULTIPLIER * turbo * slow;
+      this.snake.speed =
+        this.baseSpeed * BOOST_SPEED_MULTIPLIER * this.boostSpeedScale * turbo * slow;
       this.snake.turnRate = this.baseTurnRate * (this.effects.maneuver ? 2 : 1);
       this.snake.update(dt);
       return;
     }
-    updateBoostState(this, dt, this.effects.turbo);
+    updateBoostState(
+      this,
+      dt,
+      this.effects.turbo,
+      this.boostDrainScale,
+      this.energyRegenScale,
+    );
 
-    const boost = this.boostActive ? BOOST_SPEED_MULTIPLIER : 1;
+    const boost = this.boostActive ? BOOST_SPEED_MULTIPLIER * this.boostSpeedScale : 1;
     const turbo = this.effects.turbo ? BOOST_TURBO_MULTIPLIER : 1;
     this.snake.speed = this.baseSpeed * boost * turbo * slow;
     this.snake.turnRate = this.baseTurnRate * (this.effects.maneuver ? 2 : 1);
