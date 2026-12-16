@@ -8,8 +8,8 @@ GitHub Pages, облачную сборку APK и Release Gate (см. `docs/ci-
 `docs/release.md`); приложение использует self-hosted
 `https://lbb4000-dotcom.github.io/snake-arena/` и `autoUpdate: false`.
 
-Версия приложения приведена к **`1.0.1`** (`package.json`, `package-lock.json`,
-`src/version.ts` `APP_VERSION`; Android `versionName "1.0.1"`, `versionCode 2`).
+Версия приложения приведена к **`1.1.0`** (`package.json`, `package-lock.json`,
+`src/version.ts` `APP_VERSION`; Android `versionName "1.1.0"`, `versionCode 3`).
 
 ## Файлы
 
@@ -263,7 +263,7 @@ reason» (для `invalid-manifest` — «Манифест обновления 
 `UpdatesSlot` (класс `.updates-slot`, варианты `menu`/`settings`):
 
 - **Меню** (`.menu-updates` над вкладками, видим на любой вкладке):
-  заголовок «Обновления», `Версия 1.0.1`, `.updates-slot-status`, кнопка
+  заголовок «Обновления», `Версия 1.1.0`, `.updates-slot-status`, кнопка
   `.updates-slot-button` «Проверить обновления», плашка `.updates-banner` с
   `.updates-banner-text`, полосой `.updates-progress` (`width: N%`, метка
   `N%`) и кнопками «Обновить» (`.updates-update-button`) / «Позже»
@@ -283,7 +283,7 @@ reason» (для `invalid-manifest` — «Манифест обновления 
 
 ### Интеграция в `app.ts`
 
-- Создаются `UpdateService` и `UpdatesController` (версии `APP_VERSION = 1.0.1`).
+- Создаются `UpdateService` и `UpdatesController` (версии `APP_VERSION = 1.1.0`).
 - После успешной инициализации, `loop.start()`, открытия стартового экрана и
   `splash.markReady()` через `requestAnimationFrame` (после первого кадра,
   внутри `try/catch`) вызывается `updateService.notifyAppReady()` (ровно один
@@ -294,7 +294,7 @@ reason» (для `invalid-manifest` — «Манифест обновления 
   `{kind, percent, version, changelog, reason, support, listStatus, bundles,
   actionMessage}`), `check()`.
 - `state().updateSlot` по-прежнему возвращает `{present, visible, buttonText,
-  status, version}` видимого слота (теперь `Версия 1.0.1`).
+  status, version}` видимого слота (теперь `Версия 1.1.0`).
 
 ## 8. Оффлайн и ошибки
 
@@ -357,5 +357,5 @@ reason» (для `invalid-manifest` — «Манифест обновления 
   — блокировка Pages environment (исправлено настройками репозитория:
   tag-политика `v*`), `android` — падение `setup-android@v3` на
   `sdkmanager tools` (исправлено в `1.0.1`). Публикация APK и Release на
-  `v1.0.1` до пуша в облаке не проверялись; см. `docs/release.md` и
-  `docs/ci-cd.md`.
+  `v1.0.1` и `v1.1.0` до пуша в облаке не проверялись; см. `docs/release.md`
+  и `docs/ci-cd.md`.

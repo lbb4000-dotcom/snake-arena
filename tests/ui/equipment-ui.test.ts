@@ -160,7 +160,7 @@ function stubDocument(): void {
 
 function updatesStub(): UpdatesController {
   return {
-    currentVersion: '1.0.1',
+    currentVersion: '1.1.0',
     support: 'unsupported',
     listStatus: 'idle',
     listError: null,

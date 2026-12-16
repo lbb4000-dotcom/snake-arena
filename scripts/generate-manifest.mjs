@@ -16,8 +16,10 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PACKAGE_JSON = resolve(ROOT, 'package.json');
 const DEFAULT_BASE = 'https://lbb4000-dotcom.github.io/snake-arena/';
 // Первый рабочий APK — 1.0.1 (v1.0.0 не собрался в облаке), поэтому OTA
-// по умолчанию требует нативную версию не ниже 1.0.1. Переопределяется
-// флагом --min-native или переменной MANIFEST_MIN_NATIVE.
+// по умолчанию требует нативную версию не ниже 1.0.1. В 1.1.0 новых
+// нативных плагинов нет (APK 1.0.1 совместим с веб-бандлом 1.1.0), поэтому
+// минимум оставлен 1.0.1. Переопределяется флагом --min-native или
+// переменной MANIFEST_MIN_NATIVE.
 const DEFAULT_MIN_NATIVE = '1.0.1';
 const ISO_DATE_RE =
   /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;

@@ -1,6 +1,6 @@
 # CI/CD этапа 6В — `.github/workflows/release.yml`
 
-Документ описывает GitHub Actions workflow релиза Snake Arena 1.0.1: триггеры,
+Документ описывает GitHub Actions workflow релиза Snake Arena 1.1.0: триггеры,
 права, jobs, артефакты, секреты, ручной запуск и действия при отсутствии
 локальной авторизации. Сам workflow лежит в `.github/workflows/release.yml`
 и проверяется статически командой `npm run verify:workflow` (78 проверок) и
@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 ```
 
-- `push` тега вида `v*` (например `v1.0.1`) запускает полный релиз, включая
+- `push` тега вида `v*` (например `v1.1.0`) запускает полный релиз, включая
   создание GitHub Release с APK.
 - `workflow_dispatch` запускает тот же workflow вручную (без Release, так как
   `github.ref` не тег) — например, для публикации Pages/проверки сборки.
@@ -44,7 +44,7 @@ concurrency:
 4. `npm run typecheck`.
 5. `npm run build`.
 6. `npm run test:run` — **после** `build`, поэтому dist-тесты выполняются, а не
-   пропускаются (на этапе 7Б — 92 файла, 793 теста).
+   пропускаются (в 1.1.0 — 97 файлов, 849 тестов; исторически 7Б — 92 файла, 793 теста).
 7. `npm run verify:dist` — проверка артефактов, включая (при наличии)
    `android/app/src/main/assets/public` на отсутствие `emblem-source`/
    `art-source`/`release`.
@@ -56,7 +56,7 @@ concurrency:
     корня архива (при отсутствии файла `unzip -l` возвращает exit 11).
 11. `cp dist.zip dist/dist.zip` — чтобы `dist.zip` попал в корень GitHub Pages
     рядом со статикой `dist/` (URL OTA `.../snake-arena/dist.zip`).
-12. `npm run e2e` — headless Chrome на runner (9 сценариев, 173 проверки).
+12. `npm run e2e` — headless Chrome на runner (9 сценариев, 196 проверок).
 13. `actions/upload-pages-artifact@v3` с `path: dist` (статика + `manifest.json`
     + `dist.zip`).
 
@@ -152,18 +152,28 @@ APK и отсутствие `setup-android`/`sdkmanager tools` (78 провер�
   шаги `android` (Node 22, JDK 21 Temurin, `npm ci`, `build`, `cap sync`,
   `./gradlew assembleDebug --no-daemon`, `upload-artifact` с `if: always()`,
   GitHub Release на тег `v*` с APK) сохранены.
-- Патч-релиз `v1.0.1` готовится локальным коммитом на ветке `main`; тег
-  `v1.0.1` и пуш выполняет владелец/руководитель после ревью:
+- Патч-релиз `v1.0.1` исправил Android SDK-шаг; последующий финальный релиз
+  `1.1.0` (этап 7А/7Б/7В/7Г) подготовлен локальным коммитом
+  `chore(release): v1.1.0 — версия, CHANGELOG/README, гейты` на ветке `main`.
+  Workflow в `1.1.0` не менялся: job `android` уже использует
+  предустановленный SDK раннера (подтверждено `npm run verify:workflow` —
+  78 проверок, exit 0). Локальные гейты `1.1.0`: `typecheck` exit 0,
+  `test:run` — 97 файлов / 849 тестов, `build` и `verify:dist` exit 0,
+  `verify:workflow` — 78 проверок, `e2e` — 9/9 / 196 проверок,
+  `e2e:stress` — 20/20; `npx cap sync android` — exit 0.
+- Аннотированный тег `v1.1.0` и пуш выполняет владелец/руководитель после
+  ревью:
 
 ```bash
 git remote -v
-git push -u origin main
-git push origin v1.0.1
+git push -u origin main && git push origin v1.1.0
 ```
 
-После пуша тега `v1.0.1` workflow запустится автоматически: `web` → `deploy`,
+После пуша тега `v1.1.0` workflow запустится автоматически: `web` → `deploy`,
 параллельно `android` → артефакт APK и GitHub Release. Результаты смотреть в
 Actions, артефактах и на
-`https://lbb4000-dotcom.github.io/snake-arena/manifest.json` /
+`https://lbb4000-dotcom.github.io/snake-arena/manifest.json` (ожидается
+`version/currentVersion = 1.1.0`, `minNativeVersion = 1.0.1`, `url` =
+`https://lbb4000-dotcom.github.io/snake-arena/dist.zip`) /
 `https://lbb4000-dotcom.github.io/snake-arena/dist.zip`. До пуша облачная
-сборка 1.0.1 не проверена.
+сборка 1.1.0 и публикация Pages не проверены.

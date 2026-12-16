@@ -65,8 +65,8 @@ export default config;
 Создан `npx cap add android` (Capacitor 7.6.11):
 
 - `android/app/build.gradle`: `namespace "com.kuzmin.snakearena"`,
-  `applicationId "com.kuzmin.snakearena"`, `versionCode 2`,
-  `versionName "1.0.1"`.
+  `applicationId "com.kuzmin.snakearena"`, `versionCode 3`,
+  `versionName "1.1.0"`.
 - `android/app/src/main/AndroidManifest.xml`: `android:label="@string/app_name"`,
   `android:icon="@mipmap/ic_launcher"`,
   `android:roundIcon="@mipmap/ic_launcher_round"`, активность

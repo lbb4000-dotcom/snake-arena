@@ -4,30 +4,37 @@
 (15 ботов + игрок), 500+ объектов лута, шесть боссов, кампания, гараж, OTA и
 сборка в Capacitor APK.
 
-**Версия 1.0.1 (патч-релиз этапа 6В).** Реализованы игровое ядро и все режимы,
-рендер с Auto-FPS, сохранения, звук и вибро, сенсорное управление, OTA-модуль
-(`src/updater/**`), Capacitor 7 Android-проект, GitHub Actions workflow
-(`.github/workflows/release.yml`: тесты/сборка/OTA/E2E/Pages + облачная сборка
-APK и GitHub Release), генератор `manifest.json`, валидатор workflow и
-Release Gate. В 1.0.1 исправлен шаг Android SDK облачной сборки: вместо
+**Версия 1.1.0 (финальный релиз этапа 7 — 7А/7Б/7В/7Г).** Реализованы
+игровое ядро и все режимы, рендер с Auto-FPS, сохранения, звук и вибро,
+сенсорное управление, OTA-модуль (`src/updater/**`), Capacitor 7
+Android-проект, GitHub Actions workflow (`.github/workflows/release.yml`:
+тесты/сборка/OTA/E2E/Pages + облачная сборка APK и GitHub Release),
+генератор `manifest.json`, валидатор workflow и Release Gate. В 1.1.0 вошли
+этапы 7А (эволюция 1–10 и толщина, пищевая цепочка, Боссы 2.0, боевой UX),
+7Б (перки 1 из 3, контракты, кубки/звания, Пилот 1–50, 3 звезды, спутники,
+Save v3), 7В (48 вариантов экипировки, Квантовый Клинок Всевластия,
+слияние 3→1, сундуки/`chest_pity`, Витрина Мечты, кликабельная шапка,
+«Как играть», итоги Арены) и 7Г (версия 1.1.0, Android `versionName 1.1.0` /
+`versionCode 3`, документация и финальные гейты). Версия **1.0.1** — прошлый
+патч-релиз этапа 6В: в нём исправлен шаг Android SDK облачной сборки (вместо
 `android-actions/setup-android@v3` используется предустановленный SDK раннера
-(`ANDROID_HOME`). Первый облачный запуск `v1.0.0` (run 49672062678): `web` —
+`ANDROID_HOME`); первый облачный запуск `v1.0.0` (run 49672062678): `web` —
 успех, `deploy` — блокировка Pages environment (исправлено настройками
 репозитория: добавлена tag-политика `v*`), `android` — падение на
-`sdkmanager tools` (`Failed to find package 'tools'`). Локальные ворота этапа
-7В (см. раздел ниже): `typecheck`, `build`, `verify:dist`, `test:run`
-(**97 файлов, 848 тестов**), `e2e` (**9 сценариев, 196 проверок**); стресс —
-20/20, `verify:workflow` — 78 проверок (исторические ворота: 7А — 85 файлов,
-690 тестов, 171 проверка E2E; 7Б — 92 файла, 793 теста, 173 проверки E2E).
-Локально APK
-не собран — в окружении JDK 11 и нет Android SDK; облачная сборка APK и
-GitHub Release выполняются на теге `v1.0.1` (тег ставит руководитель после
-ревью).
+`sdkmanager tools` (`Failed to find package 'tools'`). Финальные локальные
+ворота 1.1.0 (фактический прогон): `typecheck` — exit 0, `build` — exit 0,
+`verify:dist` — exit 0, `test:run` — **97 файлов, 849 тестов**,
+`verify:workflow` — **78 проверок**, `e2e` — **9 сценариев, 196 проверок**,
+`e2e:stress` — **20/20**; `npm run build && npx cap sync android` — exit 0
+(веб-ассеты в `android/app/src/main/assets/public`, без `art-source`/
+`release`/`emblem-source`). Локально APK не собран — в окружении JDK 11 и
+нет Android SDK; облачная сборка APK и GitHub Release выполняются на теге
+`v1.1.0` (аннотированный тег и пуш ставит руководитель после ревью).
 
-## Этап 7А — эволюция, пищевая цепочка, Боссы 2.0 и боевой UX (версия 1.0.1)
+## Этап 7А — эволюция, пищевая цепочка, Боссы 2.0 и боевой UX (в составе 1.1.0)
 
-В ветке реализован только этап **7А** (7Б/7В/7Г не входили; версия остаётся
-**1.0.1**). Подробный API — `docs/evolution-api.md`.
+Этап **7А** реализован в составе релиза **1.1.0** (исторически на этапе 7А
+версия оставалась **1.0.1**). Подробный API — `docs/evolution-api.md`.
 
 - **Уровни эволюции 1..10** по длине (`src/game/evolution.ts`): пороги
   `0, 320, 430, 580, 780, 1040, 1380, 1820, 2400, 3150` px (ранние сжаты:
@@ -76,11 +83,11 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
 (616); существующие тесты 7А осмысленно обновлены под новые правила
 (см. `docs/evolution-api.md`).
 
-## Этап 7Б — перки, контракты, кубки, Пилот, 3 звезды, спутники и Save v3 (версия 1.0.1)
+## Этап 7Б — перки, контракты, кубки, Пилот, 3 звезды, спутники и Save v3 (в составе 1.1.0)
 
-Реализован только этап **7Б** (7В/7Г не входили; версия остаётся **1.0.1**,
-без push). API — `docs/perks-api.md`, `docs/progression-api.md`,
-`docs/save-api.md`.
+Этап **7Б** реализован в составе релиза **1.1.0** (исторически на этапе 7Б
+версия оставалась **1.0.1**, без push). API — `docs/perks-api.md`,
+`docs/progression-api.md`, `docs/save-api.md`.
 
 - **6 квантовых перков в бою** (`src/game/perks.ts`): выбор 1 из 3 при первом
   за забег достижении Ур. 3, 5 и 7 (битовая маска порогов в `PerkState`;
@@ -156,11 +163,12 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
 +1 к `tests/game/contracts.test.ts` (сброс трекера). Существующие тесты 7А осмысленно
 обновлены под v3 и выбор перков (без ослабления проверок).
 
-## Этап 7В — арсенал, «Квантовый Клинок Всевластия», слияние 3→1, сундуки и UI (версия 1.0.1)
+## Этап 7В — арсенал, «Квантовый Клинок Всевластия», слияние 3→1, сундуки и UI (в составе 1.1.0)
 
-Реализован этап **7В** (7Г/версия 1.1.0 не входили; версия остаётся **1.0.1**,
-без push). API — `docs/equipment-api.md`, обновления — `docs/save-api.md`,
-`docs/garage-api.md`, `docs/progression-api.md`, `docs/e2e-api.md`.
+Этап **7В** реализован в составе релиза **1.1.0** (исторически на этапе 7В
+версия оставалась **1.0.1**, без push; 7Г поднял её до **1.1.0**). API —
+`docs/equipment-api.md`, обновления — `docs/save-api.md`, `docs/garage-api.md`,
+`docs/progression-api.md`, `docs/e2e-api.md`.
 
 - **Экипировка: 4 слота × 12 предметов × 4 редкости = 48 вариантов**
   (`src/game/equipment.ts`, `docs/equipment-api.md`): `weapon` (Плазменные
@@ -260,6 +268,40 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
 `tests/game/events.test.ts` (новые поля `TreasureResult`, сводка итогов и
 «В Гараж»), существующие тесты 7А/7Б не ослаблены.
 
+## Этап 7Г — финальный релиз 1.1.0
+
+- **Версия 1.1.0:** `package.json`/`package-lock.json`, `src/version.ts`
+  (`APP_VERSION = '1.1.0'`), Android `versionName "1.1.0"`, **`versionCode 3`**
+  (осознанное решение: у 1.0.1 был `versionCode 2`; Android требует большего
+  `versionCode` для установки обновления поверх, поэтому 3, а не 2).
+  UI-версия (`Версия 1.1.0`), ожидания E2E и релизный тест согласованы.
+- **OTA-манифест:** `scripts/generate-manifest.mjs` берёт `version` из
+  `package.json` → `version: 1.1.0`, `currentVersion: 1.1.0`, `ios/android:
+  1.1.0`, `url: https://lbb4000-dotcom.github.io/snake-arena/dist.zip`;
+  `minNativeVersion` по умолчанию оставлен **`1.0.1`** — APK 1.0.1 совместим
+  с веб-бандлом 1.1.0 (новых нативных плагинов нет; состав плагинов
+  `@capacitor/app`, `@capacitor/haptics`, `@capgo/capacitor-updater` не
+  менялся). Переопределяется `--min-native`/`MANIFEST_MIN_NATIVE`.
+- **Android sync:** `npm run build && npx cap sync android` проходит без
+  SDK/JDK, копирует актуальные веб-ассеты в
+  `android/app/src/main/assets/public` (index.html, favicon.png,
+  icon-192.png, assets/*), плагины найдены (3); `art-source`/`release`/
+  `emblem-source` отсутствуют.
+- **CI/CD:** workflow `release.yml` не менялся; job `android` уже использует
+  предустановленный Android SDK раннера (шаг с `ANDROID_HOME`/
+  `ANDROID_SDK_ROOT`, без `setup-android`/`sdkmanager tools`),
+  `verify:workflow` — 78 проверок, exit 0.
+- **Финальные гейты 1.1.0 (фактический прогон):** `npm run typecheck` —
+  exit 0; `npm run test:run` — **97 файлов, 849 тестов** (после
+  `npm run build`, включая dist-тесты; +1 тест согласования версий в
+  `tests/release/manifest.test.ts`); `npm run build` — exit 0;
+  `npm run verify:dist` — exit 0; `npm run verify:workflow` — exit 0 (78);
+  `npm run e2e` — **9/9 сценариев, 196 проверок**, exit 0; `npm run
+  e2e:stress` — **20/20**, exit 0.
+- **Пуш и тег:** коммит `chore(release): v1.1.0 — версия, CHANGELOG/README,
+  гейты` в `main`; аннотированный тег `v1.1.0` и пуш выполняет руководитель
+  после ревью: `git push -u origin main && git push origin v1.1.0`.
+
 ## Обзор игры и возможностей
 
 - **Три режима:**
@@ -310,7 +352,7 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
   Артём Кузьмин», Creator Edition и живой статистикой.
 - **Android (Capacitor 7):** `com.kuzmin.snakearena`, adaptive-иконки с
   safe-padding 16–18%, `INTERNET`, системная кнопка «Назад», нативный Haptics,
-  `versionName 1.0.1` / `versionCode 2`.
+  `versionName 1.1.0` / `versionCode 3`.
 - **OTA:** self-hosted через GitHub Pages (`manifest.json` + `dist.zip`),
   `@capgo/capacitor-updater` с `autoUpdate: false`, `notifyAppReady()` после
   первого кадра, тихая проверка с таймаутом 3.5 с, плашка «Доступна версия
@@ -318,11 +360,11 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
   к базовой версии APK; в браузере/оффлайн — безопасное «Доступно в
   приложении».
 
-## Стек и версии (1.0.1)
+## Стек и версии (1.1.0)
 
 | Компонент | Версия | Примечание |
 | --- | --- | --- |
-| Приложение | **1.0.1** | `package.json`, `src/version.ts` (`APP_VERSION`), Android `versionName 1.0.1` / `versionCode 2` |
+| Приложение | **1.1.0** | `package.json`, `src/version.ts` (`APP_VERSION`), Android `versionName 1.1.0` / `versionCode 3` |
 | TypeScript | 5.9.3 | strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` |
 | Vite | 6.4.6 | dev-сервер и production-сборка (`base: './'`, target `es2022`) |
 | Vitest | 3.2.7 | unit-тесты и бенчмарки |
@@ -376,7 +418,7 @@ npm run verify:dist  # проверка артефактов и лимитов d
 
 ```bash
 node scripts/generate-manifest.mjs --out dist/manifest.json \
-  --date 2026-12-16T12:00:00Z --changelog "Snake Arena 1.0.1"
+  --date 2026-12-16T12:00:00Z --changelog "Snake Arena 1.1.0"
 # опции: --out, --date, --changelog, --min-native (1.0.1), --base
 # env:   MANIFEST_OUT, MANIFEST_DATE, MANIFEST_CHANGELOG, MANIFEST_MIN_NATIVE, MANIFEST_BASE
 ```
@@ -413,8 +455,9 @@ GitHub Release на теге `v*`.
   `version`, `currentVersion`, `minNativeVersion`, `date` (ISO 8601),
   `changelog`, `url` (обязательный абсолютный https-URL),
   `ios`, `android`, `assets`. Генератор `scripts/generate-manifest.mjs` пишет
-  `version/currentVersion` из `package.json`, `minNativeVersion: '1.0.1'`
-  (первый рабочий APK; переопределяется `--min-native`/`MANIFEST_MIN_NATIVE`),
+  `version/currentVersion` из `package.json` (сейчас `1.1.0`),
+  `minNativeVersion: '1.0.1'` (первый рабочий APK; совместим с веб-бандлом
+  1.1.0, переопределяется `--min-native`/`MANIFEST_MIN_NATIVE`),
   `url: https://lbb4000-dotcom.github.io/snake-arena/dist.zip`, `ios/android =
   version`, `assets: ['dist.zip']`; результат проходит `parseUpdateManifest`.
 - Архив: `cd dist && zip -r ../dist.zip .` — `index.html` строго в корне;
@@ -473,7 +516,9 @@ Workflow `.github/workflows/release.yml` (подробно — `docs/ci-cd.md`):
 блокировка Pages environment (исправлено настройками репозитория: добавлена
 tag-политика `v*`); `android` — падение `android-actions/setup-android@v3` на
 `sdkmanager tools` (`Failed to find package 'tools'`), исправлено в `1.0.1`.
-Патч `v1.0.1` ещё не запушен и в облаке не проверен.
+Релиз `1.1.0` подготовлен локальным коммитом; аннотированный тег `v1.1.0`
+и пуш `main` выполняет руководитель после ревью. До пуша облачная сборка
+APK 1.1.0, GitHub Release и обновление Pages не проверялись.
 
 ## Пуш (инструкция владельцу)
 
@@ -484,14 +529,17 @@ origin  https://github.com/lbb4000-dotcom/snake-arena.git (fetch)
 origin  https://github.com/lbb4000-dotcom/snake-arena.git (push)
 ```
 
-Ветка `main`. Для патч-релиза `v1.0.1` после ревью создать аннотированный тег
-`v1.0.1` на коммите `fix(ci): Android SDK раннера и версия 1.0.1` и выполнить:
+Ветка `main`. Для релиза `v1.1.0` после ревью создать аннотированный тег
+`v1.1.0` на коммите `chore(release): v1.1.0 — версия, CHANGELOG/README, гейты`
+и выполнить:
 
 ```bash
 git remote -v
-git push -u origin main
-git push origin v1.0.1
+git push -u origin main && git push origin v1.1.0
 ```
+
+Исторически патч `v1.0.1` готовился коммитом
+`fix(ci): Android SDK раннера и версия 1.0.1`.
 
 После пуша тега запустится workflow: `web` → `deploy` (GitHub Pages, для тегов
 `v*` уже разрешена tag-политика environment) и `android` (APK-артефакт +
@@ -580,7 +628,7 @@ snake-arena/
 | --- | --- |
 | `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.md` | Release Gate этапа 6В после исправлений: команды, числа, exit-коды, SHA, статус APK |
 | `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.json` | те же результаты в машиночитаемом виде |
-| `reports/stage5c/E2E-REPORT.md`, `e2e.json` | E2E 9 сценариев / 196 проверок (актуальный прогон 7В; в клоне 7В) |
+| `reports/stage5c/E2E-REPORT.md`, `e2e.json` | E2E 9 сценариев / 196 проверок (актуальный прогон 7Г/1.1.0) |
 | `reports/snake-arena/stage6/6b/E2E-REPORT.md`, `e2e.json` | исторический отчёт E2E этапа 6В |
 | `reports/stage7a/banner-portrait.png`, `banner-landscape.png` | баннеры `?demo=event` 390×844 и 844×390 (Pillow: 18 904 и 21 498 цветов; без перекрытия мини-карты) |
 | `reports/snake-arena/stage6/6b/STRESS-REPORT.md`, `stress.json` | стресс 20/20 |
@@ -596,9 +644,12 @@ snake-arena/
 
 ## Тесты и Release Gate
 
-- **Unit-тесты:** **97 файлов, 848 тестов** (`npm run test:run` — 848 passed,
+- **Unit-тесты:** **97 файлов, 849 тестов** (`npm run test:run` — 849 passed,
   exit 0; после `npm run build` выполняются и dist-тесты; без `dist/` они
-  пропускаются). Прирост 7В (+55 к 793): 14 тестов каталога/ТТХ/сундуков
+  пропускаются). Прирост 7Г/1.1.0: +1 тест согласования версий
+  (`tests/release/manifest.test.ts`: `package.json` = `APP_VERSION` = Android
+  `versionName 1.1.0`, `versionCode 3`, манифест 1.1.0 с `minNativeVersion
+  1.0.1` и прямым `url`). Прирост 7В (+55 к 793): 14 тестов каталога/ТТХ/сундуков
   (`tests/game/equipment.test.ts`, включая точные значения/единицы всех 48
   вариантов), 17 тестов эффектов в `World`
   (`tests/game/equipment-effects.test.ts`), 10 тестов сохранения
@@ -628,8 +679,9 @@ snake-arena/
   `tests/audio/haptics.test.ts` (16), `tests/native/haptics.test.ts` (2) и
   `tests/native/haptics-bridge.test.ts` (3), `tests/game/collisions.test.ts` (5),
   `tests/game/blitz-results.test.ts` (1) и `tests/ui/blitz-results.test.ts` (1).
-- **E2E:** `npm run e2e` — 9 сценариев, **196 проверок** (196/196, exit 0,
-  три прогона подряд; 7В: сценарий 02 — 23 проверки (шапка и «Как играть»),
+- **E2E:** `npm run e2e` — 9 сценариев, **196 проверок** (196/196, exit 0;
+  финальный прогон 7Г/1.1.0 — 9/9 за 107.5 с, исторически в 7В — три
+  прогона подряд; 7В: сценарий 02 — 23 проверки (шапка и «Как играть»),
   05 — 16 (памятка из паузы), 06 — 24 (детерминированный seed сундуков,
   дельты инвентаря, точная строка ТТХ, Escape на экране сундука, прокачка и
   слияние 3→1), 07 — 29 (сводка итогов Арены, «В Гараж», повторный Blitz),
@@ -640,18 +692,23 @@ snake-arena/
   16 акторов, 700 лута, `neon-titan`, rAF-кадры, Auto-FPS, память и пулы;
   отчёты в `reports/stage5c2/`.
 - **Workflow:** `npm run verify:workflow` — 78 проверок, exit 0.
-- **Release Gate 6В (после исправлений):** фактический прогон
-  `typecheck → build → verify:dist → test:run → verify:workflow → e2e →
-  e2e:stress` зафиксирован в `reports/stage6c/RELEASE-GATE-FINAL.md` и
-  `RELEASE-GATE-FINAL.json` (для 1.0.0); в 1.0.1 обновлены ожидания версии
-  в E2E, перепрогон E2E/стресса в патч не входил.
+- **Release Gate 1.1.0 (7Г, фактические результаты):** `npm run typecheck` —
+  exit 0 (18 с); `npm run build` — exit 0 (5 с); `npm run verify:dist` —
+  exit 0 (13 файлов dist, android assets/public — 15 файлов, без утечек);
+  `npm run test:run` — **97 файлов, 849 тестов**, exit 0 (126 с);
+  `npm run verify:workflow` — **78 проверок**, exit 0; `npm run e2e` —
+  **9/9, 196 проверок**, exit 0 (107.5 с); `npm run e2e:stress` —
+  **20/20**, exit 0 (42.1 с). Исторический Release Gate 6В (1.0.0)
+  зафиксирован в `reports/stage6c/RELEASE-GATE-FINAL.md` и
+  `RELEASE-GATE-FINAL.json`; в 1.0.1 обновлены ожидания версии в E2E.
 
 ## Ограничения
 
 - **Локальный APK не собран:** JDK 11 и нет Android SDK; облачная сборка
   выполняется workflow на `ubuntu-latest` (JDK 21 + предустановленный Android
-  SDK) после пуша; первый рабочий APK ожидается в `v1.0.1` (`v1.0.0` не
-  собрался из-за `setup-android@v3`). Реальная установка APK на
+  SDK) после пуша; исправление шага SDK вошло в `1.0.1`, финальный релиз
+  `1.1.0` подготовлен локально, тег `v1.1.0` и пуш — за руководителем
+  (`v1.0.0` не собрался из-за `setup-android@v3`). Реальная установка APK на
   Android-устройство, кнопка «Назад», Haptics и нативный OTA
   (download/set/reset) на устройстве не проверялись — OTA-действия покрыты
   unit-тестами с фейковым адаптером, в браузере дают `unsupported`.
@@ -664,8 +721,9 @@ snake-arena/
   `Network.setBlockedURLs`; реальные запросы к Pages не выполняются.
 - **Облако проверено частично:** запуск `v1.0.0` (run 49672062678) — `web`
   успешен, `deploy` требовал tag-политику Pages (настроена в репозитории),
-  `android` падал на `setup-android@v3`; исправление 1.0.1, сборка APK и
-  GitHub Release на `v1.0.1` до пуша в облаке не проверялись.
+  `android` падал на `setup-android@v3`; исправление 1.0.1 и релиз 1.1.0
+  готовятся локально, сборка APK и GitHub Release на `v1.1.0` до пуша в
+  облаке не проверялись.
 - **Сезоны:** `newyear`/`spring` — визуальные хуки (снег/шапочки/Санта/
   лепестки/коробки) без изменения игрового баланса; по умолчанию `none`.
 - **E2E-сценарий кампании** проверяет экран поражения (`ПОРАЖЕНИЕ`, скрытый

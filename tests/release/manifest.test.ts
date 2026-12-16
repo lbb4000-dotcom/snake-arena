@@ -122,6 +122,27 @@ describe('generate-manifest.mjs', () => {
     expect(manifest?.url).toBe(EXPECTED_URL);
   });
 
+  it('версия релиза 1.1.0 согласована: package.json, APP_VERSION, Android и манифест', () => {
+    const versionTs = readFileSync(join(ROOT, 'src', 'version.ts'), 'utf8');
+    const gradle = readFileSync(join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
+    expect(PACKAGE_JSON.version).toBe('1.1.0');
+    expect(versionTs).toContain("APP_VERSION = '1.1.0'");
+    expect(gradle).toContain('versionName "1.1.0"');
+    expect(gradle).toMatch(/versionCode\s+3\b/);
+    const dir = makeTempDir();
+    const out = join(dir, 'release-manifest.json');
+    const result = runGenerator(['--out', out]);
+    expect(result.status, result.stderr).toBe(0);
+    const manifest = parseUpdateManifest(readFileSync(out, 'utf8'));
+    expect(manifest?.version).toBe('1.1.0');
+    expect(manifest?.currentVersion).toBe('1.1.0');
+    expect(manifest?.minNativeVersion).toBe('1.0.1');
+    expect(manifest?.url).toBe(EXPECTED_URL);
+    expect(manifest?.ios).toBe('1.1.0');
+    expect(manifest?.android).toBe('1.1.0');
+    expect(manifest?.assets).toEqual(['dist.zip']);
+  });
+
   it('по умолчанию пишет dist/manifest.json с датой ISO 8601', () => {
     const dir = makeTempDir();
     const out = join(dir, 'default.json');
