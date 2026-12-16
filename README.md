@@ -143,7 +143,7 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
 (после `build`, включая dist-тесты), все passed, exit 0; `build` — успешно;
 `verify:dist` — успешно; `e2e` — **9/9 сценариев, 173 проверки**, exit 0;
 `e2e:stress` — 20/20, exit 0. Новые тесты: `tests/game/perks.test.ts` (19),
-`contracts.test.ts` (16), `progression.test.ts` (13), `companions.test.ts`
+`contracts.test.ts` (16), `progression.test.ts` (15), `companions.test.ts`
 (10), `tests/save/progression-save.test.ts` (15),
 `tests/save/save-v3-migration.test.ts` (7),
 `tests/ui/progression-ui.test.ts` (6), плюс тесты safe-area BOOST в
