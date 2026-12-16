@@ -62,6 +62,13 @@ export const BOSS_EXPLOSION_COINS = 40;
 export const BOSS_EXPLOSION_CRYSTAL_MASS = 4;
 /** Неуязвимость и визуальный шлейф после фазового скачка фантома, секунды. */
 export const BOSS_AFTERIMAGE_DURATION = 0.4;
+/** Оглушение после снятия брони: контактный урон босса отключён, секунды. */
+export const BOSS_STUN_DURATION = 1.8;
+/** Задержка перехода к победе после снятия последней брони (серия взрывов). */
+export const BOSS_DEFEAT_DURATION = 1.2;
+/** Число взрывов вдоль тела босса за финальную серию. */
+export const BOSS_DEFEAT_BURSTS = 8;
+export const BOSS_DEFEAT_INTERVAL = BOSS_DEFEAT_DURATION / BOSS_DEFEAT_BURSTS;
 
 const PHASE_SECOND_THRESHOLD = 2 / 3;
 const PHASE_THIRD_THRESHOLD = 1 / 3;
@@ -81,6 +88,10 @@ export interface BossState {
   y: number;
   angle: number;
   defeated: boolean;
+  /** Остаток оглушения после снятия брони, секунды. */
+  stun: number;
+  /** Остаток финальной серии взрывов (0 — серия не идёт). */
+  defeatTimer: number;
 }
 
 /** Пустой снимок до появления босса; создаётся один раз при инициализации. */
@@ -98,6 +109,8 @@ export function createBossState(): BossState {
     y: 0,
     angle: 0,
     defeated: false,
+    stun: 0,
+    defeatTimer: 0,
   };
 }
 
@@ -181,6 +194,17 @@ export class Boss {
   mineCooldown = 0;
   invulnUntil = 0;
   afterimageTimer = 0;
+  /** Оглушение: пока > 0, контактный урон головой/телом отключён. */
+  stun = 0;
+  /** Остаток 1.2-сек финальной серии взрывов после снятия последней брони. */
+  defeatTimer = 0;
+  defeatElapsed = 0;
+  /** Сколько взрывов серии уже сработало (0..BOSS_DEFEAT_BURSTS). */
+  defeatBursts = 0;
+  /** Предрассчитанные точки взрывов вдоль тела на момент поражения. */
+  readonly defeatX = new Float32Array(BOSS_DEFEAT_BURSTS);
+  readonly defeatY = new Float32Array(BOSS_DEFEAT_BURSTS);
+  readonly defeatDistance = new Float32Array(BOSS_DEFEAT_BURSTS);
 
   victoryBurst = false;
   salute = false;
@@ -282,6 +306,13 @@ export class Boss {
     this.mineCooldown = 0;
     this.invulnUntil = 0;
     this.afterimageTimer = 0;
+    this.stun = 0;
+    this.defeatTimer = 0;
+    this.defeatElapsed = 0;
+    this.defeatBursts = 0;
+    this.defeatX.fill(0);
+    this.defeatY.fill(0);
+    this.defeatDistance.fill(0);
     this.victoryBurst = false;
     this.salute = false;
 
@@ -380,6 +411,8 @@ export class Boss {
     value.y = this.snake.y;
     value.angle = this.snake.angle;
     value.defeated = this.defeated;
+    value.stun = this.stun;
+    value.defeatTimer = this.defeatTimer;
     return value;
   }
 
@@ -394,6 +427,24 @@ export class Boss {
     }
     if (this.afterimageTimer > 0) {
       this.afterimageTimer = this.afterimageTimer > dt ? this.afterimageTimer - dt : 0;
+    }
+    if (this.stun > 0) {
+      this.stun = this.stun > dt ? this.stun - dt : 0;
+    }
+    if (this.defeatTimer > 0) {
+      this.defeatTimer = this.defeatTimer > dt ? this.defeatTimer - dt : 0;
+      if (this.defeatTimer <= COOLDOWN_EPSILON) this.defeatTimer = 0;
+      this.defeatElapsed = BOSS_DEFEAT_DURATION - this.defeatTimer;
+      while (this.defeatBursts < BOSS_DEFEAT_BURSTS) {
+        const nextAt = this.defeatBursts * BOSS_DEFEAT_INTERVAL;
+        if (this.defeatElapsed + COOLDOWN_EPSILON >= nextAt) this.defeatBursts++;
+        else break;
+      }
+      if (this.defeatTimer <= 0) {
+        this.defeatTimer = 0;
+        this.defeatElapsed = BOSS_DEFEAT_DURATION;
+        this.defeatBursts = BOSS_DEFEAT_BURSTS;
+      }
     }
     if (time < this.invulnUntil - COOLDOWN_EPSILON) return;
     this.invulnUntil = 0;
@@ -423,7 +474,12 @@ export class Boss {
       this.alive = false;
       this.victoryBurst = true;
       this.attackKind = 'salute';
+      this.stun = 0;
+      this.beginDefeatSequence();
       if (this.definition.kind === 'neon-titan') this.salute = true;
+    } else {
+      // Снятие брони оглушает босса: контактный урон отключён, игрок собирает лут.
+      this.stun = BOSS_STUN_DURATION;
     }
     return true;
   }
@@ -470,6 +526,28 @@ export class Boss {
     this.afterimageTimer = duration;
     const until = time + duration;
     if (until > this.invulnUntil) this.invulnUntil = until;
+  }
+
+  /** Фиксирует точки серии взрывов вдоль тела на момент поражения. */
+  private beginDefeatSequence(): void {
+    this.defeatTimer = BOSS_DEFEAT_DURATION;
+    this.defeatElapsed = 0;
+    // Первый взрыв — в момент снятия последней брони, далее каждые 0.15 с.
+    this.defeatBursts = 1;
+    const snake = this.snake;
+    const length = snake.length;
+    const count = BOSS_DEFEAT_BURSTS;
+    for (let i = 0; i < count; i++) {
+      const distance = count > 1 ? (length * i) / (count - 1) : 0;
+      this.defeatDistance[i] = distance;
+      if (snake.getBodyPointAtDistance(distance, this.point)) {
+        this.defeatX[i] = this.point.x;
+        this.defeatY[i] = this.point.y;
+      } else {
+        this.defeatX[i] = snake.x - Math.cos(snake.angle) * distance;
+        this.defeatY[i] = snake.y - Math.sin(snake.angle) * distance;
+      }
+    }
   }
 
   private updatePhase(): void {

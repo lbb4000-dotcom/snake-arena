@@ -6,6 +6,12 @@ import { Snake } from '../core/snake';
 import { PotionState } from './potions';
 import { BOOST_SPEED_MULTIPLIER, BOOST_START_ENERGY, BOOST_TURBO_MULTIPLIER, updateBoostState } from './boost';
 import type { BotBrain } from './bot';
+import {
+  EVOLUTION_BASE_THICKNESS,
+  levelForLength,
+  reachScaleForLevel,
+  thicknessForLevel,
+} from './evolution';
 
 export const ACTOR_START_LENGTH = 240;
 export const ACTOR_DEFAULT_SPEED = 160;
@@ -85,6 +91,7 @@ export class Actor {
     this.baseSpeed = this.snake.speed;
     this.baseTurnRate = this.snake.turnRate;
     this.effects = new PotionState(this.invulnScale);
+    this.syncEvolution();
   }
 
   get mass(): number {
@@ -93,6 +100,28 @@ export class Actor {
 
   get headRadius(): number {
     return this.snake.headRadius;
+  }
+
+  /** Уровень эволюции 1..10 по текущей длине (пересчитывается детерминированно). */
+  get level(): number {
+    return levelForLength(this.snake.length);
+  }
+
+  /** Множитель радиуса подбора/магнита относительно Ур. 1 (1.0 → 2.588). */
+  get reachScale(): number {
+    return reachScaleForLevel(this.level);
+  }
+
+  /**
+   * Приводит толщину змеи к уровню эволюции: базовая толщина 22 px ×
+   * множитель 0.85..2.20. Не трогает baseSpeed, baseTurnRate и апгрейды.
+   * Возвращает true, если толщина изменилась.
+   */
+  syncEvolution(): boolean {
+    const target = thicknessForLevel(this.level);
+    if (this.snake.thickness === target) return false;
+    this.snake.thickness = target;
+    return true;
   }
 
   /** Эффекты, энергия, скорость и движение змеи за шаг. */
@@ -104,6 +133,7 @@ export class Actor {
       return;
     }
     this.effects.update(dt);
+    this.syncEvolution();
     const slow = (time < this.slowUntil ? 0.5 : 1) * this.terrainSlow;
     if (this.freeBoost) {
       // Безумная лихорадка: буст бесплатный, энергия не тратится, перегрузка не копится.
@@ -132,9 +162,10 @@ export class Actor {
       angle,
       speed: this.baseSpeed,
       turnRate: this.baseTurnRate,
-      thickness: this.snake.thickness,
+      thickness: EVOLUTION_BASE_THICKNESS,
       startLength: this.startLength,
     });
+    this.syncEvolution();
     this.score = 0;
     this.kills = 0;
     this.chests = 0;

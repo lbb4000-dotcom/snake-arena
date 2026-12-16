@@ -67,13 +67,17 @@ import {
   createBossVisualState,
   createEventVisualState,
   createHudState,
+  createImpactVisualState,
 } from './visual';
 import type {
   BossEffectsVisualState,
   BossVisualState,
   EventVisualState,
   HudState,
+  ImpactVisualState,
 } from './visual';
+import { EVOLUTION_BASE_THICKNESS, lengthAfterLevelLoss } from './evolution';
+import { ImpactPopupPool, LEVEL_LOSS_FLASH_DURATION } from './impact';
 
 export type GameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -137,6 +141,11 @@ const BOSS_DROP_JITTER = 24;
 const BOSS_COIN_JITTER = 18;
 const BOSS_EXPLOSION_JITTER = 240;
 const BOSS_EXPLOSION_COIN_JITTER = 280;
+const LEVEL_LOSS_CRYSTALS_MIN = 8;
+const LEVEL_LOSS_CRYSTALS_MAX = 10;
+const LEVEL_LOSS_CRYSTAL_MASS = 2;
+const LEVEL_LOSS_DROP_RADIUS_MIN = 70;
+const LEVEL_LOSS_DROP_RADIUS_MAX = 150;
 const TAU = Math.PI * 2;
 
 export interface TreasureResult {
@@ -251,6 +260,15 @@ export class World {
   private readonly eventVisualValue: EventVisualState;
   private readonly hudValue: HudState;
   private readonly bossDropPoint: { x: number; y: number };
+
+  /** Пул всплывающих боевых текстов (этап 7А, zero-GC). */
+  private readonly impactPopups = new ImpactPopupPool();
+  private readonly impactVisualValue: ImpactVisualState;
+  private bossImpactSerialValue = 0;
+  private bossImpactTimeValue = 0;
+  private levelLossFlashTimerValue = 0;
+  private levelLossFlashSerialValue = 0;
+  private levelLossDropCountValue = 0;
 
   /** Кампания 3Б-2; null в classic/treasure. */
   private campaign: Campaign | null = null;
@@ -381,6 +399,7 @@ export class World {
     this.bossEffectsVisualValue = createBossEffectsVisualState();
     this.eventVisualValue = createEventVisualState();
     this.hudValue = createHudState();
+    this.impactVisualValue = createImpactVisualState();
     this.bossDropPoint = { x: 0, y: 0 };
     this.emptyCampaignState = createCampaignState();
 
@@ -515,6 +534,10 @@ export class World {
       value.afterimage = false;
       value.invulnUntil = 0;
       value.defeated = false;
+      value.stun = 0;
+      value.defeatTimer = 0;
+      value.defeatElapsed = 0;
+      value.defeatBursts = 0;
       return value;
     }
     value.active = boss.alive && !boss.defeated;
@@ -532,6 +555,10 @@ export class World {
     value.afterimage = boss.afterimage;
     value.invulnUntil = boss.invulnUntil;
     value.defeated = boss.defeated;
+    value.stun = boss.stun;
+    value.defeatTimer = boss.defeatTimer;
+    value.defeatElapsed = boss.defeatElapsed;
+    value.defeatBursts = boss.defeatBursts;
     return value;
   }
 
@@ -653,6 +680,31 @@ export class World {
     value.bossPhase = boss === null ? 0 : boss.phase;
     value.bossDefeated = this.bossDefeatedValue;
     value.bossTitle = boss === null ? '' : boss.definition.title;
+    return value;
+  }
+
+  /** Снимок боевого импакта и вспышки потери уровня (объект переиспользуется). */
+  get impactVisualState(): ImpactVisualState {
+    const value = this.impactVisualValue;
+    let count = 0;
+    const pool = this.impactPopups;
+    for (let i = 0; i < pool.capacity; i++) {
+      if (!pool.isActive(i)) continue;
+      const out = value.popups[count];
+      if (out === undefined) break;
+      out.code = pool.getCode(i);
+      out.x = pool.getX(i);
+      out.y = pool.getY(i);
+      out.age = pool.getAge(i);
+      out.life = pool.getLife(i);
+      count++;
+    }
+    value.popupCount = count;
+    value.bossImpactSerial = this.bossImpactSerialValue;
+    value.bossImpactTime = this.bossImpactTimeValue;
+    value.levelLossFlashTimer = this.levelLossFlashTimerValue;
+    value.levelLossFlashSerial = this.levelLossFlashSerialValue;
+    value.levelLossDropCount = this.levelLossDropCountValue;
     return value;
   }
 
@@ -842,6 +894,9 @@ export class World {
     this.bossDefeatedValue = false;
     this.bossEffects.clear();
     this.mines.clear();
+    this.impactPopups.clear();
+    this.levelLossFlashTimerValue = 0;
+    this.levelLossDropCountValue = 0;
 
     this.loot.clear();
     this.spawnLoot(data.lootTarget);
@@ -864,9 +919,10 @@ export class World {
     config.angle = 0;
     config.speed = player.baseSpeed;
     config.turnRate = player.baseTurnRate;
-    config.thickness = player.snake.thickness;
+    config.thickness = EVOLUTION_BASE_THICKNESS;
     config.startLength = player.startLength;
     player.snake.reset(config);
+    player.syncEvolution();
     player.alive = true;
     player.respawnIn = 0;
     player.shieldCharges = 0;
@@ -894,9 +950,10 @@ export class World {
     config.angle = angle;
     config.speed = bot.baseSpeed;
     config.turnRate = bot.baseTurnRate;
-    config.thickness = bot.snake.thickness;
+    config.thickness = EVOLUTION_BASE_THICKNESS;
     config.startLength = ACTOR_START_LENGTH;
     bot.snake.reset(config);
+    bot.syncEvolution();
     bot.score = 0;
     bot.kills = 0;
     bot.chests = 0;
@@ -1018,6 +1075,9 @@ export class World {
     const campaign = this.campaign;
     if (campaign === null || campaign.phase !== 'boss') return;
     if (!this.bossDefeatedValue) return;
+    const boss = this.bossValue;
+    // 1.2-сек серия взрывов вдоль тела босса до перехода к победе.
+    if (boss !== null && boss.defeatTimer > 0) return;
     this.player.score += CAMPAIGN_SCORE_REWARD;
     campaign.beginVictory();
     this.signals.push('victory', this.player.snake.x, this.player.snake.y, campaign.level);
@@ -1039,11 +1099,38 @@ export class World {
       );
       return;
     }
-    this.respawnCampaignPlayer(CAMPAIGN_RESPAWN_INVULN);
+    // Этап 7А: смерть с оставшимися жизнями отнимает ровно один уровень
+    // эволюции (минимум Ур. 1), роняет 8–10 кристаллов и даёт вспышку.
+    const reducedLength = lengthAfterLevelLoss(this.player.snake.length);
+    this.levelLossFlashTimerValue = LEVEL_LOSS_FLASH_DURATION;
+    this.levelLossFlashSerialValue++;
+    this.dropLevelLossCrystals();
+    this.respawnCampaignPlayer(CAMPAIGN_RESPAWN_INVULN, reducedLength);
+  }
+
+  /** 8–10 кристаллов рядом с точкой возрождения (центр арены). */
+  private dropLevelLossCrystals(): void {
+    const count = this.rng.int(LEVEL_LOSS_CRYSTALS_MIN, LEVEL_LOSS_CRYSTALS_MAX);
+    this.levelLossDropCountValue = count;
+    const radius = crystalRadius(LEVEL_LOSS_CRYSTAL_MASS);
+    for (let i = 0; i < count; i++) {
+      const angle = this.rng.range(0, TAU);
+      const distance = this.rng.range(LEVEL_LOSS_DROP_RADIUS_MIN, LEVEL_LOSS_DROP_RADIUS_MAX);
+      const x = Math.cos(angle) * distance;
+      const y = Math.sin(angle) * distance;
+      this.arena.clampInto(x, y, radius + 4, this.bossDropPoint);
+      this.loot.spawnCrystal(
+        this.bossDropPoint.x,
+        this.bossDropPoint.y,
+        LEVEL_LOSS_CRYSTAL_MASS,
+        LEVEL_LOSS_CRYSTAL_MASS * 10,
+        this.timeValue,
+      );
+    }
   }
 
   /** Немедленный респавн в центре: очки/убийства сохраняются, броня босса тоже. */
-  private respawnCampaignPlayer(invuln: number): void {
+  private respawnCampaignPlayer(invuln: number, startLength = this.player.startLength): void {
     const player = this.player;
     const boss = this.bossValue;
     const config = this.levelConfig;
@@ -1056,9 +1143,10 @@ export class World {
         : Math.atan2(boss.snake.y - config.y, boss.snake.x - config.x);
     config.speed = player.baseSpeed;
     config.turnRate = player.baseTurnRate;
-    config.thickness = player.snake.thickness;
-    config.startLength = player.startLength;
+    config.thickness = EVOLUTION_BASE_THICKNESS;
+    config.startLength = startLength;
     player.snake.reset(config);
+    player.syncEvolution();
     player.alive = true;
     player.respawnIn = 0;
     player.shieldCharges = 0;
@@ -1132,6 +1220,11 @@ export class World {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const h = dt > MAX_STEP_DT ? MAX_STEP_DT : dt;
     this.timeValue += h;
+    if (this.levelLossFlashTimerValue > 0) {
+      this.levelLossFlashTimerValue =
+        this.levelLossFlashTimerValue > h ? this.levelLossFlashTimerValue - h : 0;
+    }
+    this.impactPopups.update(h);
 
     // 1. Кампания: таймеры фаз и переходы до событий и босса.
     if (this.mode === 'campaign') {
@@ -1307,6 +1400,8 @@ export class World {
       hash = this.mix(hash, actor.snake.y);
       hash = this.mix(hash, actor.snake.angle);
       hash = this.mix(hash, actor.snake.length);
+      hash = this.mix(hash, actor.level);
+      hash = this.mix(hash, actor.snake.thickness);
       hash = this.mix(hash, actor.snake.speed);
       hash = this.mix(hash, actor.snake.turnRate);
       hash = this.mix(hash, actor.baseSpeed);
@@ -1449,6 +1544,10 @@ export class World {
       hash = this.mix(hash, boss.mineCooldown);
       hash = this.mix(hash, boss.invulnUntil);
       hash = this.mix(hash, boss.afterimageTimer);
+      hash = this.mix(hash, boss.stun);
+      hash = this.mix(hash, boss.defeatTimer);
+      hash = this.mix(hash, boss.defeatElapsed);
+      hash = this.mix(hash, boss.defeatBursts);
       hash = this.mix(hash, boss.victoryBurst ? 1 : 0);
       hash = this.mix(hash, boss.salute ? 1 : 0);
     }
@@ -1496,6 +1595,18 @@ export class World {
       hash = this.mix(hash, mine.pulse);
       hash = this.mix(hash, mine.playerInside ? 1 : 0);
     }
+    hash = this.mix(hash, this.bossImpactSerialValue);
+    hash = this.mix(hash, this.bossImpactTimeValue);
+    hash = this.mix(hash, this.levelLossFlashTimerValue);
+    hash = this.mix(hash, this.levelLossFlashSerialValue);
+    hash = this.mix(hash, this.levelLossDropCountValue);
+    for (let i = 0; i < this.impactPopups.capacity; i++) {
+      if (!this.impactPopups.isActive(i)) continue;
+      hash = this.mix(hash, this.impactPopups.getCode(i));
+      hash = this.mix(hash, this.impactPopups.getX(i));
+      hash = this.mix(hash, this.impactPopups.getY(i));
+      hash = this.mix(hash, this.impactPopups.getAge(i));
+    }
     return hash >>> 0;
   }
 
@@ -1505,6 +1616,7 @@ export class World {
     if (item.kind === 'crystal') {
       const mult = actor.effects.massMultiplier;
       actor.snake.grow(item.mass * 5 * mult);
+      actor.syncEvolution();
       actor.score += item.score * mult;
     } else if (item.kind === 'coin') {
       actor.score += item.score * actor.effects.massMultiplier;
@@ -1684,6 +1796,7 @@ export class World {
       if (actor.snake.length <= BOOST_MIN_LENGTH) continue;
       const cost = Math.min(BOOST_OVERLOAD_LENGTH_COST, actor.snake.length - BOOST_MIN_LENGTH);
       actor.snake.shrink(cost);
+      actor.syncEvolution();
 
       const snake = actor.snake;
       const radius = crystalRadius(1);
@@ -1778,7 +1891,8 @@ export class World {
     );
     if (hits === 0) return;
 
-    // 1. Лоб в лоб со змеёй: побеждает более крупная, слабая погибает.
+    // 1. Лоб в лоб со змеёй: при разнице уровней ≥2 меньший съедается,
+    //    при близких уровнях побеждает более крупная, слабая погибает.
     for (let h = 0; h < hits; h++) {
       const ownerId = this.ownerBuffer[h] as number;
       if (ownerId < 0 || ownerId >= this.actors.length) continue;
@@ -1790,12 +1904,21 @@ export class World {
       }
     }
 
-    // 2. Подрезка телом другой змеи: слабая теряет часть хвоста, сильная цела.
+    // 2. Тело другой змеи: разница уровней ≥2 — поедание, иначе подрезка
+    //    хвоста слабейшей (сильная остаётся целой).
     for (let h = 0; h < hits; h++) {
       const ownerId = this.ownerBuffer[h] as number;
       if (ownerId >= 0 && ownerId < this.actors.length) {
         const other = this.actors[ownerId] as Actor;
         if (!other.alive) continue;
+        if (actor.level >= other.level + 2) {
+          this.handleLethal(other, ownerId, index);
+          return;
+        }
+        if (other.level >= actor.level + 2) {
+          this.handleLethal(actor, index, ownerId);
+          return;
+        }
         if (snake.length > other.snake.length) {
           this.handleTailCut(other);
         } else {
@@ -1805,7 +1928,18 @@ export class World {
       }
     }
 
-    // 3. Тело босса (id >= 100) по-прежнему смертельно для змеи.
+    // 3. Тело босса (id >= 100) смертельно, но оглушённый босс не наносит вреда.
+    const boss = this.bossValue;
+    if (boss !== null && boss.stun > 0) {
+      let hasLethalOwner = false;
+      for (let h = 0; h < hits; h++) {
+        const ownerId = this.ownerBuffer[h] as number;
+        if (ownerId === boss.snake.id) continue;
+        hasLethalOwner = true;
+        break;
+      }
+      if (!hasLethalOwner) return;
+    }
     this.handleLethal(actor, index, -1);
   }
 
@@ -1818,11 +1952,22 @@ export class World {
   }
 
   /**
-   * Лобовое столкновение двух змей: крупнее выигрывает и остаётся целой,
-   * меньшая погибает (очки убийцы — победителю). При равной длине гибнут обе.
+   * Лобовое столкновение двух змей. Этап 7А: если одна змея на ≥2 уровня
+   * выше, меньшая съедается без урона для большой (добыча достаётся хищнику).
+   * При разнице <2 — прежние правила: крупнее выигрывает, при равной длине
+   * гибнут обе.
    */
   private handleHeadOn(actor: Actor, index: number, otherIndex: number): void {
     const other = this.actors[otherIndex] as Actor;
+    const levelDiff = actor.level - other.level;
+    if (levelDiff >= 2) {
+      this.handleLethal(other, otherIndex, index);
+      return;
+    }
+    if (levelDiff <= -2) {
+      this.handleLethal(actor, index, otherIndex);
+      return;
+    }
     const actorLength = actor.snake.length;
     const otherLength = other.snake.length;
     if (actorLength < otherLength) {
@@ -1849,7 +1994,10 @@ export class World {
     if (length > TAIL_CUT_MIN_LENGTH) {
       const cut = Math.max(TAIL_CUT_MIN_CUT, length * TAIL_CUT_FRACTION);
       const remaining = Math.max(TAIL_CUT_MIN_LENGTH, length - cut);
-      if (remaining < length) actor.snake.shrink(length - remaining);
+      if (remaining < length) {
+        actor.snake.shrink(length - remaining);
+        actor.syncEvolution();
+      }
     }
     actor.invulnUntil = this.timeValue + TAIL_CUT_INVULN * actor.invulnScale;
     this.bounce(actor);
@@ -1890,6 +2038,8 @@ export class World {
   private checkBossContact(): void {
     const boss = this.bossValue;
     if (boss === null || !boss.alive || boss.defeated) return;
+    // Оглушённый босс не наносит контактного урона головой/телом.
+    if (boss.stun > 0) return;
     const player = this.player;
     if (!player.alive) return;
     const hits = this.bodies.hitTestAll(
@@ -1905,11 +2055,13 @@ export class World {
       const hitY = boss.snake.y;
       if (!boss.hitArmor(this.timeValue, 'contact')) break;
       this.signals.push('boss-hit', hitX, hitY, boss.armor);
+      this.registerBossImpact('boss-armor-contact', hitX, hitY);
       this.dropBossArmorReward(hitX, hitY);
-      boss.bounceBack(BOSS_CONTACT_BOUNCE);
       if (boss.defeated) {
         this.markBossDefeated(hitX, hitY);
         this.dropBossExplosion(hitX, hitY);
+      } else {
+        boss.bounceBack(BOSS_CONTACT_BOUNCE);
       }
       break;
     }
@@ -1923,12 +2075,21 @@ export class World {
     const hitX = this.mines.hitX;
     const hitY = this.mines.hitY;
     this.signals.push('boss-hit', hitX, hitY, boss.armor);
+    this.registerBossImpact('boss-armor-mine', hitX, hitY);
     this.dropBossArmorReward(hitX, hitY);
-    boss.bounceBack(BOSS_CONTACT_BOUNCE);
     if (boss.defeated) {
       this.markBossDefeated(hitX, hitY);
       this.dropBossExplosion(hitX, hitY);
+    } else {
+      boss.bounceBack(BOSS_CONTACT_BOUNCE);
     }
+  }
+
+  /** Регистрирует импакт снятия брони: серия тряски и всплывающий текст. */
+  private registerBossImpact(kind: 'boss-armor-mine' | 'boss-armor-contact', x: number, y: number): void {
+    this.bossImpactSerialValue++;
+    this.bossImpactTimeValue = this.timeValue;
+    this.impactPopups.push(kind, x, y);
   }
 
   /** 12 кристаллов массы 2 и 8 монет вокруг точки удара по броне. */

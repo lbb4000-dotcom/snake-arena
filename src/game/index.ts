@@ -1,6 +1,44 @@
 export { Actor, ACTOR_START_LENGTH, ACTOR_DEFAULT_SPEED, ACTOR_DEFAULT_TURN_RATE, ACTOR_DEFAULT_THICKNESS, RESPAWN_DELAY } from './actor';
 export type { ActorConfig } from './actor';
 export {
+  EVOLUTION_MIN_LEVEL,
+  EVOLUTION_MAX_LEVEL,
+  EVOLUTION_BASE_THICKNESS,
+  EVOLUTION_MIN_MULTIPLIER,
+  EVOLUTION_MAX_MULTIPLIER,
+  FOOD_CHAIN_LEVEL_GAP,
+  LEVEL_THRESHOLDS,
+  levelForLength,
+  clampEvolutionLevel,
+  levelThreshold,
+  thicknessMultiplier,
+  thicknessForLevel,
+  reachScaleForLevel,
+  lengthAfterLevelLoss,
+  foodChainRelation,
+  canEat,
+  badgeRelationFor,
+} from './evolution';
+export type { FoodChainRelation, BadgeRelation } from './evolution';
+export {
+  IMPACT_POPUP_CAPACITY,
+  IMPACT_POPUP_LIFE,
+  LEVEL_LOSS_FLASH_DURATION,
+  CAMERA_SHAKE_DURATION,
+  CAMERA_SHAKE_AMPLITUDE,
+  IMPACT_TEXT_MINE,
+  IMPACT_TEXT_CONTACT,
+  IMPACT_TEXT_LEVEL_LOSS,
+  IMPACT_CODE_NONE,
+  IMPACT_CODE_MINE,
+  IMPACT_CODE_CONTACT,
+  IMPACT_CODE_LEVEL_LOSS,
+  impactCode,
+  impactText,
+  ImpactPopupPool,
+} from './impact';
+export type { ImpactPopupKind } from './impact';
+export {
   LootPool,
   LootItem,
   LOOT_CAPACITY,
@@ -51,6 +89,10 @@ export {
   EVENT_INTERVAL_MIN,
   EVENT_INTERVAL_MAX,
   BANNER_DURATION,
+  EVENT_PHRASES,
+  CHEST_REWARD_SUBTITLES,
+  eventPhraseAt,
+  chestRewardSubtitleAt,
   METEOR_COUNT,
   METEOR_DURATION,
   METEOR_ANGLE_HALF,
@@ -83,7 +125,7 @@ export {
   EVENT_WEIGHT_COMPRESSION,
   EVENT_WEIGHT_CHEST_TREASURE,
 } from './events';
-export type { EventKind, EventMode, EventState, ChestState } from './events';
+export type { EventKind, EventMode, EventState, ChestState, EventPhrase } from './events';
 export {
   Boss,
   BOSS_ID_BASE,
@@ -105,6 +147,10 @@ export {
   BOSS_EXPLOSION_COINS,
   BOSS_EXPLOSION_CRYSTAL_MASS,
   BOSS_AFTERIMAGE_DURATION,
+  BOSS_STUN_DURATION,
+  BOSS_DEFEAT_DURATION,
+  BOSS_DEFEAT_BURSTS,
+  BOSS_DEFEAT_INTERVAL,
   bossKindCode,
   bossAttackCode,
   createBossState,
@@ -177,6 +223,8 @@ export {
   MINE_INTERVAL,
   MINE_SPAWN_MIN,
   MINE_SPAWN_MAX,
+  MINE_PAIR_RADIUS_MIN,
+  MINE_PAIR_RADIUS_MAX,
   MINE_PULSE_RATE,
 } from './mines';
 export type { MinesState } from './mines';
@@ -195,6 +243,11 @@ export {
   CAMPAIGN_BOSS_ENTRY_INVULN,
   CAMPAIGN_LEVEL_START_INVULN,
   CAMPAIGN_BANNER_DURATION,
+  CAMPAIGN_SIREN_SUBTITLES,
+  CAMPAIGN_VICTORY_SUBTITLES,
+  CAMPAIGN_DEFEAT_SUBTITLES,
+  CAMPAIGN_COMPLETE_SUBTITLES,
+  campaignPhraseAt,
   CAMPAIGN_TIMER_EPSILON,
   CAMPAIGN_TRANSITION_NONE,
   CAMPAIGN_TRANSITION_SIREN,
@@ -249,6 +302,7 @@ export {
   createBossEffectsVisualState,
   createEventVisualState,
   createHudState,
+  createImpactVisualState,
 } from './visual';
 export type {
   BossVisualState,
@@ -259,6 +313,8 @@ export type {
   MineVisual,
   EventVisualState,
   HudState,
+  ImpactPopupVisual,
+  ImpactVisualState,
 } from './visual';
 export { SignalBuffer, SIGNAL_CAPACITY, SIGNAL_KINDS } from './signals';
 export type { SignalKind, SignalVisitor } from './signals';

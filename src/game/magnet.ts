@@ -45,7 +45,7 @@ export class MagnetSystem {
   apply(actor: Actor, loot: LootPool, dt: number): number {
     if (!actor.alive || !actor.effects.magnet || !Number.isFinite(dt) || dt <= 0) return 0;
     const head = actor.snake;
-    const radius = this.radius;
+    const radius = this.radius * actor.reachScale;
     const maxSpeed = this.maxSpeed;
     const found = loot.grid.queryCircle(head.x, head.y, radius, this.buffer);
     let moved = 0;

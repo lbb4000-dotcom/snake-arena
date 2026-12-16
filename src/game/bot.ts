@@ -7,6 +7,7 @@ import type { Arena } from '../core/arena';
 import type { BodyGrid } from '../core/body-grid';
 import type { Actor } from './actor';
 import type { LootPool } from './loot';
+import { foodChainRelation, levelForLength } from './evolution';
 
 export type BotArchetype = 'hunter' | 'collector' | 'ambusher' | 'survivor';
 
@@ -55,6 +56,10 @@ export class BotBrain {
   readonly decisionInterval: number;
   lastSteerAngle = 0;
   lastTargetId = -1;
+  /** Ближайшая добыча (на ≥2 уровня ниже) в последнем решении, иначе -1. */
+  lastPreyId = -1;
+  /** Ближайший хищник (на ≥2 уровня выше) в последнем решении, иначе -1. */
+  lastPredatorId = -1;
 
   private cooldown: number;
   private readonly initialCooldown: number;
@@ -75,6 +80,8 @@ export class BotBrain {
   reset(): void {
     this.lastSteerAngle = 0;
     this.lastTargetId = -1;
+    this.lastPreyId = -1;
+    this.lastPredatorId = -1;
     this.decisionCount = 0;
     this.boostTimer = 0;
     this.cooldown = this.initialCooldown;
@@ -105,6 +112,7 @@ export class BotBrain {
     const y = snake.y;
     const selfId = snake.id;
     const selfMass = snake.length;
+    const selfLevel = levelForLength(selfMass);
 
     const lootCount = ctx.loot.grid.queryCircle(x, y, LOOT_RADIUS, this.lootBuffer);
     let hasLoot = false;
@@ -129,6 +137,7 @@ export class BotBrain {
     let threatDist = Infinity;
     let threatX = 0;
     let threatY = 0;
+    let threatIsPredator = false;
     let targetId = -1;
     let targetDist = Infinity;
     let targetX = 0;
@@ -140,6 +149,14 @@ export class BotBrain {
     let largestX = 0;
     let largestY = 0;
     let largestAngle = 0;
+    let preyId = -1;
+    let preyDist = Infinity;
+    let preyX = 0;
+    let preyY = 0;
+    let preyAngle = 0;
+    let preySpeed = 0;
+    let predatorId = -1;
+    let predatorDist = Infinity;
 
     const actors = ctx.actors;
     for (let i = 0; i < actors.length; i++) {
@@ -148,15 +165,40 @@ export class BotBrain {
       const dx = other.snake.x - x;
       const dy = other.snake.y - y;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist <= THREAT_RADIUS && dist < threatDist) {
+      const otherLevel = levelForLength(other.snake.length);
+      const relation = foodChainRelation(selfLevel, otherLevel);
+      const isPredator = relation === 'predator';
+      const isPrey = relation === 'prey';
+      if (isPredator && dist <= THREAT_RADIUS * 1.4) {
+        if (!threatIsPredator || dist < threatDist) {
+          threatDist = dist;
+          threatX = other.snake.x;
+          threatY = other.snake.y;
+          hasThreat = true;
+          threatIsPredator = true;
+        }
+        if (dist < predatorDist) {
+          predatorDist = dist;
+          predatorId = other.snake.id;
+        }
+      } else if (!threatIsPredator && dist <= THREAT_RADIUS && dist < threatDist) {
         threatDist = dist;
         threatX = other.snake.x;
         threatY = other.snake.y;
         hasThreat = true;
       }
+      if (isPrey && dist < preyDist) {
+        preyId = other.snake.id;
+        preyDist = dist;
+        preyX = other.snake.x;
+        preyY = other.snake.y;
+        preyAngle = other.snake.angle;
+        preySpeed = other.snake.speed;
+      }
       if (
         this.archetype === 'hunter' &&
-        other.snake.length < selfMass &&
+        !isPredator &&
+        (isPrey || other.snake.length < selfMass) &&
         dist <= THREAT_RADIUS &&
         dist < targetDist
       ) {
@@ -167,13 +209,30 @@ export class BotBrain {
         targetAngle = other.snake.angle;
         targetSpeed = other.snake.speed;
       }
-      if (this.archetype === 'ambusher' && dist <= AMBUSHER_RADIUS && other.snake.length > largestMass) {
+      if (
+        this.archetype === 'ambusher' &&
+        !isPredator &&
+        dist <= AMBUSHER_RADIUS &&
+        other.snake.length > largestMass
+      ) {
         largestMass = other.snake.length;
         largestId = other.snake.id;
         largestX = other.snake.x;
         largestY = other.snake.y;
         largestAngle = other.snake.angle;
       }
+    }
+    this.lastPreyId = preyId;
+    this.lastPredatorId = predatorId;
+
+    // Хищник-хобби: любая змея на ≥2 уровня выше преследует ближайшую добычу.
+    if (preyId >= 0 && this.archetype !== 'hunter' && this.archetype !== 'ambusher') {
+      targetId = preyId;
+      targetDist = preyDist;
+      targetX = preyX;
+      targetY = preyY;
+      targetAngle = preyAngle;
+      targetSpeed = preySpeed;
     }
 
     if (this.archetype === 'ambusher' && largestMass >= 0) {
@@ -246,14 +305,19 @@ export class BotBrain {
         score += Math.cos(wrapDelta(desired, cutAngle)) * 130;
       }
 
+      if (preyId >= 0 && this.archetype !== 'hunter' && this.archetype !== 'ambusher') {
+        const preyAngleTo = Math.atan2(preyY - y, preyX - x);
+        score += Math.cos(wrapDelta(desired, preyAngleTo)) * 80 * Math.max(0, 1 - preyDist / 900);
+      }
+
       if (hasThreat) {
         const awayAngle = Math.atan2(y - threatY, x - threatX);
         const flee = Math.cos(wrapDelta(desired, awayAngle));
-        if (role === 'survivor') {
-          score += flee * 70 * Math.max(0, 1 - threatDist / 450);
+        if (role === 'survivor' || threatIsPredator) {
+          score += flee * (threatIsPredator ? 100 : 70) * Math.max(0, 1 - threatDist / 550);
         }
         if (threatDist < 220) {
-          score += flee * 60;
+          score += flee * (threatIsPredator ? 90 : 60);
         }
       }
 

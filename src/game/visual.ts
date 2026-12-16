@@ -7,6 +7,7 @@ import type { BossAttackKind, BossKind } from './boss';
 import type { EventKind } from './events';
 import type { CampaignPhase } from './campaign';
 import type { GameMode } from './world';
+import { IMPACT_POPUP_CAPACITY } from './impact';
 
 /** Снимок босса для рендера: тело, телеграф, броня и шлейф фантома. */
 export interface BossVisualState {
@@ -25,6 +26,14 @@ export interface BossVisualState {
   afterimage: boolean;
   invulnUntil: number;
   defeated: boolean;
+  /** Остаток оглушения после снятия брони, секунды. */
+  stun: number;
+  /** Остаток 1.2-сек финальной серии взрывов (0 — не идёт). */
+  defeatTimer: number;
+  /** Прошедшее время финальной серии, секунды. */
+  defeatElapsed: number;
+  /** Число уже сработавших взрывов серии. */
+  defeatBursts: number;
 }
 
 /** Ядовитая лужа Гидры/Титана. */
@@ -147,6 +156,10 @@ export function createBossVisualState(): BossVisualState {
     afterimage: false,
     invulnUntil: 0,
     defeated: false,
+    stun: 0,
+    defeatTimer: 0,
+    defeatElapsed: 0,
+    defeatBursts: 0,
   };
 }
 
@@ -213,5 +226,42 @@ export function createHudState(): HudState {
     bossPhase: 0,
     bossDefeated: false,
     bossTitle: '',
+  };
+}
+
+/** Всплывающий боевой текст (мировые координаты). */
+export interface ImpactPopupVisual {
+  code: number;
+  x: number;
+  y: number;
+  age: number;
+  life: number;
+}
+
+/** Снимок боевого импакта этапа 7А (объект и пул переиспользуются). */
+export interface ImpactVisualState {
+  popupCount: number;
+  popups: ImpactPopupVisual[];
+  bossImpactSerial: number;
+  bossImpactTime: number;
+  levelLossFlashTimer: number;
+  levelLossFlashSerial: number;
+  /** Сколько кристаллов уронила последняя потеря уровня (8–10). */
+  levelLossDropCount: number;
+}
+
+export function createImpactVisualState(): ImpactVisualState {
+  const popups: ImpactPopupVisual[] = new Array<ImpactPopupVisual>(IMPACT_POPUP_CAPACITY);
+  for (let i = 0; i < popups.length; i++) {
+    popups[i] = { code: 0, x: 0, y: 0, age: 0, life: 0 };
+  }
+  return {
+    popupCount: 0,
+    popups,
+    bossImpactSerial: 0,
+    bossImpactTime: 0,
+    levelLossFlashTimer: 0,
+    levelLossFlashSerial: 0,
+    levelLossDropCount: 0,
   };
 }
