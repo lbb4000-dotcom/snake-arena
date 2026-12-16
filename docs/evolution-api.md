@@ -156,3 +156,13 @@ class ImpactPopupPool { push(kind, x, y, life?); update(dt); ... }
 - `tests/save/fps-toggle.test.ts`, `tests/ui/fps-toggle.test.ts` — `showFps`
   default false, персистентность/миграция, тумблер в Паузе.
 - `tests/ui/campaign-defeat.test.ts` — экран поражения и кнопка «В Гараж».
+
+
+## Этап 7В — порог пожирания с Квантовым Клинком
+
+- `World.eatGapFor(actor)` возвращает `FOOD_CHAIN_LEVEL_GAP = 2` для ботов и
+  `equipment.eatGap` для игрока. У Легендарной версии «Квантового Клинка
+  Всевластия» (`quantum-blade:legendary:*`) `eatGap = 1`: игрок съедает врага
+  при `player.level >= bot.level + 1` (голова/тело/лоб в лоб); без Клинка или
+  с его Обычной/Редкой/Эпической версией порог остаётся `+2`. Бейджи
+  (зелёный/красный) и отношения ботов по-прежнему используют разницу ≥ 2.

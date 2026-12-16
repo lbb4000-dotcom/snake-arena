@@ -264,3 +264,62 @@ r < 130`), у которых в окне ±8 px есть оранжевый пи
   выбор сохраняется в `save.activeCompanion` и применяется к новым мирам
   (`WorldOptions.companion`). Подробности — `docs/progression-api.md`,
   `docs/save-api.md`.
+
+## Этап 7В — экипировка, Квантовые сундуки, Витрина Мечты и экран открытия
+
+Гараж (`src/ui/garage.ts`) дополнен тремя секциями и экраном открытия
+(`src/ui/chest-reveal.ts`); стили — в конце `src/style.css` (`.garage-body`
+переведён на вертикальный поток секций с прокруткой). Чистая логика —
+`src/game/equipment.ts` и `src/save/equipment.ts` (`docs/equipment-api.md`).
+
+- **Экипировка** (`.garage-section-equipment`):
+  - 4 слота `.garage-equip-slot[data-slot=weapon|armor|tail|core]` с
+    названием, значением «Предмет · Редкость · Ур. N/5» (`.garage-equip-slot-value`)
+    и кнопкой `button[data-action="unequip-slot"][data-slot]` «Снять» для
+    надетого предмета;
+  - инвентарь `.garage-inventory`: карточки `.garage-item[data-key][data-item]
+    [data-slot][data-rarity][data-level]` с иконкой-символом, названием и
+    редкостью, строкой «Слот · Ур. N/5 · ×count · надето», ТТХ
+    (`equipmentStatSummary`) и кнопками `equip-item` («Надеть»/«Надето»,
+    disabled если надет), `upgrade-item` («Ур. +1 · цена», «МАКС», disabled
+    без монет), `merge-items` («Слить 3→1 · Обычный → Редкий», счётчик `(N/3)`,
+    «Легенда не сливается»). Пустой инвентарь — подсказка
+    `.garage-inventory-empty`.
+- **Квантовые сундуки** (`.garage-section-chests`): две карточки
+  `.garage-chest[data-kind=common|golden]` (цена 120/320, веса редкостей,
+  «Токенов: N», кнопки `buy-chest` «Купить и открыть · цена» и `open-chest`
+  «Открыть токен (N)»), под ними `.garage-chest-pity[data-pity]` с текстом
+  «Гарантия Золотого сундука: X/4 · осталось N золотых до Эпик/Легенды».
+- **Витрина Мечты** (`.garage-section-showcase`): 4 карточки
+  `.relic-card[data-item]` для `quantum-blade`, `titan-aegis`,
+  `supernova-reactor`, `metatron-heart` с символом, названием, «Легенда ·
+  Реликвия», описанием суперэффекта, строкой «Путь получения: …» (Золотой
+  сундук для Клинка/Сердца, «Звёздный сундук 16★» для Эгиды, «Дорога Кубков:
+  1500 кубков» для Реактора) и статусом «Получено»/«Не получено»
+  (`.is-owned` при наличии `item:legendary:1` в инвентаре).
+- **Экран открытия** (`ChestRevealOverlay`): показывается через
+  `garage.showChestReveal(result)` после `buyChest`/`openChestToken`
+  (`.chest-reveal-overlay` → `.chest-reveal-panel[data-rarity][data-item]
+  [data-guaranteed]`): заголовок «ОБЫЧНЫЙ/ЗОЛОТОЙ СУНДУК ОТКРЫТ!», редкость и
+  слот, крупная иконка-символ, название, «Слот: … · Ур. 1/5», ТТХ, плашка
+  «ГАРАНТИРОВАННЫЙ ДРОП» (только при гарантии pity), строка «Открыт спутник: …»
+  (если выпал), строка счётчика гарантии, кнопка `.chest-reveal-close`
+  «Забрать». `garage.chestRevealOpen` доступен для отладки.
+- **Колбэки `GarageCallbacks`**: `onEquipItem(key)`, `onUnequipSlot(slot)`,
+  `onUpgradeItem(key)`, `onMergeItems(key)`, `onBuyChest(kind)`,
+  `onOpenChestToken(kind)`. В `app.ts` они вызывают чистые операции
+  `src/save/equipment.ts`, `session.commit(next)`, затем
+  `world.setEquipment(equipmentLoadoutFromSave(next))` (экипировка сразу
+  влияет на бой и визуал змейки); при открытии сундука — `garage.showChestReveal`
+  и звук `chest`/`fanfare` (Эпик/Легенда). Случайность сундуков — отдельный
+  `Rng` приложения (не `world.rng`, детерминизм мира не затрагивается).
+- **Демо-режим** `?ui=garage` и `createGarageShowcaseSave()` не менялись
+  (пустой инвентарь, 0 токенов; секции 7В отрисуются).
+- **Тесты**: `tests/ui/equipment-ui.test.ts` (GarageOverlay: слоты, карточки,
+  кнопки и вызовы колбэков, сундуки/pity, 4 реликвии, экран сундука),
+  `tests/save/equipment-save.test.ts` (операции сохранения),
+  `tests/game/equipment-effects.test.ts` (влияние на `World`).
+- **E2E** (`scripts/e2e-cdp.mjs`, сценарий 06): покупка Золотого (320, pity
+  0→1) и Обычного (120, pity без изменений) сундуков с экраном открытия,
+  выдача копий предмета, «Надеть», прокачка Ур. 1→2 за 60 монет и слияние
+  3→1 «Обычный Ур. 2 → Редкий Ур. 2» с обновлением надетого слота.

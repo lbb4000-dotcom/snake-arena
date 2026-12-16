@@ -369,14 +369,14 @@ console.log(next.best.classicMass, next.stats.runs, creatorStats(next).skinsUnlo
 | `stageStars` | number[6] | `[0,0,0,0,0,0]` | Звёзды 6 уровней Кампании, каждая 0..3 |
 | `claimedStarChests` | number[] | `[]` | Забранные звёздные сундуки — подмножество `[6,12,16]`, уникально, по возрастанию |
 | `claimedTrophyRewards` | number[] | `[]` | Забранные награды Дороги Кубков — подмножество `[100,250,450,700,1000,1500]` |
-| `inventory` | `{ items: Record<string, number> }` | `{ items: {} }` | Заготовка 7В: id предмета → количество (целое 0..1e9, ключ ≤48 символов, ≤128 записей, нулевые отбрасываются) |
-| `equipped` | `{ slots: Record<string, string> }` | `{ slots: {} }` | Заготовка 7В: слот → id (ключ ≤32, значение ≤64, ≤16 записей) |
-| `chestPity` | number | `0` | Счётчик pity Золотого сундука (заготовка 7В), 0..4 |
+| `inventory` | `{ items: Record<string, number> }` | `{ items: {} }` | 7В: ключ `item:rarity:level` → количество копий (целое 0..1e9, ключ ≤48 символов, ≤512 записей, нулевые отбрасываются) |
+| `equipped` | `{ slots: Record<string, string> }` | `{ slots: {} }` | 7В: слот `weapon\|armor\|tail\|core` → ключ `item:rarity:level` (ключ ≤32, значение ≤64, ≤16 записей; валидирует `resolveEquipment`) |
+| `chestPity` | number | `0` | 7В: счётчик pity Золотого сундука 0..4 (5-й золотой гарантирует Эпик/Легенду и сбрасывает в 0) |
 | `unlockedCompanions` | string[] | `[]` | Открытые спутники (только известные id, без дублей) |
 | `activeCompanion` | string | `''` | Активный спутник; пустая строка или id из `unlockedCompanions` |
 | `debugHud` | boolean | `false` | Отладочный HUD, перенесён из `settings.showFps` (7А) |
 | `medals` | string[] | `[]` | Минимальные медали/достижения (id, без дублей, ≤64) |
-| `chests` | `{ common: number; golden: number }` | `{ common: 0, golden: 0 }` | Токены сундуков (Обычный/Золотой) для уровней Пилота и наград; открытие — 7В |
+| `chests` | `{ common: number; golden: number }` | `{ common: 0, golden: 0 }` | Токены сундуков (Обычный/Золотой) для уровней Пилота и наград; открываются `openChestToken` (7В) |
 
 `settings.showFps` остаётся в схеме v3 как **синхронное зеркало**
 `debugHud` для обратной совместимости с UI/тестами 7А: при нормализации,
@@ -473,3 +473,47 @@ interface RunSummary {
 - `tests/save/fps-toggle.test.ts`, `tests/save/local-store.test.ts`,
   `tests/save/progress.test.ts`, `tests/save/session.test.ts` осмысленно
   обновлены под v3 и бонус Пилота (существующие проверки не ослаблены).
+
+
+## Этап 7В — активный инвентарь, экипировка и Квантовые сундуки
+
+Схема v3 не менялась (`SAVE_VERSION = 3`, ключ `snake-arena-save-v1`); поля
+`inventory`, `equipped`, `chestPity`, `chests` переведены из заготовок в
+рабочий формат (`docs/equipment-api.md`):
+
+- `inventory.items`: ключ **`<itemId>:<rarity>:<level>`** (например,
+  `plasma-fangs:rare:2`, `titan-aegis:legendary:1`) → число копий (целое
+  1..1e9). Всего 12 предметов × 4 редкости × 5 уровней = до 240 ключей;
+  лимит `normalizeInventory` поднят с 128 до **512** записей, ключ ≤48
+  символов (новые ключи ≤27). Нулевые/дробные значения нормализуются как
+  раньше.
+- `equipped.slots`: `weapon | armor | tail | core` → канонический ключ
+  варианта. `resolveEquipment(inventory.items, equipped.slots)` надевает
+  предмет только при каноническом ключе, совпадении слота и количестве > 0.
+  Старые v3-заготовки с произвольными ключами (`nose-plasma-fangs`,
+  `core-greed`) и ключами-«мусором» сохраняются в JSON без потери, но
+  экипировкой игнорируются (слот пуст).
+- `chestPity`: 0..4; каждый Золотой сундук увеличивает счётчик; при значении
+  4 (5-й золотой) выпадает гарантированный Эпик/Легенда и счётчик
+  сбрасывается в 0. Обычный сундук счётчик не меняет.
+- `chests.common/golden`: токены открываются `openChestToken(data, kind, rng)`
+  (без списания монет); покупка `buyChest(data, kind, rng)` списывает
+  `CHEST_PRICES` (Обычный 120, Золотой 320) и токены не расходует.
+- `unlockedCompanions` может пополняться из сундуков (`CHEST_COMPANION_CHANCE`:
+  8% Обычный / 20% Золотой, если есть закрытые спутники).
+- Награды 16★ и 1500 Кубков добавляют `titan-aegis:legendary:1` и
+  `supernova-reactor:legendary:1` через `grantRewardInPlace` (`RewardBundle.items`).
+- Миграция `v0/v1/v2 → v3` и `normalizeRecord` не менялись; битый JSON —
+  дефолты; `cloneSave` глубоко копирует `inventory.items` и `equipped.slots`.
+- Чистые операции слоя (`src/save/equipment.ts`, реэкспорт из `src/save/index.ts`):
+  `equipmentLoadoutFromSave`, `equipItem`, `unequipSlot`, `upgradeItem`
+  (цены 60/120/220/360, обновляет `equipped`), `mergeItems` / `canMergeItems`
+  (3→1, уровень сохраняется, Легенда не сливается), `itemLevelUpPrice`,
+  `buyChest`, `openChestToken`, `addItemInPlace`, `equippedSlotCount`.
+  Все функции чистые (вход не мутируется; при отказе `null`), случайность —
+  только через `Rng`.
+
+Тесты: `tests/save/equipment-save.test.ts` (9) — экипировка, прокачка,
+слияние с `equipped`, покупка/токены сундуков, `chest_pity`, реликвии 16★/1500,
+v3-заготовки и миграция v2→v3, битый JSON; `tests/save/storage.test.ts` и
+`tests/save/save-v3-migration.test.ts` не ослаблены.

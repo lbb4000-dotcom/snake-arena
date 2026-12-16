@@ -1098,6 +1098,159 @@ async function scenarioCreator(r, t) {
     { opened: true, tabs: 3, starChests: 3, road: 6, stages: 6, starsText: 'Звёзды Кампании: 0/18' },
   );
 
+  // --- Этап 7В: кликабельная шапка меню (4 кнопки → подробные окна) ---
+  const headerButtons = await r.evaluate(
+    `(() => [...document.querySelectorAll('.menu-header-stat')].map((b) => ({ ` +
+      `id: b.dataset.headerStat || '', label: (b.querySelector('.menu-header-stat-label') || {}).textContent || '', ` +
+      `value: (b.querySelector('.menu-header-stat-value') || {}).textContent || '', ` +
+      `haspopup: b.getAttribute('aria-haspopup'), expanded: b.getAttribute('aria-expanded'), ` +
+      `tag: b.tagName })))()`,
+  );
+  const headerState = await r.state();
+  const headerMenuSummary = headerState.save;
+  t.check(
+    'Меню 7В: кликабельная шапка — 4 кнопки (Звание, Пилот, Звёзды, Монеты) с данными 7Б',
+    headerButtons.length === 4 &&
+      headerButtons.map((b) => b.id).join(',') === 'rank,pilot,stars,coins' &&
+      headerButtons.every((b) => b.tag === 'BUTTON' && b.haspopup === 'dialog' && b.expanded === 'false') &&
+      headerButtons[0].value === 'Юный Пилот · 0' &&
+      headerButtons[1].value === 'Ур. 1/50' &&
+      headerButtons[2].value === '0/18 ★' &&
+      headerButtons[3].value === String(headerMenuSummary.coins),
+    headerButtons,
+    { ids: 'rank,pilot,stars,coins', rank: 'Юный Пилот · 0', pilot: 'Ур. 1/50', stars: '0/18 ★' },
+  );
+  const headerInfoResults = {};
+  for (const section of ['rank', 'pilot', 'stars', 'coins']) {
+    await r.tapSelector(`.menu-header-stat[data-header-stat="${section}"]`);
+    const info = await r.waitFor(
+      `подробное окно шапки «${section}»`,
+      `(() => { const o = document.querySelector('.header-info-overlay'); ` +
+        `if (!o || o.hidden) return null; const s = window.__snakeArenaDebug.state(); ` +
+        `return { open: s.headerInfoOpen, active: s.headerInfoSection, title: (document.querySelector('.header-info-title') || {}).textContent || '', ` +
+        `expanded: (document.querySelector('.menu-header-stat[data-header-stat="${section}"]') || {}).getAttribute ? ` +
+        `document.querySelector('.menu-header-stat[data-header-stat="${section}"]').getAttribute('aria-expanded') : '', ` +
+        `ranks: document.querySelectorAll('.header-rank-row').length, road: document.querySelectorAll('.header-road-row').length, ` +
+        `pilotLevel: (document.querySelector('.header-info-pilot-level') || {}).textContent || '', ` +
+        `pilotBonus: (document.querySelector('.header-info-pilot-bonus') || {}).textContent || '', ` +
+        `stars: (document.querySelector('.header-info-stars') || {}).textContent || '', ` +
+        `starLevels: document.querySelectorAll('.header-star-level').length, ` +
+        `starChests: document.querySelectorAll('.header-star-chest').length, ` +
+        `balance: (document.querySelector('.header-info-coins-balance') || {}).textContent || '', ` +
+        `prices: [...document.querySelectorAll('.header-info-chest-price')].map((e) => e.textContent || ''), ` +
+        `closeButton: !!document.querySelector('.header-info-close') }; })()`,
+      (value) => value !== null,
+      4000,
+      40,
+    );
+    headerInfoResults[section] = info;
+    await r.tapSelector('.header-info-close');
+    await r.waitFor(
+      `закрытие окна «${section}»`,
+      `(() => { const o = document.querySelector('.header-info-overlay'); return !!o && o.hidden && window.__snakeArenaDebug.state().headerInfoOpen === false; })()`,
+      (value) => value === true,
+      3000,
+      40,
+    );
+  }
+  t.check(
+    'Меню 7В: окна шапки открываются (звания/Дорога, Пилот, звёзды/сундуки, монеты/цены) и закрываются',
+    headerInfoResults.rank.open === true &&
+      headerInfoResults.rank.active === 'rank' &&
+      headerInfoResults.rank.title === 'Звание и Кубки' &&
+      headerInfoResults.rank.expanded === 'true' &&
+      headerInfoResults.rank.ranks === 7 &&
+      headerInfoResults.rank.road === 6 &&
+      headerInfoResults.pilot.title === 'Уровень Пилота' &&
+      headerInfoResults.pilot.pilotLevel === 'Пилот Ур. 1/50' &&
+      headerInfoResults.pilot.pilotBonus === 'Бонус к монетам: +0%' &&
+      headerInfoResults.stars.title === 'Звёзды и награды' &&
+      headerInfoResults.stars.stars === 'Звёзды: 0/18' &&
+      headerInfoResults.stars.starLevels === 6 &&
+      headerInfoResults.stars.starChests === 3 &&
+      headerInfoResults.coins.title === 'Монеты и баланс' &&
+      headerInfoResults.coins.balance === 'Баланс: 0 монет' &&
+      headerInfoResults.coins.prices.length === 2 &&
+      headerInfoResults.coins.prices[0].includes('120') &&
+      headerInfoResults.coins.prices[1].includes('320') &&
+      headerInfoResults.coins.closeButton === true,
+    headerInfoResults,
+    { rank: '7 званий, 6 наград, aria-expanded=true', pilot: 'Ур. 1/50, +0%', stars: '0/18, 6 уровней, 3 сундука', coins: 'баланс и цены 120/320' },
+  );
+  await r.tapSelector('.menu-header-stat[data-header-stat="rank"]');
+  await r.waitFor(
+    'окно шапки открыто перед Esc',
+    `(() => { const o = document.querySelector('.header-info-overlay'); return !!o && !o.hidden; })()`,
+    (value) => value === true,
+    3000,
+    40,
+  );
+  await r.evaluate(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); true`,
+  );
+  const headerEsc = await r.waitFor(
+    'Esc закрывает окно шапки',
+    `(() => { const o = document.querySelector('.header-info-overlay'); const b = document.querySelector('.menu-header-stat[data-header-stat="rank"]'); ` +
+      `return { hidden: !!o && o.hidden, open: window.__snakeArenaDebug.state().headerInfoOpen, expanded: b ? b.getAttribute('aria-expanded') : null, ` +
+      `menuOpen: window.__snakeArenaDebug.state().menuOpen, phase: window.__snakeArenaDebug.state().phase }; })()`,
+    (value) => value.hidden === true && value.open === false && value.expanded === 'false',
+    3000,
+    40,
+  );
+  t.check(
+    'Меню 7В: Esc закрывает окно шапки, aria-expanded сбрасывается, меню остаётся открытым',
+    headerEsc.hidden === true && headerEsc.open === false && headerEsc.expanded === 'false' && headerEsc.menuOpen === true && headerEsc.phase === 'menu',
+    headerEsc,
+    { hidden: true, open: false, expanded: 'false', menuOpen: true, phase: 'menu' },
+  );
+
+  // --- Этап 7В: «? Как играть» из меню ---
+  await r.tapSelector('.menu-help-button');
+  const helpMenu = await r.waitFor(
+    'памятка «Как играть» открыта из меню',
+    `(() => { const o = document.querySelector('.howto-overlay'); if (!o || o.hidden) return null; ` +
+      `const blocks = [...document.querySelectorAll('.howto-block')]; const panel = document.querySelector('.howto-panel'); ` +
+      `const r = panel ? panel.getBoundingClientRect() : null; const body = document.querySelector('.howto-body'); ` +
+      `const text = blocks.map((b) => b.textContent || '').join(' '); ` +
+      `return { title: (document.querySelector('.howto-title') || {}).textContent || '', blocks: blocks.length, ` +
+      `topics: blocks.map((b) => b.dataset.topic || ''), scrollable: body ? body.scrollHeight > body.clientHeight : false, ` +
+      `inViewport: r ? (r.top >= -1 && r.bottom <= window.innerHeight + 1 && r.left >= -1 && r.right <= window.innerWidth + 1) : false, ` +
+      `hasWeapon: text.includes('Квантовый Клинок Всевластия'), hasPity: text.includes('каждый 5-й Золотой'), ` +
+      `hasOta: text.includes('OTA') || text.includes('Обновления'), stateOpen: window.__snakeArenaDebug.state().howToPlayOpen }; })()`,
+    (value) => value !== null,
+    4000,
+    40,
+  );
+  t.check(
+    'Меню 7В: «? Как играть» — 8 блоков правил, прокрутка, в экране 390×844',
+    helpMenu.title === '? КАК ИГРАТЬ' &&
+      helpMenu.blocks === 8 &&
+      helpMenu.topics.join(',') === 'controls,loot,evolution,bosses,perks,contracts,garage,updates' &&
+      helpMenu.stateOpen === true &&
+      helpMenu.inViewport === true &&
+      helpMenu.scrollable === true &&
+      helpMenu.hasWeapon === true &&
+      helpMenu.hasPity === true &&
+      helpMenu.hasOta === true,
+    helpMenu,
+    { title: '? КАК ИГРАТЬ', blocks: 8, inViewport: true, scrollable: true },
+  );
+  await r.tapSelector('.howto-close');
+  const helpMenuClosed = await r.waitFor(
+    'закрытие памятки из меню',
+    `(() => { const o = document.querySelector('.howto-overlay'); const s = window.__snakeArenaDebug.state(); ` +
+      `return { hidden: !!o && o.hidden, open: s.howToPlayOpen, menuOpen: s.menuOpen, phase: s.phase }; })()`,
+    (value) => value.hidden === true && value.open === false,
+    3000,
+    40,
+  );
+  t.check(
+    'Меню 7В: памятка закрывается кнопкой × и возвращает в меню',
+    helpMenuClosed.hidden === true && helpMenuClosed.open === false && helpMenuClosed.menuOpen === true && helpMenuClosed.phase === 'menu',
+    helpMenuClosed,
+    { hidden: true, open: false, menuOpen: true, phase: 'menu' },
+  );
+
   await r.tapSelector('button[data-menu-tab="settings"]');
   const settingsState = await r.waitState('открытие настроек из меню', (state) => state.settingsOpen);
   const settingsOta = await r.evaluate(
@@ -1699,6 +1852,44 @@ async function scenarioPauseRestart(r, t) {
     { dt: 0, playerMoved: false },
   );
 
+  // --- Этап 7В: «? Как играть» из паузы ---
+  await r.tapSelector('.pause-overlay button[data-action="help"]');
+  const pauseHelp = await r.waitFor(
+    'памятка «Как играть» из паузы',
+    `(() => { const o = document.querySelector('.howto-overlay'); if (!o || o.hidden) return null; ` +
+      `const s = window.__snakeArenaDebug.state(); return { blocks: document.querySelectorAll('.howto-block').length, ` +
+      `open: s.howToPlayOpen, pauseOpen: s.pauseOpen, phase: s.phase, pauseHidden: document.querySelector('.pause-overlay').hidden, ` +
+      `worldTime: s.worldTime }; })()`,
+    (value) => value !== null && value.open === true,
+    4000,
+    40,
+  );
+  t.check(
+    'Пауза 7В: «? Как играть» открывается поверх паузы, мир остаётся на паузе',
+    pauseHelp.blocks === 8 && pauseHelp.open === true && pauseHelp.pauseOpen === true && pauseHelp.phase === 'pause' &&
+      pauseHelp.pauseHidden === false && pauseHelp.worldTime === pauseStill.worldTime,
+    pauseHelp,
+    { blocks: 8, open: true, pauseOpen: true, phase: 'pause' },
+  );
+  await r.tapSelector('.howto-close');
+  const pauseHelpClosed = await r.waitFor(
+    'закрытие памятки возвращает в паузу',
+    `(() => { const o = document.querySelector('.howto-overlay'); const s = window.__snakeArenaDebug.state(); ` +
+      `return { hidden: !!o && o.hidden, open: s.howToPlayOpen, pauseOpen: s.pauseOpen, phase: s.phase, ` +
+      `worldTime: s.worldTime, pauseHidden: document.querySelector('.pause-overlay').hidden }; })()`,
+    (value) => value.hidden === true && value.open === false,
+    3000,
+    40,
+  );
+  t.check(
+    'Пауза 7В: после закрытия памятки пауза и её оверлей сохранены (worldTime не изменился)',
+    pauseHelpClosed.hidden === true && pauseHelpClosed.open === false && pauseHelpClosed.pauseOpen === true &&
+      pauseHelpClosed.phase === 'pause' && pauseHelpClosed.pauseHidden === false &&
+      pauseHelpClosed.worldTime === pauseStill.worldTime,
+    pauseHelpClosed,
+    { hidden: true, open: false, pauseOpen: true, phase: 'pause' },
+  );
+
   const backdropHit = await r.evaluate(
     `(() => { const overlay = document.querySelector('.pause-overlay'); const panel = document.querySelector('.pause-panel'); ` +
       `const el = document.elementFromPoint(10, 10); ` +
@@ -2145,6 +2336,216 @@ async function scenarioEconomy(r, t) {
     { runsDelta: 1, extraWithoutSignal: 0 },
   );
 
+  // --- Этап 7В: гараж — сундуки, экран открытия, экипировка, прокачка и слияние 3→1 ---
+  await freezeLoop(r);
+  const equipCoins = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; const s0 = d.state(); const spawned = d.spawnCoinsAhead(500); ` +
+      `d.setPlayerInvulnerable(true); let steps = 0, chunks = 0; ` +
+      `for (let i = 0; i < 60; i++) { steps += d.advance(0.25); chunks++; let s = d.state(); ` +
+      `if (s.perkOpen) { d.choosePerk(0); s = d.state(); } ` +
+      `if (s.coinsCollected - s0.coinsCollected >= spawned) break; } ` +
+      `d.setPlayerInvulnerable(false); d.openPause(); const s1 = d.state(); ` +
+      `return { spawned, steps, chunks, collected: s1.coinsCollected - s0.coinsCollected, coinsDelta: s1.coins - s0.coins, ` +
+      `coins: s1.coins, phase: s1.phase, pauseOpen: s1.pauseOpen }; })()`,
+  );
+  t.check(
+    'Гараж 7В: монеты на квантовые сундуки собраны реальными сигналами (500)',
+    equipCoins.spawned === 500 && equipCoins.collected === 500 && equipCoins.coinsDelta === 500 &&
+      equipCoins.phase === 'pause' && equipCoins.pauseOpen === true,
+    { spawned: equipCoins.spawned, collected: equipCoins.collected, coinsDelta: equipCoins.coinsDelta, coins: equipCoins.coins },
+    { spawned: 500, collected: 500, coinsDelta: 500, phase: 'pause' },
+  );
+  await r.tapSelector('.pause-overlay button[data-action="garage"]');
+  await r.waitState('гараж 7В открыт из паузы', (state) => state.garageOpen === true);
+  const garage7v = await r.evaluate(
+    `(() => { const chests = [...document.querySelectorAll('.garage-chest')].map((c) => ({ kind: c.dataset.kind || '', text: c.textContent || '' })); ` +
+      `return { chests: chests.length, commonPrice: chests.some((c) => c.kind === 'common' && c.text.includes('120 монет')), ` +
+      `goldenPrice: chests.some((c) => c.kind === 'golden' && c.text.includes('320 монет')), ` +
+      `relics: document.querySelectorAll('.relic-card').length, ` +
+      `relicPaths: [...document.querySelectorAll('.relic-card .relic-card-path')].map((e) => e.textContent || ''), ` +
+      `slots: document.querySelectorAll('.garage-equip-slot').length, ` +
+      `pity: (document.querySelector('.garage-chest-pity') || {}).textContent || '', ` +
+      `inventoryItems: document.querySelectorAll('.garage-item').length }; })()`,
+  );
+  t.check(
+    'Гараж 7В: 2 сундука (120/320), счётчик pity 0/4, 4 слота экипировки и 4 реликвии Витрины Мечты',
+    garage7v.chests === 2 && garage7v.commonPrice && garage7v.goldenPrice && garage7v.relics === 4 &&
+      garage7v.relicPaths.length === 4 &&
+      garage7v.relicPaths.some((p) => p.includes('16★')) &&
+      garage7v.relicPaths.some((p) => p.includes('1500')) &&
+      garage7v.relicPaths.filter((p) => p.includes('Золотой сундук')).length === 2 &&
+      garage7v.slots === 4 &&
+      garage7v.pity === 'Гарантия Золотого сундука: 0/4 · осталось 5 золотых до Эпик/Легенды' &&
+      garage7v.inventoryItems === 0,
+    { ...garage7v, relicPaths: undefined },
+    { chests: 2, relics: 4, slots: 4, pity: '0/4 · осталось 5' },
+  );
+
+  // Золотой сундук за 320: pity 0 → 1, яркий экран открытия.
+  await r.tapSelector('button[data-action="buy-chest"][data-kind="golden"]');
+  const goldenReveal = await r.waitFor(
+    'экран открытия Золотого сундука',
+    `(() => { const o = document.querySelector('.chest-reveal-overlay'); const p = document.querySelector('.chest-reveal-panel'); ` +
+      `if (!o || o.hidden) return null; const s = window.__snakeArenaDebug.state(); ` +
+      `return { open: s.chestRevealOpen, pity: s.save.chestPity, coins: s.coins, ` +
+      `title: (document.querySelector('.chest-reveal-title') || {}).textContent || '', ` +
+      `item: (document.querySelector('.chest-reveal-item') || {}).textContent || '', ` +
+      `rarity: (document.querySelector('.chest-reveal-rarity') || {}).textContent || '', ` +
+      `stats: (document.querySelector('.chest-reveal-stats') || {}).textContent || '', ` +
+      `icon: (document.querySelector('.chest-reveal-icon') || {}).textContent || '', ` +
+      `panelRarity: p ? p.dataset.rarity || '' : '', panelItem: p ? p.dataset.item || '' : '', ` +
+      `items: Object.values(s.save.inventory.items).reduce((a, b) => a + b, 0), ` +
+      `pityAfter: String(s.save.chestPity) }; })()`,
+    (value) => value !== null,
+    4000,
+    40,
+  );
+  t.check(
+    'Золотой сундук: списано 320 монет, chestPity 0→1, яркий экран с редкостью, предметом и ТТХ',
+    goldenReveal.open === true &&
+      goldenReveal.coins === equipCoins.coins - 320 &&
+      goldenReveal.pity === 1 &&
+      goldenReveal.title === 'ЗОЛОТОЙ СУНДУК ОТКРЫТ!' &&
+      goldenReveal.item.length > 0 &&
+      goldenReveal.rarity.length > 0 &&
+      goldenReveal.panelRarity.length > 0 &&
+      goldenReveal.panelItem.length > 0 &&
+      goldenReveal.icon.length > 0 &&
+      goldenReveal.stats.includes('px') &&
+      goldenReveal.items === 1,
+    goldenReveal,
+    { pity: 1, title: 'ЗОЛОТОЙ СУНДУК ОТКРЫТ!', items: 1, coinsDelta: -320 },
+  );
+  await r.tapSelector('.chest-reveal-close');
+  await r.waitFor(
+    'экран Золотого сундука закрыт',
+    `(() => { const o = document.querySelector('.chest-reveal-overlay'); return !!o && o.hidden && window.__snakeArenaDebug.state().chestRevealOpen === false; })()`,
+    (value) => value === true,
+    3000,
+    40,
+  );
+
+  // Обычный сундук за 120: pity не меняется.
+  await r.tapSelector('button[data-action="buy-chest"][data-kind="common"]');
+  const commonReveal = await r.waitFor(
+    'экран открытия Обычного сундука',
+    `(() => { const o = document.querySelector('.chest-reveal-overlay'); if (!o || o.hidden) return null; ` +
+      `const s = window.__snakeArenaDebug.state(); return { coins: s.coins, pity: s.save.chestPity, ` +
+      `title: (document.querySelector('.chest-reveal-title') || {}).textContent || '', ` +
+      `items: Object.values(s.save.inventory.items).reduce((a, b) => a + b, 0), ` +
+      `pityText: (document.querySelector('.garage-chest-pity') || {}).textContent || '' }; })()`,
+    (value) => value !== null,
+    4000,
+    40,
+  );
+  t.check(
+    'Обычный сундук: списано 120, pity остаётся 1, счётчик виден игроку',
+    commonReveal.coins === equipCoins.coins - 320 - 120 &&
+      commonReveal.pity === 1 &&
+      commonReveal.title === 'ОБЫЧНЫЙ СУНДУК ОТКРЫТ!' &&
+      commonReveal.items === 2 &&
+      commonReveal.pityText === 'Гарантия Золотого сундука: 1/4 · осталось 4 золотых до Эпик/Легенды',
+    commonReveal,
+    { pity: 1, title: 'ОБЫЧНЫЙ СУНДУК ОТКРЫТ!', items: 2, pityText: '1/4 · осталось 4' },
+  );
+  await r.tapSelector('.chest-reveal-close');
+  await r.waitFor(
+    'экран Обычного сундука закрыт',
+    `(() => { const o = document.querySelector('.chest-reveal-overlay'); return !!o && o.hidden && window.__snakeArenaDebug.state().chestRevealOpen === false; })()`,
+    (value) => value === true,
+    3000,
+    40,
+  );
+
+  // Экипировка, прокачка 1→2 и слияние 3→1 (копии выдаются debug-хуком grantItem).
+  const grantItems = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; const ok1 = d.grantItem('plasma-fangs:common:1', 3); ` +
+      `const s1 = d.state(); return { ok1, count: s1.save.inventory.items['plasma-fangs:common:1'], ` +
+      `domItem: !!document.querySelector('.garage-item[data-key="plasma-fangs:common:1"]') }; })()`,
+  );
+  t.check(
+    'Инвентарь 7В: предметы появляются в гараже с кнопками «Надеть», прокачки и слияния',
+    grantItems.ok1 === true && grantItems.count === 3 && grantItems.domItem === true,
+    grantItems,
+    { ok: true, count: 3, domItem: true },
+  );
+  await r.tapSelector('button[data-action="equip-item"][data-key="plasma-fangs:common:1"]');
+  const equipped7v = await r.waitState(
+    'экипировка Плазменных Клыков',
+    (state) => state.save.equipped.slots.weapon === 'plasma-fangs:common:1',
+  );
+  t.check(
+    'Экипировка: Плазменные Клыки надеты в слот weapon, слот показывает предмет',
+    equipped7v.save.equipped.slots.weapon === 'plasma-fangs:common:1',
+    { weapon: equipped7v.save.equipped.slots.weapon },
+    { weapon: 'plasma-fangs:common:1' },
+  );
+  await r.tapSelector('button[data-action="upgrade-item"][data-key="plasma-fangs:common:1"]');
+  const upgraded7v = await r.waitState(
+    'прокачка Плазменных Клыков до Ур. 2',
+    (state) =>
+      state.save.equipped.slots.weapon === 'plasma-fangs:common:2' &&
+      state.save.inventory.items['plasma-fangs:common:2'] === 1 &&
+      state.save.inventory.items['plasma-fangs:common:1'] === 2,
+  );
+  t.check(
+    'Прокачка 1→2: списано 60 монет, надетый предмет переехал в common:2, осталось 2 копии Ур. 1',
+    upgraded7v.save.equipped.slots.weapon === 'plasma-fangs:common:2' &&
+      upgraded7v.coins === equipCoins.coins - 320 - 120 - 60 &&
+      upgraded7v.save.inventory.items['plasma-fangs:common:1'] === 2 &&
+      upgraded7v.save.inventory.items['plasma-fangs:common:2'] === 1,
+    {
+      weapon: upgraded7v.save.equipped.slots.weapon,
+      coins: upgraded7v.coins,
+      items: upgraded7v.save.inventory.items,
+    },
+    { weapon: 'plasma-fangs:common:2', coins: equipCoins.coins - 500, common1: 2, common2: 1 },
+  );
+  const grantMerge = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; const ok = d.grantItem('plasma-fangs:common:2', 2); ` +
+      `const s = d.state(); const b = document.querySelector('button[data-action="merge-items"][data-key="plasma-fangs:common:2"]'); ` +
+      `return { ok, count: s.save.inventory.items['plasma-fangs:common:2'], button: b ? { disabled: b.disabled, text: b.textContent.trim() } : null }; })()`,
+  );
+  t.check(
+    'Слияние 3→1: при 3 копиях кнопка активна («Обычный → Редкий»)',
+    grantMerge.ok === true && grantMerge.count === 3 && grantMerge.button !== null &&
+      grantMerge.button.disabled === false && grantMerge.button.text.includes('Обычный → Редкий'),
+    grantMerge,
+    { count: 3, disabled: false, text: 'Обычный → Редкий' },
+  );
+  await r.tapSelector('button[data-action="merge-items"][data-key="plasma-fangs:common:2"]');
+  const merged7v = await r.waitState(
+    'слияние 3→1 Плазменных Клыков',
+    (state) =>
+      state.save.inventory.items['plasma-fangs:rare:2'] === 1 &&
+      state.save.inventory.items['plasma-fangs:common:2'] === undefined &&
+      state.save.equipped.slots.weapon === 'plasma-fangs:rare:2',
+  );
+  const slotAfterMerge = await r.evaluate(
+    `(() => { const row = document.querySelector('.garage-equip-slot[data-slot="weapon"]'); ` +
+      `return { key: row ? row.dataset.key || '' : '', text: row ? (row.querySelector('.garage-equip-slot-value') || {}).textContent || '' : '', ` +
+      `itemCards: [...document.querySelectorAll('.garage-item')].map((c) => c.dataset.key || '') }; })()`,
+  );
+  t.check(
+    'Слияние 3→1: 3×Обычный Ур. 2 → 1×Редкий Ур. 2, надетый слот и гараж обновились',
+    merged7v.save.inventory.items['plasma-fangs:rare:2'] === 1 &&
+      merged7v.save.inventory.items['plasma-fangs:common:2'] === undefined &&
+      merged7v.save.equipped.slots.weapon === 'plasma-fangs:rare:2' &&
+      slotAfterMerge.key === 'plasma-fangs:rare:2' &&
+      slotAfterMerge.text.includes('Плазменные Клыки · Редкий · Ур. 2/5') &&
+      slotAfterMerge.itemCards.includes('plasma-fangs:rare:2') &&
+      merged7v.save.inventory.items['plasma-fangs:common:1'] === 2 &&
+      merged7v.coins === equipCoins.coins - 500,
+    {
+      weapon: merged7v.save.equipped.slots.weapon,
+      items: merged7v.save.inventory.items,
+      slot: slotAfterMerge,
+      coins: merged7v.coins,
+    },
+    { weapon: 'plasma-fangs:rare:2', rare2: 1, common1: 2, slotText: 'Редкий · Ур. 2/5' },
+  );
+  await unfreezeLoop(r);
+
   t.metric('economy', {
     spawnedCoins: economy.spawned,
     collectedCoins: collectedDelta,
@@ -2157,6 +2558,14 @@ async function scenarioEconomy(r, t) {
     afterReloadCoins: afterReload.save.coins,
     restart1: { runsBefore: runsA, runsAfter: afterRestartA.save.stats.runs, extraWithoutSignal: rewardA, coinsAfter: afterRestartA.coins },
     restart2: { runsBefore: runsB, runsAfter: afterRestartB.save.stats.runs, extraWithoutSignal: rewardB, coinsAfter: afterRestartB.coins },
+    equipment7v: {
+      coinsCollected: equipCoins.collected,
+      coinsAfterCollect: equipCoins.coins,
+      goldenReveal: { item: goldenReveal.item, rarity: goldenReveal.rarity, pity: goldenReveal.pity, coins: goldenReveal.coins },
+      commonReveal: { title: commonReveal.title, pity: commonReveal.pity, coins: commonReveal.coins },
+      upgraded: { weapon: upgraded7v.save.equipped.slots.weapon, coins: upgraded7v.coins },
+      merged: { weapon: merged7v.save.equipped.slots.weapon, items: merged7v.save.inventory.items, coins: merged7v.coins },
+    },
   });
 }
 
@@ -2226,7 +2635,8 @@ async function scenarioModes(r, t) {
       `fire('pointerup', ox, oy); d.setPlayerInvulnerable(false); end = d.state(); ` +
       `if (end.perkOpen) { d.choosePerk(0); end = d.state(); } ` +
       `return { steps, chunks, spawnedCoins, start: { timeLeft: start.timeLeft, runId: start.runId, coins: start.coins, ` +
-      `collected: start.coinsCollected, runs: start.save.stats.runs, pilotLevel: start.save.pilotLevel }, end: { finished: end.finished, timeLeft: end.timeLeft, ` +
+      `collected: start.coinsCollected, runs: start.save.stats.runs, pilotLevel: start.save.pilotLevel, ` +
+      `xp: start.save.xp, trophies: start.save.trophies, level: start.player.length }, end: { finished: end.finished, timeLeft: end.timeLeft, ` +
       `result: end.result, best: end.save.best, runs: end.save.stats.runs, lastRunId: end.save.lastRunId, ` +
       `runId: end.runId, coins: end.coins, collected: end.coinsCollected, score: end.player.score, ` +
       `mass: end.player.length, activePointers: end.activePointers, pilotLevel: end.save.pilotLevel, xp: end.save.xp, ` +
@@ -2315,6 +2725,8 @@ async function scenarioModes(r, t) {
       `rank: (document.querySelector('.blitz-results-rank') || {}).textContent || '', ` +
       `resultsOpen: window.__snakeArenaDebug.state().resultsOpen, ` +
       `restartButton: !!document.querySelector('.blitz-results-button[data-action="restart"]'), ` +
+      `garageButton: (() => { const b = document.querySelector('.blitz-results-button[data-action="garage"]'); return b ? b.textContent.trim() : ''; })(), ` +
+      `summary: Object.fromEntries([...document.querySelectorAll('.blitz-summary-row')].map((row) => [row.dataset.summary || '', (row.querySelector('.blitz-summary-value') || {}).textContent || ''])), ` +
       `menuButton: !!document.querySelector('.blitz-results-button[data-action="menu"]') }; })()`,
   );
   const blitzRowsSorted = blitzResultsUi.rows.every((row, index, list) => {
@@ -2359,6 +2771,40 @@ async function scenarioModes(r, t) {
     },
     { visible: true, title: 'ВРЕМЯ ВЫШЛО!', rows: '>=2', playerRow: true, sorted: true, resultsOpen: true },
   );
+  const blitzSummaryCoins = blitz.end.coins - blitz.start.coins;
+  const blitzSummaryXp = blitz.end.xp - blitz.start.xp;
+  const blitzSummaryTrophies = blitz.end.trophies - blitz.start.trophies;
+  const expectedTrophyText = `${blitzSummaryTrophies >= 0 ? '+' : ''}${blitzSummaryTrophies}`;
+  t.check(
+    'Blitz: экран итогов Арены — макс. уровень, контракты, монеты, +XP, Δ Кубков и кнопка «В Гараж»',
+    blitz.end.result.maxLevel >= 1 &&
+      blitz.end.result.contracts >= 0 &&
+      blitz.end.result.coins > 0 &&
+      blitz.end.result.xp > 0 &&
+      typeof blitz.end.result.trophies === 'number' &&
+      blitzResultsUi.garageButton === 'В Гараж' &&
+      blitzResultsUi.summary.maxLevel === `Ур. ${blitz.end.result.maxLevel}` &&
+      blitzResultsUi.summary.contracts === String(blitz.end.result.contracts) &&
+      blitzResultsUi.summary.coins === `+${blitzSummaryCoins}` &&
+      blitzResultsUi.summary.xp === `+${blitzSummaryXp} XP` &&
+      blitzResultsUi.summary.trophies === expectedTrophyText &&
+      blitzSummaryCoins > 0 &&
+      blitzSummaryXp > 0,
+    {
+      result: blitz.end.result,
+      summary: blitzResultsUi.summary,
+      garageButton: blitzResultsUi.garageButton,
+      actualDeltas: { coins: blitzSummaryCoins, xp: blitzSummaryXp, trophies: blitzSummaryTrophies },
+    },
+    {
+      maxLevel: `Ур. ${blitz.end.result.maxLevel}`,
+      contracts: String(blitz.end.result.contracts),
+      coins: `+${blitzSummaryCoins}`,
+      xp: `+${blitzSummaryXp} XP`,
+      trophies: expectedTrophyText,
+      garageButton: 'В Гараж',
+    },
+  );
   const blitzPaused = await r.state();
   t.check(
     'Blitz: на экране итогов HUD-кнопки скрыты, результаты открыты',
@@ -2367,6 +2813,91 @@ async function scenarioModes(r, t) {
       blitzPaused.finished === true,
     { phase: blitzPaused.phase, resultsOpen: blitzPaused.resultsOpen, finished: blitzPaused.finished },
     { phase: 'game', resultsOpen: true, finished: true },
+  );
+  // --- Этап 7В: кнопка «В Гараж» на итогах Blitz ---
+  await r.tapSelector('.blitz-results-button[data-action="garage"]');
+  const afterBlitzGarage = await r.waitState(
+    '«В Гараж» с итогов Blitz',
+    (state) =>
+      state.phase === 'menu' &&
+      state.menuOpen === true &&
+      state.garageOpen === true &&
+      state.resultsOpen === false &&
+      state.defeatOpen === false &&
+      state.pauseOpen === false,
+    8000,
+  );
+  const afterBlitzGarageUi = await r.evaluate(
+    `(() => { const o = document.querySelector('.blitz-results-overlay'); const g = document.querySelector('.garage-overlay'); ` +
+      `const root = document.getElementById('app'); const visible = (el) => !!el && !el.hidden && el.getClientRects().length > 0; ` +
+      `return { resultsHidden: !!o && o.hidden, garageVisible: visible(g), rootResults: root ? root.dataset.results : '', ` +
+      `tab: window.__snakeArenaDebug.state().tab }; })()`,
+  );
+  t.check(
+    'Blitz: «В Гараж» закрывает итоги и открывает Гараж из меню',
+    afterBlitzGarage.phase === 'menu' &&
+      afterBlitzGarage.menuOpen === true &&
+      afterBlitzGarage.garageOpen === true &&
+      afterBlitzGarage.resultsOpen === false &&
+      afterBlitzGarage.defeatOpen === false &&
+      afterBlitzGarage.pauseOpen === false &&
+      afterBlitzGarageUi.resultsHidden === true &&
+      afterBlitzGarageUi.garageVisible === true &&
+      afterBlitzGarageUi.rootResults === '0' &&
+      afterBlitzGarageUi.tab === 'game',
+    { state: { phase: afterBlitzGarage.phase, menuOpen: afterBlitzGarage.menuOpen, garageOpen: afterBlitzGarage.garageOpen, resultsOpen: afterBlitzGarage.resultsOpen, tab: afterBlitzGarageUi.tab }, ui: afterBlitzGarageUi },
+    { phase: 'menu', menuOpen: true, garageOpen: true, resultsOpen: false, resultsHidden: true, garageVisible: true },
+  );
+  await r.tapSelector('.garage-close');
+  await r.waitState(
+    'закрытие гаража после итогов Blitz',
+    (state) => state.phase === 'menu' && state.menuOpen && !state.garageOpen,
+    6000,
+  );
+
+  // Повторный Blitz из меню (rAF заморожен) — второй экран итогов для проверки «Играть снова».
+  const blitzSecondStart = await startModeFromMenu(r, 'treasure', 'treasure', { freeze: true });
+  const blitzSecond = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; d.setPlayerInvulnerable(true); let chunks = 0, steps = 0; ` +
+      `while (chunks < 700) { let s = d.state(); if (s.perkOpen) { d.choosePerk(0); s = d.state(); } ` +
+      `if (s.finished) break; steps += d.advance(0.5); chunks++; } ` +
+      `let end = d.state(); if (end.perkOpen) { d.choosePerk(0); end = d.state(); } ` +
+      `if (!end.finished) { d.advance(Math.max(0.1, end.timeLeft + 0.2)); end = d.state(); } ` +
+      `if (end.perkOpen) { d.choosePerk(0); end = d.state(); } d.setPlayerInvulnerable(false); ` +
+      `return { steps, chunks, finished: end.finished, resultsOpen: end.resultsOpen, mode: end.mode, ` +
+      `runId: end.runId, runs: end.save.stats.runs, lastRunId: end.save.lastRunId, timeLeft: end.timeLeft }; })()`,
+    120000,
+  );
+  t.check(
+    'Blitz: повторный запуск из меню после «В Гараж» завершается и открывает итоги',
+    blitzSecondStart.mode === 'treasure' &&
+      blitzSecond.finished === true &&
+      blitzSecond.resultsOpen === true &&
+      blitzSecond.mode === 'treasure' &&
+      blitzSecond.runId === null &&
+      blitzSecond.timeLeft === 0 &&
+      blitzSecond.runs === blitz.end.runs + 1 &&
+      blitzSecond.lastRunId === blitzSecondStart.runId,
+    { start: { runId: blitzSecondStart.runId, mode: blitzSecondStart.mode }, end: blitzSecond },
+    { finished: true, resultsOpen: true, runId: null, runs: blitz.end.runs + 1 },
+  );
+  const blitzPaused2 = await r.state();
+  const blitzPaused2Ui = await r.evaluate(
+    `(() => { const o = document.querySelector('.blitz-results-overlay'); const pause = document.querySelector('.pause-hud-button'); ` +
+      `const boost = document.querySelector('.boost-button'); return { resultsVisible: !!o && !o.hidden, ` +
+      `pauseHidden: pause ? pause.hidden : null, boostHidden: boost ? boost.hidden : null }; })()`,
+  );
+  t.check(
+    'Blitz: после повторного финиша итоги открыты, HUD-кнопки скрыты',
+    blitzPaused2.resultsOpen === true &&
+      blitzPaused2.phase === 'game' &&
+      blitzPaused2.finished === true &&
+      blitzPaused2.save.stats.runs === blitz.end.runs + 1 &&
+      blitzPaused2Ui.resultsVisible === true &&
+      blitzPaused2Ui.pauseHidden === true &&
+      blitzPaused2Ui.boostHidden === true,
+    { phase: blitzPaused2.phase, resultsOpen: blitzPaused2.resultsOpen, ui: blitzPaused2Ui, runs: blitzPaused2.save.stats.runs },
+    { phase: 'game', resultsOpen: true, resultsVisible: true, pauseHidden: true, boostHidden: true },
   );
   await r.tapSelector('.blitz-results-button[data-action="restart"]');
   const blitzRestart = await r.waitState(
@@ -2381,22 +2912,22 @@ async function scenarioModes(r, t) {
       state.runId !== blitz.start.runId,
     8000,
   );
-  const blitzRestartReward = (blitzRestart.coins - blitzPaused.coins) - (blitzRestart.coinsCollected - blitzPaused.coinsCollected);
+  const blitzRestartReward = (blitzRestart.coins - blitzPaused2.coins) - (blitzRestart.coinsCollected - blitzPaused2.coinsCollected);
   t.check(
     'Blitz: «Играть снова» начинает новый забег без повторного начисления',
     blitzRestart.mode === 'treasure' &&
       blitzRestart.finished === false &&
       blitzRestart.timeLeft > 170 &&
       blitzRestart.resultsOpen === false &&
-      blitzRestart.save.stats.runs === blitzPaused.save.stats.runs &&
-      blitzRestart.save.lastRunId === blitzPaused.save.lastRunId &&
+      blitzRestart.save.stats.runs === blitzPaused2.save.stats.runs &&
+      blitzRestart.save.lastRunId === blitzPaused2.save.lastRunId &&
       blitzRestartReward === 0,
     {
       newRunId: blitzRestart.runId,
       timeLeft: round(blitzRestart.timeLeft, 2),
-      runsBefore: blitzPaused.save.stats.runs,
+      runsBefore: blitzPaused2.save.stats.runs,
       runsAfter: blitzRestart.save.stats.runs,
-      lastRunIdBefore: blitzPaused.save.lastRunId,
+      lastRunIdBefore: blitzPaused2.save.lastRunId,
       lastRunIdAfter: blitzRestart.save.lastRunId,
       extraCoinsWithoutSignal: blitzRestartReward,
       resultsOpen: blitzRestart.resultsOpen,

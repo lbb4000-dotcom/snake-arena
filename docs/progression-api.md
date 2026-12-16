@@ -169,7 +169,7 @@
   | --- | --- |
   | 6★ | 150 монет, 100 XP, 1 Обычный сундук |
   | 12★ | 300 монет, 200 XP, 1 Обычный + 1 Золотой сундук |
-  | 16★ | 500 монет, 300 XP, 1 Обычный + 1 Золотой сундук |
+  | 16★ | 500 монет, 300 XP, 1 Обычный + 1 Золотой сундук + **Эгида Титана (Легенда)** |
 
   `canClaimStarChest(data, threshold)` / `claimStarChest(data, threshold)` —
   награда выдаётся только если `totalStars(stageStars) ≥ threshold` и порог
@@ -184,13 +184,15 @@
   | 450 | Капитан | 200 монет, 100 XP |
   | 700 | Мастер Арены | 250 монет, 150 XP, 1 Обычный сундук |
   | 1000 | Командир Отряда | 350 монет, 200 XP, 1 Золотой сундук |
-  | 1500 | Легенда Арены | 500 монет, 300 XP, 1 Золотой сундук |
+  | 1500 | Легенда Арены | 500 монет, 300 XP, 1 Золотой сундук + **Реактор «Сверхновая» (Легенда)** |
 
   `canClaimTrophyReward` / `claimTrophyReward` — один раз (массив
   `claimedTrophyRewards`), требуется `trophies ≥ threshold`.
 - Награды сундуков/Дороги начисляются через `grantRewardInPlace`:
   монеты, XP (с уровнями Пилота и их +25 монетами/сундуками), токены
-  `chests.common/golden` (открытие сундуков — этап 7В).
+  `chests.common/golden` и предметы экипировки `RewardBundle.items`
+  (этап 7В: 16★ → `titan-aegis:legendary:1`, 1500 → `supernova-reactor:legendary:1`).
+  Открытие токенов — `openChestToken` в `docs/equipment-api.md`.
 
 ## 5. Спутники (`src/game/companions.ts`)
 
@@ -273,7 +275,8 @@ unlockValue`; `COMPANION_ROLE_TITLES`: `collector → Сборщик`,
 - **Гараж**: секция «Спутники · открыто X/8» (`.garage-companion
   [data-action="select-companion"][data-id]`), кнопка «Без спутника»
   (`data-id=""`), закрытые спутники disabled с подсказкой условия открытия.
-- **Данные для кликабельной шапки меню 7В:** `menuHeaderSummary(data)` из
+- **Данные для кликабельной шапки меню 7В (реализовано в 7В):**
+  `menuHeaderSummary(data)` из
   `src/save/progression.ts` экспортируется через `src/save/index.ts` и
   возвращает `{ coins, trophies, rankId, rankTitle, nextRankTitle,
   nextRankAt, pilotLevel, xp, xpIntoLevel, xpToNext, coinBonusPercent, stars,
