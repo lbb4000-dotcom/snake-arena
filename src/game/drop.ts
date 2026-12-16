@@ -28,8 +28,18 @@ export class DropSystem {
     this.clamped = { x: 0, y: 0 };
   }
 
-  /** Раскладывает лут мёртвого актора; повторный вызов ничего не делает. */
-  drop(actor: Actor, loot: LootPool, arena: Arena, rng: Rng, time: number): void {
+  /**
+   * Раскладывает лут мёртвого актора; повторный вызов ничего не делает.
+   * `coinMultiplier` (перк «Бронебойный хвост») масштабирует число монет.
+   */
+  drop(
+    actor: Actor,
+    loot: LootPool,
+    arena: Arena,
+    rng: Rng,
+    time: number,
+    coinMultiplier = 1,
+  ): void {
     this.lastCrystals = 0;
     this.lastCoins = 0;
     this.lastPotion = false;
@@ -66,7 +76,11 @@ export class DropSystem {
       crystalIndex++;
     }
 
-    const coins = Math.floor(budget * 0.35);
+    const baseCoins = Math.floor(budget * 0.35);
+    const scaled = Number.isFinite(coinMultiplier) && coinMultiplier > 1
+      ? Math.ceil(baseCoins * coinMultiplier)
+      : baseCoins;
+    const coins = Math.min(DROP_MAX_BUDGET, scaled);
     for (let i = 0; i < coins; i++) {
       const distance = coins > 1 ? (length * i) / (coins - 1) : 0;
       this.bodyPoint(actor, distance, rng, 20);

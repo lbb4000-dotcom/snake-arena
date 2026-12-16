@@ -291,6 +291,69 @@ export class YoungSnakePool {
     this.pool.releaseAll();
   }
 
+  /**
+   * Убийство змеёныша по индексу пула (перки/спутники): дроп и освобождение
+   * слота. Возвращает true, если змеёныш был жив.
+   */
+  killAt(index: number, loot: LootPool, arena: Arena, rng: Rng, time: number): boolean {
+    if (index < 0 || index >= this.pool.capacity) return false;
+    const young = this.pool.getAt(index);
+    if (!young.active) return false;
+    this.drop(young, loot, arena, rng, time);
+    this.pool.release(young);
+    return true;
+  }
+
+  /** Ближайший активный змеёныш в радиусе (индекс пула или -1). */
+  nearestIndex(x: number, y: number, radius: number): number {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+      return -1;
+    }
+    const maxSq = radius * radius;
+    let best = -1;
+    let bestSq = maxSq;
+    for (let i = 0; i < this.pool.capacity; i++) {
+      const young = this.pool.getAt(i);
+      if (!young.active) continue;
+      const dx = young.snake.x - x;
+      const dy = young.snake.y - y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestSq && (best === -1 || distSq < bestSq)) {
+        best = i;
+        bestSq = distSq;
+      }
+    }
+    return best;
+  }
+
+  /** Убивает всех змеёнышей, чья голова в радиусе контакта; возвращает число. */
+  killOnContact(
+    x: number,
+    y: number,
+    radius: number,
+    loot: LootPool,
+    arena: Arena,
+    rng: Rng,
+    time: number,
+  ): number {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+      return 0;
+    }
+    let killed = 0;
+    for (let i = 0; i < this.pool.capacity; i++) {
+      const young = this.pool.getAt(i);
+      if (!young.active) continue;
+      const dx = young.snake.x - x;
+      const dy = young.snake.y - y;
+      const sum = radius + young.snake.headRadius;
+      if (dx * dx + dy * dy > sum * sum) continue;
+      this.drop(young, loot, arena, rng, time);
+      this.pool.release(young);
+      killed++;
+    }
+    return killed;
+  }
+
   /** Мелкий дроп: 2 кристалла массы 1 и 1 монета вокруг точки смерти. */
   private drop(young: YoungSnake, loot: LootPool, arena: Arena, rng: Rng, time: number): void {
     const x = young.snake.x;
@@ -414,6 +477,56 @@ export class ProjectilePool {
   clear(): void {
     this.pool.releaseAll();
   }
+
+  /** Сбивает снаряд по индексу пула (орбитальный щит/спутник). */
+  destroyAt(index: number): boolean {
+    if (index < 0 || index >= this.pool.capacity) return false;
+    const projectile = this.pool.getAt(index);
+    if (!projectile.active) return false;
+    this.pool.release(projectile);
+    return true;
+  }
+
+  /** Ближайший активный снаряд в радиусе (индекс пула или -1). */
+  nearestIndex(x: number, y: number, radius: number): number {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+      return -1;
+    }
+    const maxSq = radius * radius;
+    let best = -1;
+    let bestSq = maxSq;
+    for (let i = 0; i < this.pool.capacity; i++) {
+      const projectile = this.pool.getAt(i);
+      if (!projectile.active) continue;
+      const dx = projectile.x - x;
+      const dy = projectile.y - y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestSq && (best === -1 || distSq < bestSq)) {
+        best = i;
+        bestSq = distSq;
+      }
+    }
+    return best;
+  }
+
+  /** Сбивает все снаряды в радиусе контакта; возвращает число. */
+  destroyOnContact(x: number, y: number, radius: number): number {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius <= 0) {
+      return 0;
+    }
+    let destroyed = 0;
+    for (let i = 0; i < this.pool.capacity; i++) {
+      const projectile = this.pool.getAt(i);
+      if (!projectile.active) continue;
+      const dx = projectile.x - x;
+      const dy = projectile.y - y;
+      const sum = radius + projectile.radius;
+      if (dx * dx + dy * dy > sum * sum) continue;
+      this.pool.release(projectile);
+      destroyed++;
+    }
+    return destroyed;
+  }
 }
 
 /** Все эффекты атак боссов: лужи, змеёныши и снаряды. */
@@ -491,6 +604,40 @@ export class BossEffects implements BossEffectHost {
     this.puddles.clear();
     this.young.clear();
     this.projectiles.clear();
+  }
+
+  /** Ближайший змеёныш в радиусе (индекс пула или -1). */
+  nearestYoungIndex(x: number, y: number, radius: number): number {
+    return this.young.nearestIndex(x, y, radius);
+  }
+
+  /** Ближайший ледяной снаряд в радиусе (индекс пула или -1). */
+  nearestProjectileIndex(x: number, y: number, radius: number): number {
+    return this.projectiles.nearestIndex(x, y, radius);
+  }
+
+  killYoungAt(index: number, loot: LootPool, arena: Arena, rng: Rng, time: number): boolean {
+    return this.young.killAt(index, loot, arena, rng, time);
+  }
+
+  destroyProjectileAt(index: number): boolean {
+    return this.projectiles.destroyAt(index);
+  }
+
+  youngOnContact(
+    x: number,
+    y: number,
+    radius: number,
+    loot: LootPool,
+    arena: Arena,
+    rng: Rng,
+    time: number,
+  ): number {
+    return this.young.killOnContact(x, y, radius, loot, arena, rng, time);
+  }
+
+  projectilesOnContact(x: number, y: number, radius: number): number {
+    return this.projectiles.destroyOnContact(x, y, radius);
   }
 }
 

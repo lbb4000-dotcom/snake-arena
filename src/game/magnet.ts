@@ -44,9 +44,35 @@ export class MagnetSystem {
   /** Возвращает число притянутых предметов. */
   apply(actor: Actor, loot: LootPool, dt: number): number {
     if (!actor.alive || !actor.effects.magnet || !Number.isFinite(dt) || dt <= 0) return 0;
+    return this.pull(actor, loot, dt, this.radius * actor.reachScale, this.maxSpeed);
+  }
+
+  /**
+   * Пассивный магнит перка «Квантовый пылесос»: работает без зелья магнита,
+   * радиус = базовый радиус с учётом эволюции + `radiusBonus`, скорость
+   * ограничена `maxSpeed`. Без аллокаций, буфер фиксированный.
+   */
+  applyPassive(
+    actor: Actor,
+    loot: LootPool,
+    dt: number,
+    radiusBonus: number,
+    maxSpeed: number,
+  ): number {
+    if (!actor.alive || !Number.isFinite(dt) || dt <= 0) return 0;
+    const bonus = Number.isFinite(radiusBonus) && radiusBonus > 0 ? radiusBonus : 0;
+    const speed = Number.isFinite(maxSpeed) && maxSpeed > 0 ? maxSpeed : this.maxSpeed;
+    return this.pull(actor, loot, dt, this.radius * actor.reachScale + bonus, speed);
+  }
+
+  private pull(
+    actor: Actor,
+    loot: LootPool,
+    dt: number,
+    radius: number,
+    maxSpeed: number,
+  ): number {
     const head = actor.snake;
-    const radius = this.radius * actor.reachScale;
-    const maxSpeed = this.maxSpeed;
     const found = loot.grid.queryCircle(head.x, head.y, radius, this.buffer);
     let moved = 0;
     for (let i = 0; i < found; i++) {
