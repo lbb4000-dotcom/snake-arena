@@ -38,8 +38,17 @@ import {
   unequipSlot,
   upgradeItem,
 } from '../save/equipment';
-import type { EquipmentSlot } from '../game/equipment';
-import { parseEquipmentKey } from '../game/equipment';
+import type { ChestKind, EquipmentSlot } from '../game/equipment';
+import {
+  CHEST_PITY_LIMIT,
+  RARITY_TITLES,
+  SLOT_TITLES,
+  equipmentKey,
+  equipmentStatSummary,
+  parseEquipmentKey,
+  rollChestItem,
+  rollChestRarity,
+} from '../game/equipment';
 import { Rng } from '../core/rng';
 import type { SaveChangeReason } from '../save/session';
 import { cloneSave } from '../save/storage';
@@ -54,7 +63,7 @@ import {
 import { MenuOverlay, createMenuShowcaseSave } from '../ui/menu';
 import type { MenuGameMode } from '../ui/menu';
 import { PauseOverlay, PauseHudButton } from '../ui/pause';
-import { BlitzResultsOverlay } from '../ui/blitz-results';
+import { BlitzResultsOverlay, blitzSummaryDelta } from '../ui/blitz-results';
 import { CampaignDefeatOverlay } from '../ui/campaign-defeat';
 import { PerkChoiceOverlay } from '../ui/perks';
 import { ProgressionOverlay } from '../ui/progression';
@@ -98,6 +107,8 @@ import { attachNativeHaptics } from '../native/haptics';
 
 export { APP_VERSION } from '../version';
 export const DEFAULT_SEED = 20261214;
+/** Этап 7В: фиксированный seed сундуков только при `?e2e=1` (детерминизм E2E). */
+export const E2E_CHEST_SEED = 20261216;
 const PERK_IDS_BY_INDEX: readonly string[] = [
   'fire-trail',
   'shock-aura',
@@ -295,6 +306,24 @@ export interface DebugState {
   chestRevealOpen: boolean;
 }
 
+/** E2E-предсказание дропа сундука при заданном seed/pity (без изменения сохранения). */
+export interface DebugChestOutcome {
+  kind: ChestKind;
+  rarityIndex: number;
+  rarity: string;
+  rarityTitle: string;
+  itemId: string;
+  itemTitle: string;
+  slotTitle: string;
+  itemSymbol: string;
+  itemKey: string;
+  level: number;
+  guaranteed: boolean;
+  pityBefore: number;
+  pityAfter: number;
+  statSummary: string;
+}
+
 /** Отладочный API E2E: выставляется только при `?e2e=1`. */
 export interface SnakeArenaDebug {
   state(): DebugState;
@@ -323,6 +352,12 @@ export interface SnakeArenaDebug {
   closeProgress(): void;
   /** E2E/отладка 7В: выдать предмет в инвентарь (только ?e2e=1). */
   grantItem(key: string, count?: number): boolean;
+  /** E2E/отладка 7В: зафиксировать seed сундуков (по умолчанию E2E_CHEST_SEED). */
+  setChestSeed(seed?: number): void;
+  /** E2E/отладка 7В: предсказать дроп сундука при pity и seed без изменения сохранения. */
+  chestOutcome(kind: string, pity?: number, seed?: number): DebugChestOutcome | null;
+  /** E2E/отладка 7В: точная строка ТТХ варианта (equipmentStatSummary). */
+  statSummary(itemId: string, rarityIndex: number, level: number): string;
   updates: DebugUpdatesApi;
 }
 
@@ -740,8 +775,10 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let runStartCoins = 0;
     let runStartXp = 0;
     let runStartTrophies = 0;
-    const lastBlitzGains = { coins: 0, xp: 0, trophies: 0 };
-    const chestRng = new Rng((Date.now() ^ Math.floor(performance.now() * 1000)) >>> 0);
+    const lastBlitzGains = { coins: 0, xp: 0, trophies: 0, recorded: false };
+    const chestRng = new Rng(
+      e2eEnabled ? E2E_CHEST_SEED : (Date.now() ^ Math.floor(performance.now() * 1000)) >>> 0,
+    );
     let debugCoinSignals = 0;
     let debugCrystalSignals = 0;
     const contractEvents = new ContractEventCursor();
@@ -798,6 +835,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       defeatOpen: defeatOverlay !== undefined && defeatOverlay.isOpen,
       perkOpen: perkChoice !== undefined && perkChoice.isOpen,
       helpOpen: howToPlay !== undefined && howToPlay.isOpen,
+      chestRevealOpen: garage !== undefined && garage.chestRevealOpen,
     });
 
     const updateChrome = (): void => {
@@ -1149,6 +1187,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const openBlitzResults = (): void => {
       if (results.isOpen) return;
       const result = world.result;
+      const gains = blitzSummaryDelta(lastBlitzGains);
       resetActiveInput();
       results.open({
         score: result.score,
@@ -1165,9 +1204,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         standings: world.blitzStandings,
         maxLevel: world.result.maxLevel,
         contracts: world.result.contracts,
-        coins: lastBlitzGains.coins > 0 ? lastBlitzGains.coins : world.result.coins,
-        xp: lastBlitzGains.xp,
-        trophyDelta: lastBlitzGains.trophies,
+        coins: gains.coins,
+        xp: gains.xp,
+        trophyDelta: gains.trophyDelta,
       });
       updateChrome();
     };
@@ -1270,6 +1309,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       lastBlitzGains.coins = 0;
       lastBlitzGains.xp = 0;
       lastBlitzGains.trophies = 0;
+      lastBlitzGains.recorded = false;
     };
 
     const startMode = (targetMode: GameMode, campaignLevelOverride?: number): void => {
@@ -1374,6 +1414,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         menuTab: menu.activeTab,
         overlayOpen:
           garage.isOpen ||
+          garage.chestRevealOpen ||
           settings.isOpen ||
           progression.isOpen ||
           headerInfo.isOpen ||
@@ -1386,6 +1427,10 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
             if (!frozen && !isShowcaseUi && screen.playing) pauseGame();
             break;
           case 'closeOverlay':
+            if (garage.chestRevealOpen) {
+              garage.closeChestReveal();
+              break;
+            }
             if (howToPlay.isOpen) howToPlay.close();
             if (headerInfo.isOpen) headerInfo.close();
             if (progression.isOpen) progression.close();
@@ -1447,6 +1492,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
               lastBlitzGains.coins = finishedSave.coins - runStartCoins;
               lastBlitzGains.xp = finishedSave.xp - runStartXp;
               lastBlitzGains.trophies = finishedSave.trophies - runStartTrophies;
+              lastBlitzGains.recorded = true;
             }
             blitzNewRecord = result.score > previousBest && result.score > 0;
           }
@@ -1576,6 +1622,12 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           event.preventDefault();
           audio.play('ui-click');
           headerInfo.close();
+          return;
+        }
+        if (garage.chestRevealOpen) {
+          event.preventDefault();
+          audio.play('ui-click');
+          garage.closeChestReveal();
           return;
         }
       }
@@ -2045,6 +2097,40 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           session.commit(next);
           return true;
         },
+        setChestSeed: (seed?: number): void => {
+          const next = seed !== undefined && Number.isFinite(seed) ? seed >>> 0 : E2E_CHEST_SEED;
+          chestRng.reset(next);
+        },
+        chestOutcome: (kind: string, pity?: number, seed?: number): DebugChestOutcome | null => {
+          if (kind !== 'common' && kind !== 'golden') return null;
+          const nextSeed =
+            seed !== undefined && Number.isFinite(seed) ? seed >>> 0 : E2E_CHEST_SEED;
+          const rng = new Rng(nextSeed);
+          const pityValue =
+            pity !== undefined && Number.isFinite(pity)
+              ? Math.max(0, Math.min(CHEST_PITY_LIMIT, Math.trunc(pity)))
+              : 0;
+          const rarityRoll = rollChestRarity(kind, pityValue, rng);
+          const item = rollChestItem(rarityRoll.rarityIndex, rng);
+          return {
+            kind,
+            rarityIndex: rarityRoll.rarityIndex,
+            rarity: rarityRoll.rarity,
+            rarityTitle: RARITY_TITLES[rarityRoll.rarity],
+            itemId: item.id,
+            itemTitle: item.title,
+            slotTitle: SLOT_TITLES[item.slot],
+            itemSymbol: item.symbol,
+            itemKey: equipmentKey(item.id, rarityRoll.rarityIndex, 1),
+            level: 1,
+            guaranteed: rarityRoll.guaranteed,
+            pityBefore: pityValue,
+            pityAfter: rarityRoll.nextPity,
+            statSummary: equipmentStatSummary(item.id, rarityRoll.rarityIndex, 1),
+          };
+        },
+        statSummary: (itemId: string, rarityIndex: number, level: number): string =>
+          equipmentStatSummary(itemId, rarityIndex, level),
         updates: {
           simulate: (manifest?: unknown): boolean => updatesController.simulate(manifest),
           setStatus: (kind: string, payload?: unknown): boolean =>

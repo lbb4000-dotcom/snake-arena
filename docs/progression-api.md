@@ -193,6 +193,10 @@
   `chests.common/golden` и предметы экипировки `RewardBundle.items`
   (этап 7В: 16★ → `titan-aegis:legendary:1`, 1500 → `supernova-reactor:legendary:1`).
   Открытие токенов — `openChestToken` в `docs/equipment-api.md`.
+  Оба окна прогресса — `ProgressionOverlay` (вкладки «Звания и Кубки» /
+  «Звёзды и награды») и `HeaderInfoOverlay` (разделы `rank` / `stars`) —
+  показывают награды-реликвии 16★ («Эгида Титана») и 1500 Кубков («Реактор
+  «Сверхновая»») через общий `formatRewardBundle`; выдача не изменилась.
 
 ## 5. Спутники (`src/game/companions.ts`)
 

@@ -1915,6 +1915,7 @@ export class World {
       hash = this.mix(hash, campaign.level);
       hash = this.mix(hash, campaignPhaseCode(campaign.phase));
       hash = this.mix(hash, campaign.lives);
+      hash = this.mix(hash, campaign.extraLives);
       hash = this.mix(hash, campaign.massProgress);
       hash = this.mix(hash, campaign.sirenTimer);
       hash = this.mix(hash, campaign.victoryTimer);
@@ -2092,6 +2093,7 @@ export class World {
     hash = this.mix(hash, equipment.shockwaveTimer);
     hash = this.mix(hash, equipment.shockwaveSerial);
     hash = this.mix(hash, equipment.bladeActive ? 1 : 0);
+    hash = this.mix(hash, equipment.mineCursor);
     for (let i = 0; i < SUPERNOVA_MINE_POOL; i++) {
       if (equipment.mineActive[i] !== 1) continue;
       hash = this.mix(hash, i + 1);

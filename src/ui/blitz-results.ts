@@ -37,6 +37,35 @@ export interface BlitzResultsData {
   readonly trophyDelta: number;
 }
 
+/** Зафиксированная net-дельта сохранения за Blitz (после finishRun). */
+export interface BlitzRunGains {
+  readonly coins: number;
+  readonly xp: number;
+  readonly trophies: number;
+  /** true только после успешного SaveSession.finishRun. */
+  readonly recorded: boolean;
+}
+
+export interface BlitzSummaryDelta {
+  readonly coins: number;
+  readonly xp: number;
+  readonly trophyDelta: number;
+}
+
+/**
+ * Фактическая net-дельта монет/XP/Кубков за забег. Без fallback на
+ * gross-счёт `world.result.coins`: траты в гараже во время Blitz дают
+ * отрицательную/нулевую дельту, и итоги показывают именно её.
+ */
+export function blitzSummaryDelta(gains: BlitzRunGains): BlitzSummaryDelta {
+  if (!gains.recorded) return { coins: 0, xp: 0, trophyDelta: 0 };
+  return {
+    coins: Number.isFinite(gains.coins) ? gains.coins : 0,
+    xp: Number.isFinite(gains.xp) ? gains.xp : 0,
+    trophyDelta: Number.isFinite(gains.trophies) ? gains.trophies : 0,
+  };
+}
+
 export interface BlitzResultsCallbacks {
   onRestart(): void;
   onGoGarage(): void;
@@ -226,7 +255,8 @@ export class BlitzResultsOverlay {
     const maxLevel = Number.isFinite(data.maxLevel) && data.maxLevel > 0 ? Math.round(data.maxLevel) : 1;
     setSummary('maxLevel', `Ур. ${maxLevel}`);
     setSummary('contracts', `${Math.max(0, Math.round(data.contracts))}`);
-    setSummary('coins', `+${formatNumber(data.coins)}`);
+    const coinsDelta = Number.isFinite(data.coins) ? Math.round(data.coins) : 0;
+    setSummary('coins', coinsDelta > 0 ? `+${formatNumber(coinsDelta)}` : formatNumber(coinsDelta));
     setSummary('xp', `+${formatNumber(data.xp)} XP`);
     const delta = Number.isFinite(data.trophyDelta) ? Math.round(data.trophyDelta) : 0;
     setSummary('trophies', `${delta >= 0 ? '+' : ''}${delta}`);

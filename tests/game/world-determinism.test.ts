@@ -313,3 +313,79 @@ describe('World: stateHash апгрейдов и флагов Титана (H-1)
     expect(a.stateHash()).not.toBe(b.stateHash());
   });
 });
+
+describe('World: stateHash включает mineCursor и Campaign.extraLives (7В)', () => {
+  it('EquipmentState.mineCursor входит в stateHash (после освобождения мины)', () => {
+    const a = new World({ seed: 705, botCount: 0, lootTarget: 0 });
+    const b = new World({ seed: 705, botCount: 0, lootTarget: 0 });
+    expect(a.stateHash()).toBe(b.stateHash());
+    expect(a.equipment.mineCursor).toBe(0);
+
+    const index = a.equipment.spawnMine(10, 20, 4);
+    expect(index).toBe(0);
+    expect(a.equipment.mineCount).toBe(1);
+    expect(a.stateHash()).not.toBe(b.stateHash());
+
+    // Мина освобождена: активных мин нет, отличается только mineCursor.
+    a.equipment.releaseMine(index);
+    expect(a.equipment.mineCount).toBe(0);
+    expect(a.equipment.mineCursor).toBe(1);
+    expect(b.equipment.mineCursor).toBe(0);
+    const releasedHash = a.stateHash();
+    expect(releasedHash).not.toBe(b.stateHash());
+
+    b.equipment.mineCursor = 1;
+    expect(a.stateHash()).toBe(b.stateHash());
+
+    a.equipment.clearMines();
+    b.equipment.clearMines();
+    expect(a.equipment.mineCursor).toBe(0);
+    expect(a.stateHash()).toBe(b.stateHash());
+  });
+
+  it('Campaign.extraLives входит в stateHash даже при исчерпанных жизнях', () => {
+    const world = new World({
+      seed: 4242,
+      mode: 'campaign',
+      campaignLevel: 1,
+      botCount: 0,
+      lootTarget: 0,
+      arenaRadius: 60000,
+    });
+    interface CampaignAccess {
+      setExtraLives(extra: number): void;
+      extraLives: number;
+    }
+    const access = world as unknown as { campaign: CampaignAccess | null };
+    const campaign = access.campaign;
+    if (campaign === null) throw new Error('кампания не создана');
+    expect(campaign.extraLives).toBe(0);
+
+    const player = world.player;
+    player.snake.grow(160);
+    player.baseSpeed = 0;
+    player.snake.speed = 0;
+    player.syncEvolution();
+    for (let i = 0; i < 10 && world.campaignPhase !== 'siren'; i++) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
+      world.step(STEP_DT);
+    }
+    expect(world.campaignPhase).toBe('siren');
+    for (let i = 0; i < 400 && world.campaignPhase !== 'boss'; i++) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
+      world.step(STEP_DT);
+    }
+    expect(world.campaignPhase).toBe('boss');
+    for (let i = 0; i < 3; i++) world.killActor(player);
+    expect(world.campaignPhase).toBe('defeat');
+    expect(world.lives).toBe(0);
+
+    const before = world.stateHash();
+    // Жизни уже 0 (фаза defeat), поэтому setExtraLives меняет только extraLives.
+    campaign.setExtraLives(1);
+    expect(campaign.extraLives).toBe(1);
+    expect(world.lives).toBe(0);
+    expect(world.campaignPhase).toBe('defeat');
+    expect(world.stateHash()).not.toBe(before);
+  });
+});

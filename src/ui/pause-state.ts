@@ -75,15 +75,18 @@ export interface ModalState {
   readonly perkOpen?: boolean;
   /** Памятка «Как играть» (7В): модальный слой поверх меню/паузы. */
   readonly helpOpen?: boolean;
+  /** Экран открытия сундука (7В): модальный слой поверх гаража. */
+  readonly chestRevealOpen?: boolean;
 }
 
-/** Модальные экраны (результаты, поражение, перк, памятка) блокируют паузу. */
+/** Модальные экраны (результаты, поражение, перк, памятка, сундук) блокируют паузу. */
 export function isModalOpen(modal: ModalState): boolean {
   return (
     modal.resultsOpen === true ||
     modal.defeatOpen === true ||
     modal.perkOpen === true ||
-    modal.helpOpen === true
+    modal.helpOpen === true ||
+    modal.chestRevealOpen === true
   );
 }
 

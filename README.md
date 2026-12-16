@@ -16,7 +16,7 @@ Release Gate. В 1.0.1 исправлен шаг Android SDK облачной с
 репозитория: добавлена tag-политика `v*`), `android` — падение на
 `sdkmanager tools` (`Failed to find package 'tools'`). Локальные ворота этапа
 7В (см. раздел ниже): `typecheck`, `build`, `verify:dist`, `test:run`
-(**97 файлов, 836 тестов**), `e2e` (**9 сценариев, 193 проверки**); стресс —
+(**97 файлов, 848 тестов**), `e2e` (**9 сценариев, 196 проверок**); стресс —
 20/20, `verify:workflow` — 78 проверок (исторические ворота: 7А — 85 файлов,
 690 тестов, 171 проверка E2E; 7Б — 92 файла, 793 теста, 173 проверки E2E).
 Локально APK
@@ -186,7 +186,9 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
 - **Эгида Титана**: +1 жизнь в Кампании (`Campaign.setExtraLives` → старт
   уровня `lives = 3 + 1`); при потере щита или жизни — волна отброса
   (`shockwaveRadius = 260×scale`, `shockwavePush = 180×scale`) ботов, миньонов
-  и босса с клэмпом в арену; радиус арены не меняется.
+  и босса с клэмпом в арену; радиус арены не меняется. Снятие бонуса не
+  опускает текущие жизни ниже 1 (фаза boss не застревает на `lives=0`);
+  повторное надевание снова добавляет бонус, старт уровня даёт 3+1.
 - **Реактор «Сверхновая»**: при бусте каждые ~0.6 с (с учётом `chargeRate`)
   сбрасывает мини-мину в точку хвоста (клэмп в арену), пул ≤8, жизнь 4 с;
   мина бьёт ботов (урон длине + замедление), миньонов и броню босса
@@ -204,7 +206,13 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
   (счётчик `chestPity` 0..4 виден в гараже/шапке/экране открытия и
   сбрасывается после гарантии); токены 7Б (`chests.common/golden`) открываются
   там же (`openChestToken`); шанс спутника из сундука 8%/20%; яркий экран
-  открытия (`ChestRevealOverlay`).
+  открытия (`ChestRevealOverlay`): `slotTitle` — точное название слота
+  (Оружие носа/Броня корпуса/Хвостовой реактор/Квантовое ядро), предмет
+  показывается отдельно; экран закрывается кнопкой «Забрать», фоном и Escape
+  (первым в модальном стеке гаража; Back/закрытие гаража учитывают
+  `garage.chestRevealOpen`). В E2E (`?e2e=1`) RNG сундуков фиксируется
+  seed `E2E_CHEST_SEED = 20261216` (в обычной игре — время/случайность),
+  проверки идут по дельте инвентаря и точной строке `equipmentStatSummary`.
 - **Save v3**: `inventory.items` использует ключи `item:rarity:level` (лимит
   ключей поднят до 512), `equipped.slots` — `weapon|armor|tail|core` → ключ;
   миграция v0/v1/v2→v3 и нормализация старых v3-заготовок сохранены,
@@ -217,22 +225,37 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
   0 аллокаций в кадре; цвета/скины (включая Artem Edition) не изменены.
 - **UI**: в гараже — секции «Экипировка» (4 слота, инвентарь, «Надеть»/«Снять»,
   прокачка, слияние), «Квантовые сундуки» (цены, веса, токены, pity) и
-  «Витрина Мечты» (4 реликвии с эффектами и путями); кликабельная шапка меню
+  «Витрина Мечты» (4 реликвии с эффектами и путями; «Получено» — при наличии
+  любой Легендарной версии реликвии любого уровня, в т.ч. после прокачки);
+  окна прогресса и шапки показывают реликвии 16★/1500 через общий
+  `formatRewardBundle`; кликабельная шапка меню
   (Звание/Кубки, Уровень Пилота 1–50, Звёзды X/18 ★, Монеты) открывает
   подробные окна (`HeaderInfoOverlay`); «? Как играть» в Меню и Паузе
   (`HowToPlayOverlay`, 8 блоков, прокрутка, Esc/Back); обновлённый экран итогов
   Арены (`BlitzResultsOverlay`): место, макс. уровень, контракты, монеты, +XP,
   Δ Кубков и кнопка «В Гараж» рядом с «Играть снова»/«В меню». В `World.result`
-  добавлены `maxLevel, contracts, coins, xp, trophies`; фактические дельты
-  сохранения показываются из `finishRun` без двойного начисления.
+  добавлены `maxLevel, contracts, coins, xp, trophies`; в итогах показывается
+  фактическая net-дельта сохранения из `finishRun` (флаг `recorded`, без
+  fallback на gross `world.result.coins`; траты в гараже дают отрицательную
+  или нулевую дельту) без двойного начисления. `World.stateHash` включает
+  `EquipmentState.mineCursor` и `Campaign.extraLives`.
 
-Проверки 7В: `typecheck` — успешно; `test:run` — **97 файлов, 836 тестов**
-(все passed, exit 0; после `build` включая dist-тесты); `build` — успешно;
-`verify:dist` — успешно; `e2e` — **9/9 сценариев, 193 проверки**, exit 0;
-`e2e:stress` — 20/20, exit 0. Новые тесты 7В (+43 к 793):
-`tests/game/equipment.test.ts` (11), `tests/game/equipment-effects.test.ts`
-(16), `tests/save/equipment-save.test.ts` (9), `tests/ui/equipment-ui.test.ts`
-(5), `tests/render/equipment-visual.test.ts` (2); осмысленно обновлены
+Проверки 7В (после закрытия CHANGES_REQUESTED): `typecheck` — успешно;
+`test:run` — **97 файлов, 848 тестов** (все passed, exit 0; после `build`
+включая dist-тесты); `build` — успешно; `verify:dist` — успешно;
+`e2e` — **9/9 сценариев, 196 проверок**, три прогона подряд exit 0;
+`e2e:stress` — 20/20, exit 0. Новые тесты 7В (+55 к 793):
+`tests/game/equipment.test.ts` (14: каталог/ТТХ/сундуки + точные значения и
+единицы всех 48 вариантов + монотонность), `tests/game/equipment-effects.test.ts`
+(17: + снятие Эгиды на 1 жизни), `tests/save/equipment-save.test.ts` (10:
++ точный `slotTitle` всех 4 слотов), `tests/ui/equipment-ui.test.ts` (8:
++ точная строка «редкость · слот», Escape/фон сундука, Витрина после
+прокачки), `tests/render/equipment-visual.test.ts` (2); доработка ревью
+добавила тесты `tests/game/world-determinism.test.ts` (+2: `mineCursor` и
+`Campaign.extraLives` в `stateHash`), `tests/ui/progression-ui.test.ts`
+(награды-реликвии 16★/1500), `tests/ui/blitz-results.test.ts` (+1: net-дельта
+монет, отрицательная/нулевая), `tests/ui/pause-state.test.ts` (+1:
+`chestRevealOpen` — модальный слой); осмысленно обновлены
 `tests/ui/blitz-results.test.ts`, `tests/game/blitz-results.test.ts` и
 `tests/game/events.test.ts` (новые поля `TreasureResult`, сводка итогов и
 «В Гараж»), существующие тесты 7А/7Б не ослаблены.
@@ -342,7 +365,7 @@ npm run verify:dist  # проверка артефактов и лимитов d
 | `npm test` | Vitest в watch-режиме |
 | `npm run test:run` | однократный прогон unit-тестов (без `dist/` dist-тесты пропускаются) |
 | `npm run bench` | бенчмарки ядра и `world.step` (`vitest bench --run`) |
-| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 193 проверки; отчёты `reports/stage5c/`, `reports/stage6b/` |
+| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 196 проверок; отчёты `reports/stage5c/`, `reports/stage6b/` |
 | `npm run e2e:stress` | стресс CPU 4x + 16 акторов + 700 лута + босс/эффекты; 20/20; отчёты `reports/stage5c2/` |
 | `npm run verify:dist` | проверка `dist/`: `index.html`, JS, CSS, WebP < 120 КБ, иконки, нет `emblem-source`/`art-source`/`release`, файлы ≤ 1.5 МБ; при наличии проверяется `android/app/src/main/assets/public` |
 | `npm run verify:workflow` | статическая проверка `.github/workflows/release.yml` (YAML, триггеры, permissions, jobs, шаги, секреты, `.gitignore`) |
@@ -557,7 +580,7 @@ snake-arena/
 | --- | --- |
 | `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.md` | Release Gate этапа 6В после исправлений: команды, числа, exit-коды, SHA, статус APK |
 | `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.json` | те же результаты в машиночитаемом виде |
-| `reports/stage5c/E2E-REPORT.md`, `e2e.json` | E2E 9 сценариев / 193 проверки (актуальный прогон 7В; в клоне 7В) |
+| `reports/stage5c/E2E-REPORT.md`, `e2e.json` | E2E 9 сценариев / 196 проверок (актуальный прогон 7В; в клоне 7В) |
 | `reports/snake-arena/stage6/6b/E2E-REPORT.md`, `e2e.json` | исторический отчёт E2E этапа 6В |
 | `reports/stage7a/banner-portrait.png`, `banner-landscape.png` | баннеры `?demo=event` 390×844 и 844×390 (Pillow: 18 904 и 21 498 цветов; без перекрытия мини-карты) |
 | `reports/snake-arena/stage6/6b/STRESS-REPORT.md`, `stress.json` | стресс 20/20 |
@@ -573,13 +596,18 @@ snake-arena/
 
 ## Тесты и Release Gate
 
-- **Unit-тесты:** **97 файлов, 836 тестов** (`npm run test:run` — 836 passed,
+- **Unit-тесты:** **97 файлов, 848 тестов** (`npm run test:run` — 848 passed,
   exit 0; после `npm run build` выполняются и dist-тесты; без `dist/` они
-  пропускаются). Прирост 7В (+43 к 793): 11 тестов каталога/ТТХ/сундуков
-  (`tests/game/equipment.test.ts`), 16 тестов эффектов в `World`
-  (`tests/game/equipment-effects.test.ts`), 9 тестов сохранения
-  (`tests/save/equipment-save.test.ts`), 5 UI-тестов (`tests/ui/equipment-ui.test.ts`),
-  2 теста визуала (`tests/render/equipment-visual.test.ts`).
+  пропускаются). Прирост 7В (+55 к 793): 14 тестов каталога/ТТХ/сундуков
+  (`tests/game/equipment.test.ts`, включая точные значения/единицы всех 48
+  вариантов), 17 тестов эффектов в `World`
+  (`tests/game/equipment-effects.test.ts`), 10 тестов сохранения
+  (`tests/save/equipment-save.test.ts`), 8 UI-тестов (`tests/ui/equipment-ui.test.ts`),
+  2 теста визуала (`tests/render/equipment-visual.test.ts`), +2 в
+  `tests/game/world-determinism.test.ts` (`mineCursor`/`extraLives` в
+  `stateHash`), +1 в `tests/ui/blitz-results.test.ts` (net-дельта монет),
+  +1 в `tests/ui/pause-state.test.ts` (`chestRevealOpen`), плюс проверки
+  наград-реликвий в `tests/ui/progression-ui.test.ts`.
   **Арифметика 7Б (исправлено):** 690 → 793 = **+103**, при этом в 7Б
   добавлено 113 `it(...)` и заменено/удалено 10 прежних проверок 7А
   (`113 − 10 = 103`); перечисленные наборы 7Б — 19 перков, 17 контрактов,
@@ -600,11 +628,12 @@ snake-arena/
   `tests/audio/haptics.test.ts` (16), `tests/native/haptics.test.ts` (2) и
   `tests/native/haptics-bridge.test.ts` (3), `tests/game/collisions.test.ts` (5),
   `tests/game/blitz-results.test.ts` (1) и `tests/ui/blitz-results.test.ts` (1).
-- **E2E:** `npm run e2e` — 9 сценариев, **193 проверки** (193/193, exit 0;
-  7В: сценарий 02 — 23 проверки (шапка и «Как играть»), 05 — 16 (памятка из
-  паузы), 06 — 21 (сундуки/pity/экран открытия, прокачка и слияние 3→1),
-  07 — 29 (сводка итогов Арены, «В Гараж», повторный Blitz), 01 — 14, 03 — 20,
-  04 — 14, 08 — 11, `09-updates` — 45); сценарий `09-updates`
+- **E2E:** `npm run e2e` — 9 сценариев, **196 проверок** (196/196, exit 0,
+  три прогона подряд; 7В: сценарий 02 — 23 проверки (шапка и «Как играть»),
+  05 — 16 (памятка из паузы), 06 — 24 (детерминированный seed сундуков,
+  дельты инвентаря, точная строка ТТХ, Escape на экране сундука, прокачка и
+  слияние 3→1), 07 — 29 (сводка итогов Арены, «В Гараж», повторный Blitz),
+  01 — 14, 03 — 20, 04 — 14, 08 — 11, `09-updates` — 45); сценарий `09-updates`
   (OTA-UI) блокирует `*lbb4000-dotcom.github.io*` и проверяет ровно 3
   запроса `manifest.json`; отчёты в `reports/stage5c/` и `reports/stage6b/`.
 - **Стресс:** `npm run e2e:stress` — 20/20 проверок, exit 0; CPU 4x,

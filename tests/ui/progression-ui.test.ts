@@ -263,6 +263,15 @@ describe('ProgressionOverlay: Звания/Пилот/Звёзды, наград
     expect(findByClass(host, 'progression-trophies').textContent).toBe('Кубки: 260');
     const rows = findAllByClass(host, 'trophy-reward');
     expect(rows).toHaveLength(6);
+    // MINOR-2: награды-реликвии 1500 Кубков видны в окне прогресса.
+    const row1500 = rows.find((row) => row.dataset.threshold === '1500');
+    expect(row1500).toBeDefined();
+    const info1500 = row1500?.querySelector('.trophy-reward-info');
+    const text1500 = (info1500?.children ?? []).map((child) => child.textContent).join(' | ');
+    expect(text1500).toContain('Реактор «Сверхновая»');
+    expect(text1500).toContain('+500 монет');
+    expect(text1500).toContain('+300 XP');
+    expect(text1500).toContain('Золотой сундук ×1');
     const claim100 = rows[0]?.querySelector('button[data-action="claim-trophy"]');
     const claim250 = rows[1]?.querySelector('button[data-action="claim-trophy"]');
     const claim450 = rows[2]?.querySelector('button[data-action="claim-trophy"]');
@@ -333,6 +342,15 @@ describe('ProgressionOverlay: Звания/Пилот/Звёзды, наград
 
     const chests = findAllByClass(host, 'star-chest');
     expect(chests).toHaveLength(3);
+    // MINOR-2: награда 16★ показывает реликвию «Эгида Титана».
+    const chest16 = chests.find((chest) => chest.dataset.threshold === '16');
+    expect(chest16).toBeDefined();
+    const info16 = chest16?.querySelector('.star-chest-info');
+    const text16 = (info16?.children ?? []).map((child) => child.textContent).join(' | ');
+    expect(text16).toContain('Эгида Титана');
+    expect(text16).toContain('+500 монет');
+    expect(text16).toContain('Обычный сундук ×1');
+    expect(text16).toContain('Золотой сундук ×1');
     const claim6 = chests[0]?.querySelector('button[data-action="claim-star"]');
     const claim12 = chests[1]?.querySelector('button[data-action="claim-star"]');
     expect(claim6?.disabled).toBe(false);

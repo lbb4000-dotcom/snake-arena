@@ -130,4 +130,21 @@ describe('Защита модалок: экран поражения Кампа�
       shouldAutoPauseOnHidden({ screen: 'menu', modal: noModal, frozen: false, showcase: false }),
     ).toBe(false);
   });
+
+  it('экран открытия сундука (chestRevealOpen) — модальный слой: блокирует паузу/автопаузу', () => {
+    const chestModal = { resultsOpen: false, defeatOpen: false, chestRevealOpen: true };
+    expect(isModalOpen(chestModal)).toBe(true);
+    expect(isModalOpen({ resultsOpen: false, defeatOpen: false, chestRevealOpen: false })).toBe(false);
+    expect(
+      resolvePauseKeyAction({
+        screen: 'playing',
+        modal: chestModal,
+        garageOpen: false,
+        settingsOpen: false,
+      }),
+    ).toBeNull();
+    expect(
+      shouldAutoPauseOnHidden({ screen: 'playing', modal: chestModal, frozen: false, showcase: false }),
+    ).toBe(false);
+  });
 });

@@ -19,7 +19,7 @@ import {
   buyChest,
 } from '../../src/save';
 import type { SaveData } from '../../src/save';
-import { equipmentKey } from '../../src/game/equipment';
+import { SLOT_TITLES, equipmentItemById, equipmentKey } from '../../src/game/equipment';
 
 function withInventory(
   items: Record<string, number>,
@@ -169,6 +169,10 @@ describe('Квантовые сундуки 7В: покупка, токены, p
     expect(common.save.inventory.items[common.result.itemKey]).toBe(1);
     expect(common.result.itemKey).toMatch(/^[a-z-]+:(common|rare|epic|legendary):1$/);
     expect(common.result.statSummary.length).toBeGreaterThan(4);
+    const commonItem = equipmentItemById(common.result.itemId);
+    expect(commonItem).not.toBeNull();
+    expect(common.result.slotTitle).toBe(SLOT_TITLES[commonItem?.slot ?? 'weapon']);
+    expect(common.result.slotTitle).not.toBe(common.result.itemTitle);
 
     const golden = buyChest(common.save, 'golden', rng);
     expect(golden).not.toBeNull();
@@ -231,6 +235,37 @@ describe('Квантовые сундуки 7В: покупка, токены, p
     if (openedGolden === null) return;
     expect(openChestToken(openedGolden.save, 'golden', rng)).toBeNull();
     expect(openChestToken(save, 'bad', rng)).toBeNull();
+  });
+
+  it('slotTitle — точное название слота (4 слота), а не название предмета', () => {
+    const expected: Record<string, string> = {
+      weapon: 'Оружие носа',
+      armor: 'Броня корпуса',
+      tail: 'Хвостовой реактор',
+      core: 'Квантовое ядро',
+    };
+    let save: SaveData = { ...createDefaultSave(), coins: 100000 };
+    const rng = new Rng(20261216);
+    const seen = new Map<string, string>();
+    for (let i = 0; i < 400 && seen.size < 4; i++) {
+      const outcome = buyChest(save, 'common', rng);
+      expect(outcome).not.toBeNull();
+      if (outcome === null) break;
+      save = outcome.save;
+      const item = equipmentItemById(outcome.result.itemId);
+      expect(item).not.toBeNull();
+      if (item === null) continue;
+      expect(outcome.result.slotTitle).toBe(expected[item.slot]);
+      expect(outcome.result.slotTitle).toBe(SLOT_TITLES[item.slot]);
+      expect(outcome.result.slotTitle).not.toBe(outcome.result.itemTitle);
+      expect(outcome.result.slotTitle).not.toBe(outcome.result.itemId);
+      seen.set(item.slot, outcome.result.slotTitle);
+    }
+    expect(seen.size).toBe(4);
+    expect(seen.get('weapon')).toBe('Оружие носа');
+    expect(seen.get('armor')).toBe('Броня корпуса');
+    expect(seen.get('tail')).toBe('Хвостовой реактор');
+    expect(seen.get('core')).toBe('Квантовое ядро');
   });
 
   it('16★ и Дорога Кубков 1500 реально выдают Эгиду Титана и Реактор «Сверхновая»', () => {

@@ -699,6 +699,31 @@ export function relicKey(itemId: EquipmentItemId): string {
   return equipmentKey(itemId, 3, 1);
 }
 
+/**
+ * true, если в инвентаре есть Легендарная версия реликвии любого уровня
+ * (`itemId:legendary:1..5`): Витрина Мечты считает реликвию полученной и после
+ * прокачки/слияния Легенды.
+ */
+export function hasLegendaryRelicInInventory(
+  inventoryItems: Readonly<Record<string, number>>,
+  itemId: string,
+): boolean {
+  const item = equipmentItemById(itemId);
+  if (item === null || !item.relic) return false;
+  const keys = Object.keys(inventoryItems);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i] as string;
+    const info = parseEquipmentKey(key);
+    if (info === null) continue;
+    if (info.itemId !== itemId) continue;
+    if (info.rarityIndex !== 3) continue;
+    const count = inventoryItems[key];
+    if (count === undefined || !Number.isFinite(count) || count <= 0) continue;
+    return true;
+  }
+  return false;
+}
+
 export interface EquipmentLoadout {
   weapon: EquipmentKeyInfo | null;
   armor: EquipmentKeyInfo | null;
@@ -889,7 +914,8 @@ export class EquipmentState {
   readonly mineY = new Float32Array(SUPERNOVA_MINE_POOL);
   readonly mineLife = new Float32Array(SUPERNOVA_MINE_POOL);
   readonly mineCooldown = new Float32Array(SUPERNOVA_MINE_POOL);
-  private mineCursor = 0;
+  /** Курсор кругового поиска слота мины (входит в World.stateHash). */
+  mineCursor = 0;
 
   constructor() {
     for (let i = 0; i < EQUIPMENT_SLOT_COUNT; i++) {

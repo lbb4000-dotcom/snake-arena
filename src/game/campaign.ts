@@ -363,7 +363,10 @@ export class Campaign {
   /**
    * Устанавливает бонус жизней (Эгида Титана): старт уровня даёт
    * `CAMPAIGN_LIVES + extraLives`; разница сразу применяется к текущим
-   * жизням, пока они не исчерпаны.
+   * жизням, пока они не исчерпаны. Снятие бонуса (delta < 0) не опускает
+   * текущие жизни ниже 1: иначе в фазе boss игрок остался бы с lives=0 без
+   * поражения; повторное надевание снова добавляет бонус (максимум
+   * `CAMPAIGN_LIVES + extraLives` на старте уровня).
    */
   setExtraLives(extra: number): void {
     const next = Number.isFinite(extra) ? Math.max(0, Math.min(1, Math.trunc(extra))) : 0;
@@ -371,7 +374,8 @@ export class Campaign {
     const delta = next - this.extraLivesValue;
     this.extraLivesValue = next;
     if (this.livesValue > 0) {
-      this.livesValue = Math.max(0, this.livesValue + delta);
+      const adjusted = this.livesValue + delta;
+      this.livesValue = delta < 0 ? Math.max(1, adjusted) : Math.max(0, adjusted);
     }
   }
 

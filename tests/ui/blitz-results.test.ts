@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BlitzResultsOverlay } from '../../src/ui/blitz-results';
+import { BlitzResultsOverlay, blitzSummaryDelta } from '../../src/ui/blitz-results';
 import type { BlitzResultsData } from '../../src/ui/blitz-results';
 
 type Listener = (event: unknown) => void;
@@ -189,5 +189,51 @@ describe('BlitzResultsOverlay: итоги и таблица лидеров', () 
     expect(overlayEl.hidden).toBe(true);
     overlay.destroy();
     expect(overlayEl.removed).toBe(true);
+  });
+
+  it('итоги показывают фактическую net-дельту монет: отрицательную и нулевую без fallback', () => {
+    vi.stubGlobal('document', {
+      createElement: (tagName: string): FakeElement => new FakeElement(tagName),
+    });
+    const host = new FakeElement('div');
+    const overlay = new BlitzResultsOverlay(host.asHTMLElement(), {
+      onRestart: () => undefined,
+      onGoGarage: () => undefined,
+      onGoMenu: () => undefined,
+      onUiClick: () => undefined,
+    });
+    const overlayEl = host.children[0] as FakeElement;
+    const coinsText = (): string | undefined => {
+      const row = findAllByClass(overlayEl, 'blitz-summary-row').find(
+        (el) => el.dataset.summary === 'coins',
+      );
+      return row?.children.find((child) => child.className.includes('blitz-summary-value'))?.textContent;
+    };
+    overlay.open({ ...makeData(), coins: 137 });
+    expect(coinsText()).toBe('+137');
+    overlay.open({ ...makeData(), coins: -50 });
+    expect(coinsText()).toBe('-50');
+    overlay.open({ ...makeData(), coins: 0 });
+    expect(coinsText()).toBe('0');
+    overlay.open({ ...makeData(), coins: -320 });
+    expect(coinsText()).toBe('-320');
+    overlay.destroy();
+
+    // Явный флаг успешного finishRun: до фиксации дельта нулевая, без gross-подстановки.
+    expect(blitzSummaryDelta({ coins: 250, xp: 40, trophies: 15, recorded: true })).toEqual({
+      coins: 250,
+      xp: 40,
+      trophyDelta: 15,
+    });
+    expect(blitzSummaryDelta({ coins: -50, xp: 10, trophies: -10, recorded: true })).toEqual({
+      coins: -50,
+      xp: 10,
+      trophyDelta: -10,
+    });
+    expect(blitzSummaryDelta({ coins: 999, xp: 999, trophies: 999, recorded: false })).toEqual({
+      coins: 0,
+      xp: 0,
+      trophyDelta: 0,
+    });
   });
 });

@@ -107,6 +107,12 @@ export class ChestRevealOverlay {
       closeButton,
     );
     overlay.append(panel);
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) {
+        if (this.callbacks.onUiClick !== undefined) this.callbacks.onUiClick();
+        this.close();
+      }
+    });
     host.append(overlay);
 
     this.overlay = overlay;

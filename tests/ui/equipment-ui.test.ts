@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Rng } from '../../src/core/rng';
-import { buyChest, createDefaultSave } from '../../src/save';
+import { buyChest, createDefaultSave, upgradeItem } from '../../src/save';
+import { RARITY_TITLES, SLOT_TITLES } from '../../src/game/equipment';
 import type { ChestOpenResult } from '../../src/save';
 import type { SaveData } from '../../src/save';
 import { HeaderInfoOverlay } from '../../src/ui/header-info';
@@ -225,6 +226,7 @@ describe('HeaderInfoOverlay: подробные окна кликабельно�
     expect(allByClass(host, 'header-road-row')).toHaveLength(6);
     expect(findByData(host, 'threshold', '100')?.classList.contains('is-claimed')).toBe(true);
     expect(findByData(host, 'threshold', '100')?.children.some((c) => c.textContent === 'Получено')).toBe(true);
+    expect(findByData(host, 'threshold', '1500')?.children.some((c) => c.textContent?.includes('Реактор «Сверхновая»'))).toBe(true);
 
     overlay.open('pilot');
     expect(findByClass(host, 'header-info-title')?.textContent).toBe('Уровень Пилота');
@@ -332,13 +334,44 @@ describe('ChestRevealOverlay: яркий экран открытия сунду�
     expect(panel?.dataset.item).toBe(outcome.result.itemId);
     expect(findByClass(host, 'chest-reveal-title')?.textContent).toBe('ЗОЛОТОЙ СУНДУК ОТКРЫТ!');
     expect(findByClass(host, 'chest-reveal-item')?.textContent).toBe(outcome.result.itemTitle);
-    expect(findByClass(host, 'chest-reveal-rarity')?.textContent).toContain(outcome.result.slotTitle);
+    const rarityLine = findByClass(host, 'chest-reveal-rarity')?.textContent ?? '';
+    // Строка «редкость · слот»: точное название слота, название предмета отдельно.
+    expect(rarityLine).toBe(`${RARITY_TITLES[outcome.result.rarity]} · ${outcome.result.slotTitle}`);
+    expect(rarityLine).not.toContain(outcome.result.itemTitle);
+    expect(findByClass(host, 'chest-reveal-slot')?.textContent).toBe(
+      `Слот: ${outcome.result.slotTitle} · Ур. 1/5`,
+    );
     expect(findByClass(host, 'chest-reveal-pity')?.textContent).toContain(`${outcome.result.pityAfter}/4`);
     expect(findByClass(host, 'chest-reveal-guaranteed')?.hidden).toBe(true);
     expect(findByClass(host, 'chest-reveal-companion')?.hidden).toBe(true);
     findByClass(host, 'chest-reveal-close')?.emit('click');
     expect(overlay.isOpen).toBe(false);
     expect(events).toEqual(['ui', 'close']);
+
+    // Точные названия слотов для всех 4 слотов (без дублирования предмета).
+    const slots: readonly ['weapon' | 'armor' | 'tail' | 'core', string, number][] = [
+      ['weapon', 'Оружие носа', 0],
+      ['armor', 'Броня корпуса', 3],
+      ['tail', 'Хвостовой реактор', 6],
+      ['core', 'Квантовое ядро', 9],
+    ];
+    for (const [slot, slotTitle, itemIndex] of slots) {
+      expect(SLOT_TITLES[slot]).toBe(slotTitle);
+      overlay.open({
+        ...outcome.result,
+        rarity: 'epic',
+        rarityIndex: 2,
+        itemIndex,
+        itemTitle: `Предмет ${slot}`,
+        slotTitle,
+      });
+      expect(findByClass(host, 'chest-reveal-rarity')?.textContent).toBe(`Эпик · ${slotTitle}`);
+      expect(findByClass(host, 'chest-reveal-item')?.textContent).toBe(`Предмет ${slot}`);
+      expect(findByClass(host, 'chest-reveal-rarity')?.textContent).not.toContain(`Предмет ${slot}`);
+      expect(findByClass(host, 'chest-reveal-slot')?.textContent).toContain(`Слот: ${slotTitle}`);
+    }
+    overlay.close();
+    events.length = 0;
 
     const guaranteed: ChestOpenResult = {
       ...outcome.result,
@@ -355,6 +388,11 @@ describe('ChestRevealOverlay: яркий экран открытия сунду�
     expect(findByClass(host, 'chest-reveal-companion')?.hidden).toBe(false);
     expect(findByClass(host, 'chest-reveal-companion')?.textContent).toBe('Открыт спутник: Искра');
     expect(findByClass(host, 'chest-reveal-pity')?.textContent).toContain('0/4');
+    // Клик по фону закрывает экран сундука.
+    const overlayRoot = host.children[0] as FakeElement;
+    overlayRoot.emit('click');
+    expect(overlay.isOpen).toBe(false);
+    expect(events).toEqual(['ui', 'close']);
     overlay.close();
     overlay.destroy();
   });
@@ -417,10 +455,23 @@ describe('MenuOverlay 7В: кликабельная шапка и кнопка �
 describe('GarageOverlay 7В: экипировка, сундуки, витрина и экран сундука', () => {
   function setupGarage() {
     stubDocument();
+    const windowListeners = new Map<string, Set<Listener>>();
     vi.stubGlobal('window', {
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
+      addEventListener: (type: string, listener: Listener) => {
+        let set = windowListeners.get(type);
+        if (set === undefined) {
+          set = new Set<Listener>();
+          windowListeners.set(type, set);
+        }
+        set.add(listener);
+      },
+      removeEventListener: (type: string, listener: Listener) => {
+        windowListeners.get(type)?.delete(listener);
+      },
     });
+    const emitWindow = (type: string, event: unknown): void => {
+      for (const listener of windowListeners.get(type) ?? []) listener(event);
+    };
     const host = new FakeElement('div');
     const calls: string[] = [];
     const garage = new GarageOverlay(host.asHTMLElement(), {
@@ -438,7 +489,7 @@ describe('GarageOverlay 7В: экипировка, сундуки, витрин�
       onOpen: () => calls.push('open'),
       onClose: () => calls.push('close'),
     });
-    return { host, calls, garage };
+    return { host, calls, garage, emitWindow };
   }
 
   it('рисует слоты, инвентарь с кнопками, сундуки с pity и 4 реликвии Витрины Мечты', () => {
@@ -541,6 +592,111 @@ describe('GarageOverlay 7В: экипировка, сундуки, витрин�
     expect(garage.chestRevealOpen).toBe(true);
     const reveal = findByClass(host, 'chest-reveal-overlay');
     expect(reveal?.hidden).toBe(false);
+    garage.destroy();
+  });
+
+  it('Escape при открытом сундуке закрывает сначала ChestReveal, гараж остаётся открытым', () => {
+    const { host, calls, garage, emitWindow } = setupGarage();
+    garage.setData(sampleSave());
+    garage.open();
+    const outcome = buyChest({ ...createDefaultSave(), coins: 500 }, 'common', new Rng(9));
+    if (outcome === null) throw new Error('сундук не открылся');
+    garage.showChestReveal(outcome.result);
+    expect(garage.isOpen).toBe(true);
+    expect(garage.chestRevealOpen).toBe(true);
+    const reveal = findByClass(host, 'chest-reveal-overlay');
+    let prevented = 0;
+    emitWindow('keydown', {
+      key: 'Escape',
+      preventDefault: () => {
+        prevented++;
+      },
+    });
+    expect(prevented).toBe(1);
+    expect(garage.chestRevealOpen).toBe(false);
+    expect(reveal?.hidden).toBe(true);
+    expect(garage.isOpen).toBe(true);
+    expect(calls).toContain('open');
+    expect(calls).not.toContain('close');
+    // Повторный Escape закрывает уже гараж.
+    emitWindow('keydown', {
+      key: 'Escape',
+      preventDefault: () => {
+        prevented++;
+      },
+    });
+    expect(garage.isOpen).toBe(false);
+    expect(calls).toContain('close');
+    expect(garage.chestRevealOpen).toBe(false);
+    garage.destroy();
+  });
+
+  it('клик по фону сундука и closeChestReveal закрывают только экран сундука', () => {
+    const { host, calls, garage } = setupGarage();
+    garage.setData(sampleSave());
+    garage.open();
+    const outcome = buyChest({ ...createDefaultSave(), coins: 500 }, 'golden', new Rng(17));
+    if (outcome === null) throw new Error('сундук не открылся');
+    garage.showChestReveal(outcome.result);
+    const reveal = findByClass(host, 'chest-reveal-overlay');
+    expect(reveal?.hidden).toBe(false);
+    // Клик по самому оверлею (фон) — цель события overlay, не панель.
+    reveal?.emit('click');
+    expect(garage.chestRevealOpen).toBe(false);
+    expect(reveal?.hidden).toBe(true);
+    expect(garage.isOpen).toBe(true);
+    expect(calls).not.toContain('close');
+    // Повторное открытие и закрытие методом garage.closeChestReveal().
+    garage.showChestReveal(outcome.result);
+    expect(garage.chestRevealOpen).toBe(true);
+    garage.closeChestReveal();
+    expect(garage.chestRevealOpen).toBe(false);
+    expect(garage.isOpen).toBe(true);
+    // Закрытие гаража закрывает и экран сундука, если он был открыт.
+    garage.showChestReveal(outcome.result);
+    garage.close();
+    expect(garage.chestRevealOpen).toBe(false);
+    expect(garage.isOpen).toBe(false);
+    expect(calls).toContain('close');
+    garage.destroy();
+  });
+
+  it('Витрина Мечты: после прокачки Легенды статус «Получено» сохраняется', () => {
+    const { host, garage } = setupGarage();
+    const base = sampleSave();
+    // Эгида Титана Легенда Ур. 1 → прокачка до Ур. 2 (ключ :legendary:2).
+    const upgraded = upgradeItem(base, 'titan-aegis:legendary:1');
+    expect(upgraded).not.toBeNull();
+    if (upgraded === null) return;
+    expect(upgraded.inventory.items['titan-aegis:legendary:1']).toBeUndefined();
+    expect(upgraded.inventory.items['titan-aegis:legendary:2']).toBe(1);
+    garage.setData(upgraded);
+    const findRelic = (item: string): FakeElement | undefined =>
+      findAllByData(host, 'item', item).find((el) => el.className.split(' ').includes('relic-card'));
+    const aegisCard = findRelic('titan-aegis');
+    expect(aegisCard?.classList.contains('is-owned')).toBe(true);
+    expect(findByClass(aegisCard as FakeElement, 'relic-card-state')?.textContent).toBe('Получено');
+    // Уровень 5 тоже считается полученной Легендарной версией.
+    garage.setData({
+      ...base,
+      inventory: {
+        items: {
+          'titan-aegis:legendary:5': 1,
+          'quantum-blade:legendary:3': 1,
+        },
+      },
+    });
+    expect(findRelic('titan-aegis')?.classList.contains('is-owned')).toBe(true);
+    expect(findRelic('quantum-blade')?.classList.contains('is-owned')).toBe(true);
+    expect(findRelic('supernova-reactor')?.classList.contains('is-owned')).toBe(false);
+    expect(findRelic('metatron-heart')?.classList.contains('is-owned')).toBe(false);
+    // Не-Легендарная версия не даёт статус «Получено».
+    garage.setData({
+      ...base,
+      inventory: { items: { 'titan-aegis:epic:5': 1, 'supernova-reactor:rare:1': 3 } },
+    });
+    expect(findRelic('titan-aegis')?.classList.contains('is-owned')).toBe(false);
+    expect(findRelic('supernova-reactor')?.classList.contains('is-owned')).toBe(false);
     garage.destroy();
   });
 });

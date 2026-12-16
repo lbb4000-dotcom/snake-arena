@@ -23,10 +23,10 @@ import {
   totalStars,
   isCampaignLevelUnlocked,
 } from '../game/progression';
-import type { RewardBundle } from '../game/progression';
 import { canClaimStarChest, canClaimTrophyReward } from '../save/progression';
 import { createDefaultSave } from '../save/defaults';
 import type { SaveData } from '../save/schema';
+import { formatRewardBundle } from './header-info';
 
 export type ProgressionTab = 'rank' | 'pilot' | 'stars';
 
@@ -37,15 +37,6 @@ export interface ProgressionCallbacks {
   onUiClick?(): void;
   onOpen?(): void;
   onClose?(): void;
-}
-
-function formatReward(reward: RewardBundle): string {
-  const parts: string[] = [];
-  if (reward.coins > 0) parts.push(`+${reward.coins} монет`);
-  if (reward.xp > 0) parts.push(`+${reward.xp} XP`);
-  if (reward.commonChests > 0) parts.push(`Обычный сундук ×${reward.commonChests}`);
-  if (reward.goldenChests > 0) parts.push(`Золотой сундук ×${reward.goldenChests}`);
-  return parts.join(' · ') || '—';
 }
 
 function stageTitle(level: number): string {
@@ -284,7 +275,7 @@ export class ProgressionOverlay {
       const head = document.createElement('strong');
       head.textContent = `${milestone.threshold} кубков · ${milestone.rankTitle}`;
       const reward = document.createElement('span');
-      reward.textContent = formatReward(milestone.reward);
+      reward.textContent = formatRewardBundle(milestone.reward);
       info.append(head, reward);
       const button = document.createElement('button');
       button.type = 'button';
@@ -428,7 +419,7 @@ export class ProgressionOverlay {
       const head = document.createElement('strong');
       head.textContent = def.title;
       const reward = document.createElement('span');
-      reward.textContent = formatReward(def.reward);
+      reward.textContent = formatRewardBundle(def.reward);
       info.append(head, reward);
       const button = document.createElement('button');
       button.type = 'button';

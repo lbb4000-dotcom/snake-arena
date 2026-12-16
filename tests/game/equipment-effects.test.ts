@@ -287,6 +287,64 @@ describe('Экипировка в бою: броня корпуса', () => {
     expect(player.alive).toBe(true);
   });
 
+  it('Эгида Титана: снятие на 1 жизни в фазе boss не оставляет 0 жизней; повторное надевание корректно', () => {
+    const aegis = loadout({ armor: 'titan-aegis:legendary:1' });
+    const world = makeWorld({
+      mode: 'campaign',
+      campaignLevel: 1,
+      seed: 4242,
+      equipment: aegis,
+    });
+    expect(world.lives).toBe(4);
+    const player = world.player;
+    player.snake.grow(160);
+    player.baseSpeed = 0;
+    player.snake.speed = 0;
+    player.syncEvolution();
+    resolvePerks(world);
+    for (let i = 0; i < 10 && world.campaignPhase !== 'siren'; i++) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
+      world.step(DT);
+    }
+    expect(world.campaignPhase).toBe('siren');
+    for (let i = 0; i < 400 && world.campaignPhase !== 'boss'; i++) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
+      world.step(DT);
+    }
+    expect(world.campaignPhase).toBe('boss');
+
+    // Три потери жизни: 4 → 1, фаза boss продолжается.
+    for (let i = 0; i < 3; i++) world.killActor(player);
+    expect(world.campaignPhase).toBe('boss');
+    expect(world.lives).toBe(1);
+    expect(player.alive).toBe(true);
+
+    // Снятие Эгиды на 1 жизни: жизни не опускаются до 0, поражения нет.
+    world.setEquipment(null);
+    expect(world.equipment.extraLives).toBe(0);
+    expect(world.lives).toBe(1);
+    expect(world.campaignPhase).toBe('boss');
+    expect(world.player.alive).toBe(true);
+
+    // Повторное надевание снова добавляет бонус к текущим жизням (1 → 2).
+    world.setEquipment(aegis);
+    expect(world.equipment.extraLives).toBe(1);
+    expect(world.lives).toBe(2);
+    expect(world.campaignPhase).toBe('boss');
+
+    // Рестарт уровня с Эгидой даёт корректный максимум 3 + 1 = 4.
+    world.restartLevel();
+    expect(world.campaignPhase).toBe('collect');
+    expect(world.lives).toBe(4);
+
+    // Снятие/надевание при полных жизнях: обычная дельта 4→3→4.
+    world.setEquipment(null);
+    expect(world.lives).toBe(3);
+    world.setEquipment(aegis);
+    expect(world.lives).toBe(4);
+    expect(world.campaignPhase).toBe('collect');
+  });
+
   it('Эгида Титана: при потере щита волна отбрасывает бота и не ломает арену', () => {
     const world = makeWorld({
       botCount: 1,

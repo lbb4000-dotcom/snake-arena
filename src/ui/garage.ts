@@ -29,10 +29,10 @@ import {
   RARITY_TITLES,
   SLOT_TITLES,
   equipmentStatSummary,
+  hasLegendaryRelicInInventory,
   isEquipmentSlot,
   itemUpgradeCost,
   parseEquipmentKey,
-  relicKey,
 } from '../game/equipment';
 import type { ChestKind, EquipmentSlot } from '../game/equipment';
 import type { ChestOpenResult } from '../save/equipment';
@@ -290,6 +290,11 @@ export class GarageOverlay {
     this.chestReveal.open(result);
   }
 
+  /** Закрыть экран открытия сундука (Escape/Back/фон/«Забрать»); гараж остаётся. */
+  closeChestReveal(): void {
+    this.chestReveal.close();
+  }
+
   get chestRevealOpen(): boolean {
     return this.chestReveal.isOpen;
   }
@@ -317,6 +322,7 @@ export class GarageOverlay {
   }
 
   close(): void {
+    if (this.chestReveal.isOpen) this.chestReveal.close();
     if (!this.openValue) return;
     this.openValue = false;
     this.overlay.hidden = true;
@@ -325,6 +331,7 @@ export class GarageOverlay {
   }
 
   toggle(): void {
+    if (this.chestReveal.isOpen) return;
     if (this.openValue) this.close();
     else this.open();
   }
@@ -692,8 +699,7 @@ export class GarageOverlay {
     for (let i = 0; i < EQUIPMENT_ITEMS.length; i++) {
       const item = EQUIPMENT_ITEMS[i];
       if (item === undefined || !item.relic) continue;
-      const key = relicKey(item.id);
-      const owned = (this.data.inventory.items[key] ?? 0) > 0;
+      const owned = hasLegendaryRelicInInventory(this.data.inventory.items, item.id);
       const card = document.createElement('article');
       card.className = 'relic-card';
       card.dataset.item = item.id;
@@ -794,12 +800,17 @@ export class GarageOverlay {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
     if (event.key === 'g' || event.key === 'G' || event.key === 'п' || event.key === 'П') {
+      if (this.chestReveal.isOpen) return;
       event.preventDefault();
       this.toggle();
       return;
     }
-    if (event.key === 'Escape' && this.openValue) {
+    if (event.key === 'Escape' && (this.chestReveal.isOpen || this.openValue)) {
       event.preventDefault();
+      if (this.chestReveal.isOpen) {
+        this.chestReveal.close();
+        return;
+      }
       this.close();
     }
   };

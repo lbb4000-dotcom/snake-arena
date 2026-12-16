@@ -113,6 +113,9 @@ v3-заготовки (`nose-plasma-fangs`, `core-greed`) возвращают `
   `autoShieldFlash = 0.6` с. При активном щите таймер не растёт.
 - **Эгида Титана**: `Campaign.setExtraLives(1)` → `startLevel` ставит
   `lives = 3 + 1`; при смене экипировки разница применяется к текущим жизням.
+  Снятие бонуса (`delta < 0`) не опускает текущие жизни ниже 1 (в фазе `boss`
+  игрок не застревает с `lives = 0` без поражения); повторное надевание снова
+  добавляет бонус, старт уровня даёт `3 + extraLives`.
   При потере щита (`handleTailCut`/`handleLethal`, ветка `shieldCharges > 0`) и
   при смерти в Кампании (`handleCampaignPlayerDeath`, до `loseLife()`) вызывается
   `triggerShockwave(x, y, shockwaveRadius, shockwavePush)`: боты и миньоны в
@@ -154,7 +157,8 @@ v3-заготовки (`nose-plasma-fangs`, `core-greed`) возвращают `
 - **Сброс транзиента**: `resetRunState()` (новый забег classic) и
   `applyCampaignLevel()` очищают мины/таймеры экипировки, ТТХ сохраняются.
 - **`stateHash`** включает слоты (`has/itemIndex/rarityIndex/level`), таймеры,
-  аккумулятор монет, `bladeActive`, серийник/таймер волны и активные мины.
+  аккумулятор монет, `bladeActive`, серийник/таймер волны, `mineCursor` и
+  активные мины; также `Campaign.extraLives`.
 
 ## 3. Легендарные Реликвии и пути получения (Витрина Мечты)
 
@@ -169,7 +173,11 @@ v3-заготовки (`nose-plasma-fangs`, `core-greed`) возвращают `
 `grantRewardInPlace` добавляет предметы через `addItemInPlace` (валидный
 канонический ключ). `claimStarChest(data, 16)` и `claimTrophyReward(data, 1500)`
 выдают соответствующие реликвии один раз (идемпотентность по
-`claimedStarChests`/`claimedTrophyRewards`).
+`claimedStarChests`/`claimedTrophyRewards`). Оба окна прогресса
+(`ProgressionOverlay` и `HeaderInfoOverlay`) показывают эти награды через
+общий `formatRewardBundle`. Витрина Мечты (`hasLegendaryRelicInInventory`)
+считает реликвию полученной при наличии любой Легендарной версии любого
+уровня (после прокачки `:legendary:2..5` статус «Получено» сохраняется).
 
 ## 4. Прокачка 1–5 и слияние 3→1
 
@@ -213,6 +221,8 @@ v3-заготовки (`nose-plasma-fangs`, `core-greed`) возвращают `
   (`ChestOpenResult`) содержит `kind, rarity, rarityIndex, itemId, itemTitle,
   itemColor, itemSymbol, slotTitle, itemKey, level, guaranteed, companionId,
   companionTitle, pityBefore, pityAfter, source, spentCoins, statSummary`.
+  `slotTitle` — название слота (`SLOT_TITLES[item.slot]`: Оружие носа / Броня
+  корпуса / Хвостовой реактор / Квантовое ядро), а не название предмета.
 - `openChestToken(data, kind, rng)`: открывает токен из `save.chests.common/
   golden` (награды 7Б: уровни Пилота, звёздные сундуки, Дорога Кубков) без
   списания монет; пустой токен → `null`. При покупке токены не тратятся.
@@ -281,7 +291,9 @@ v3-заготовки (`nose-plasma-fangs`, `core-greed`) возвращают `
   `.chest-reveal-panel[data-rarity][data-item][data-guaranteed]` с лучами,
   заголовком «ОБЫЧНЫЙ/ЗОЛОТОЙ СУНДУК ОТКРЫТ!», редкостью, иконкой-символом,
   названием, слотом/уровнем, ТТХ, плашкой «ГАРАНТИРОВАННЫЙ ДРОП», строкой
-  спутника и счётчиком гарантии; кнопка `.chest-reveal-close` «Забрать».
+  спутника и счётчиком гарантии; кнопка `.chest-reveal-close` «Забрать»,
+  закрытие также по фону/Escape/Back (модальный слой `chestRevealOpen`
+  поверх гаража, гараж остаётся открытым).
 - **Кликабельная шапка меню** (`MenuOverlay` + `HeaderInfoOverlay`): 4 кнопки
   `.menu-header-stat[data-header-stat=rank|pilot|stars|coins]` (реальные
   `<button>`, `aria-haspopup="dialog"`, `aria-expanded`) с данными
@@ -301,48 +313,62 @@ v3-заготовки (`nose-plasma-fangs`, `core-greed`) возвращают `
   вместо resume/pause).
 - **Итоги Арены** (`BlitzResultsOverlay`): добавлены `.blitz-results-summary`
   (`.blitz-summary-row[data-summary=maxLevel|contracts|coins|xp|trophies]`):
-  «Ур. N», контракты, `+монеты`, `+XP XP`, `±Δ Кубков`, а также кнопка
+  «Ур. N», контракты, `+монеты`/`−монеты`/`0` (фактическая net-дельта),
+  `+XP XP`, `±Δ Кубков`, а также кнопка
   `button[data-action="garage"]` «В Гараж» рядом с «Играть снова» и «В меню»;
   колбэк `onGoGarage` уводит в меню и открывает Гараж. `World.result`
   (`TreasureResult`) дополнен полями `maxLevel, contracts, coins, xp, trophies`
   (базовый XP и дельта Кубков для Blitz); `app.ts` поверх показывает фактические
-  дельты сохранения (`lastBlitzGains`: монеты/XP/Кубки), начисленные один раз
-  через `SaveSession.finishRun`.
+  net-дельты сохранения (`lastBlitzGains` + флаг `recorded` успешного
+  `SaveSession.finishRun`, `blitzSummaryDelta`), без fallback на gross
+  `world.result.coins`: траты в гараже во время Blitz дают отрицательную или
+  нулевую дельту монет.
 - `PauseCallbacks.onOpenHelp?`, `MenuCallbacks.onOpenHeaderInfo?`,
   `MenuCallbacks.onOpenHelp?` — опциональные колбэки для совместимости.
 
 ## 9. Тесты
 
-- `tests/game/equipment.test.ts` (11): каталог 4×12×4 = 48, названия и 4
-  реликвии, ключи/ТТХ всех вариантов, рост с редкостью/уровнем, порог Клинка
-  `+1` только на Легенде, Эгида `+1` жизнь только на Легенде, отклонение
-  неверных ключей и v3-заготовок, `resolveEquipment`, `EquipmentState`,
-  цены/веса сундуков, pity 5-го золотого на разных сидах, легендарный пул.
-- `tests/game/equipment-effects.test.ts` (16): Клыки (урон/замедление/снаряд/
+- `tests/game/equipment.test.ts` (14): каталог 4×12×4 = 48, названия, слоты
+  (`SLOT_TITLES`) и 4 реликвии, ключи/ТТХ всех вариантов, точные значения и
+  единицы всех 48 вариантов (12×4, Ур. 1, литеральные строки Обычный/Легенда),
+  монотонность по редкости/уровню и кэпы, `hasLegendaryRelicInInventory`,
+  порог Клинка `+1` только на Легенде, Эгида `+1` жизнь только на Легенде,
+  отклонение неверных ключей и v3-заготовок, `resolveEquipment`,
+  `EquipmentState`, цены/веса сундуков, pity 5-го золотого на разных сидах,
+  легендарный пул.
+- `tests/game/equipment-effects.test.ts` (17): Клыки (урон/замедление/снаряд/
   миньон), Крио-Жало, Клинок (меч при бусте, рубка снарядов/миньонов, порог
   `+1` на Легенде против `+2` без/с Эпиком), Карбон-Чешуя (подрезка/защита),
   Анкило-Панцирь (авто-щит через 18 с), Эгида (+1 жизнь в Кампании, волна при
-  щите и при потере жизни, арена цела), Форсаж Раптора (скорость/буст/расход),
-  Вихрь-Турбина (притяжение/урон), Сверхновая (мины при бусте, клэмп, пул ≤8,
-  жизнь 4 с, урон боту и боссу без двойного срабатывания), Ядро Алчности
-  (10 монет → 11), Ядро Магнита (активный/пассивный), Сердце Метатрона
-  (реген/зарядка/волна/кулдаун).
-- `tests/save/equipment-save.test.ts` (9): `equipItem`/`unequipSlot`,
+  щите и при потере жизни, арена цела, снятие на 1 жизни в boss не даёт 0 и
+  повторное надевание/рестарт дают корректные жизни), Форсаж Раптора
+  (скорость/буст/расход), Вихрь-Турбина (притяжение/урон), Сверхновая (мины
+  при бусте, клэмп, пул ≤8, жизнь 4 с, урон боту и боссу без двойного
+  срабатывания), Ядро Алчности (10 монет → 11), Ядро Магнита
+  (активный/пассивный), Сердце Метатрона (реген/зарядка/волна/кулдаун).
+- `tests/save/equipment-save.test.ts` (10): `equipItem`/`unequipSlot`,
   прокачка 1→5 (списание, перенос копии, equipped, максимум/нехватка монет),
   слияние 3→1 (4 копии, ровно 3, equipped, Легенда, цепочка), сундук
-  `buyChest` (цены/списание/предмет/pity), pity 5-го золотого и сброс,
-  `openChestToken` (токены без монет), реликвии за 16★ и 1500, совместимость
-  v3-заготовок и миграция v2→v3, битый JSON.
-- `tests/ui/equipment-ui.test.ts` (5): `HeaderInfoOverlay` (4 раздела,
-  закрытие), `HowToPlayOverlay` (8 блоков, открытие/закрытие), `ChestRevealOverlay`
-  (редкость/предмет/ТТХ/pity/гарантия/спутник), `MenuOverlay` (4 кнопки шапки,
-  значения, `aria-expanded`, help), `GarageOverlay` (слоты, инвентарь, кнопки,
-  сундуки, pity, 4 реликвии, экран сундука).
+  `buyChest` (цены/списание/предмет/pity), `slotTitle` — точные названия всех
+  4 слотов, pity 5-го золотого и сброс, `openChestToken` (токены без монет),
+  реликвии за 16★ и 1500, совместимость v3-заготовок и миграция v2→v3, битый
+  JSON.
+- `tests/ui/equipment-ui.test.ts` (8): `HeaderInfoOverlay` (4 раздела,
+  закрытие, награды-реликвии 16★/1500), `HowToPlayOverlay` (8 блоков,
+  открытие/закрытие), `ChestRevealOverlay` (редкость · слот без дублирования
+  названия, предмет, ТТХ, pity, гарантия, спутник, фон), `MenuOverlay` (4
+  кнопки шапки, значения, `aria-expanded`, help), `GarageOverlay` (слоты,
+  инвентарь, кнопки, сундуки, pity, 4 реликвии, экран сундука, Escape/фон
+  ChestReveal, Витрина после прокачки Легенды).
 - `tests/render/equipment-visual.test.ts` (2): атлас (48 спрайтов, blade/wave/
   miniMine), рендерер (`drawPlayerEquipment`/`drawEquipmentEffects`, все 4 слота
   + меч/мины/волна, только `drawImage`, без `shadowBlur`/градиентов/`.map`).
-- `tests/ui/blitz-results.test.ts` обновлён: сводка итогов Арены и кнопка
-  «В Гараж»; `tests/game/blitz-results.test.ts` проверяет новые поля
-  `TreasureResult`; `tests/game/events.test.ts` — нулевые значения новых полей
-  в classic; `tests/save/progression-save.test.ts` — прежние награды без
-  ослабления (16★/1500 дополнительно выдают реликвии).
+- `tests/ui/blitz-results.test.ts` (2): сводка итогов Арены, кнопка «В Гараж»,
+  отрицательная/нулевая net-дельта монет и `blitzSummaryDelta`;
+  `tests/game/blitz-results.test.ts` проверяет новые поля `TreasureResult`;
+  `tests/game/events.test.ts` — нулевые значения новых полей в classic;
+  `tests/save/progression-save.test.ts` — прежние награды без ослабления
+  (16★/1500 дополнительно выдают реликвии); `tests/game/world-determinism.test.ts`
+  — `mineCursor` и `Campaign.extraLives` в `stateHash`; `tests/ui/progression-ui.test.ts`
+  — награды-реликвии 16★/1500 в окне прогресса; `tests/ui/pause-state.test.ts`
+  — `chestRevealOpen` блокирует паузу/автопаузу.

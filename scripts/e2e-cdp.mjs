@@ -18,6 +18,8 @@ const CHROME_BIN = process.env.CHROME_PATH || 'google-chrome';
 const VIEWPORT_PORTRAIT = { width: 390, height: 844 };
 const VIEWPORT_LANDSCAPE = { width: 844, height: 390 };
 const SCREENSHOT_SCALE = 0.5;
+/** Этап 7В: фиксированный seed сундуков при `?e2e=1` (см. E2E_CHEST_SEED в app.ts). */
+const E2E_CHEST_SEED = 20261216;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -2381,95 +2383,188 @@ async function scenarioEconomy(r, t) {
     { chests: 2, relics: 4, slots: 4, pity: '0/4 · осталось 5' },
   );
 
+  // --- Детерминированные сундуки 7В: seed фиксирован только при ?e2e=1 ---
+  // Ожидаемый дроп и точная строка ТТХ вычисляются той же чистой функцией
+  // приложения через debug-хук chestOutcome(statSummary), а проверки инвентаря
+  // строятся по дельте от фактического состояния до покупки/гранта.
+  const goldenPlan = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; const seed = ${E2E_CHEST_SEED}; ` +
+      `d.setChestSeed(seed); const s = d.state(); const expected = d.chestOutcome('golden', s.save.chestPity, seed); ` +
+      `const items = s.save.inventory.items; const total = Object.values(items).reduce((a, b) => a + b, 0); ` +
+      `const exactSummary = expected ? d.statSummary(expected.itemId, expected.rarityIndex, 1) : ''; ` +
+      `return { seed, coins: s.coins, pity: s.save.chestPity, total, expected, exactSummary, ` +
+      `beforeCount: expected ? (items[expected.itemKey] || 0) : 0 }; })()`,
+  );
+  t.check(
+    'Золотой сундук: при фиксированном seed ожидаемый дроп и точная строка ТТХ известны',
+    goldenPlan.expected !== null &&
+      goldenPlan.expected.kind === 'golden' &&
+      goldenPlan.expected.itemId.length > 0 &&
+      goldenPlan.expected.slotTitle.length > 0 &&
+      goldenPlan.expected.rarityTitle.length > 0 &&
+      goldenPlan.expected.statSummary.length > 4 &&
+      goldenPlan.exactSummary === goldenPlan.expected.statSummary &&
+      goldenPlan.expected.pityBefore === goldenPlan.pity &&
+      goldenPlan.pity === 0,
+    goldenPlan.expected,
+    { kind: 'golden', pityBefore: 0, exactStatSummary: true },
+  );
+
   // Золотой сундук за 320: pity 0 → 1, яркий экран открытия.
   await r.tapSelector('button[data-action="buy-chest"][data-kind="golden"]');
   const goldenReveal = await r.waitFor(
     'экран открытия Золотого сундука',
     `(() => { const o = document.querySelector('.chest-reveal-overlay'); const p = document.querySelector('.chest-reveal-panel'); ` +
-      `if (!o || o.hidden) return null; const s = window.__snakeArenaDebug.state(); ` +
+      `if (!o || o.hidden) return null; const s = window.__snakeArenaDebug.state(); const items = s.save.inventory.items; ` +
       `return { open: s.chestRevealOpen, pity: s.save.chestPity, coins: s.coins, ` +
       `title: (document.querySelector('.chest-reveal-title') || {}).textContent || '', ` +
       `item: (document.querySelector('.chest-reveal-item') || {}).textContent || '', ` +
       `rarity: (document.querySelector('.chest-reveal-rarity') || {}).textContent || '', ` +
+      `slot: (document.querySelector('.chest-reveal-slot') || {}).textContent || '', ` +
       `stats: (document.querySelector('.chest-reveal-stats') || {}).textContent || '', ` +
       `icon: (document.querySelector('.chest-reveal-icon') || {}).textContent || '', ` +
       `panelRarity: p ? p.dataset.rarity || '' : '', panelItem: p ? p.dataset.item || '' : '', ` +
-      `items: Object.values(s.save.inventory.items).reduce((a, b) => a + b, 0), ` +
+      `total: Object.values(items).reduce((a, b) => a + b, 0), ` +
+      `afterCount: items['${goldenPlan.expected.itemKey}'] || 0, ` +
       `pityAfter: String(s.save.chestPity) }; })()`,
     (value) => value !== null,
     4000,
     40,
   );
   t.check(
-    'Золотой сундук: списано 320 монет, chestPity 0→1, яркий экран с редкостью, предметом и ТТХ',
+    'Золотой сундук: списано 320, pity 0→1, экран с точной строкой ТТХ equipmentStatSummary',
     goldenReveal.open === true &&
-      goldenReveal.coins === equipCoins.coins - 320 &&
+      goldenReveal.coins === goldenPlan.coins - 320 &&
       goldenReveal.pity === 1 &&
+      goldenReveal.pityAfter === '1' &&
       goldenReveal.title === 'ЗОЛОТОЙ СУНДУК ОТКРЫТ!' &&
-      goldenReveal.item.length > 0 &&
-      goldenReveal.rarity.length > 0 &&
-      goldenReveal.panelRarity.length > 0 &&
-      goldenReveal.panelItem.length > 0 &&
-      goldenReveal.icon.length > 0 &&
-      goldenReveal.stats.trim().length > 4 &&
-      /\d/.test(goldenReveal.stats) &&
-      /(px|%|\sс|уровн)/.test(goldenReveal.stats) &&
-      goldenReveal.items === 1,
-    goldenReveal,
-    { pity: 1, title: 'ЗОЛОТОЙ СУНДУК ОТКРЫТ!', items: 1, coinsDelta: -320 },
-  );
-  await r.tapSelector('.chest-reveal-close');
-  await r.waitFor(
-    'экран Золотого сундука закрыт',
-    `(() => { const o = document.querySelector('.chest-reveal-overlay'); return !!o && o.hidden && window.__snakeArenaDebug.state().chestRevealOpen === false; })()`,
-    (value) => value === true,
-    3000,
-    40,
+      goldenReveal.panelItem === goldenPlan.expected.itemId &&
+      goldenReveal.panelRarity === goldenPlan.expected.rarity &&
+      goldenReveal.item === goldenPlan.expected.itemTitle &&
+      goldenReveal.rarity === `${goldenPlan.expected.rarityTitle} · ${goldenPlan.expected.slotTitle}` &&
+      goldenReveal.slot === `Слот: ${goldenPlan.expected.slotTitle} · Ур. 1/5` &&
+      goldenReveal.icon === goldenPlan.expected.itemSymbol &&
+      goldenReveal.stats === goldenPlan.exactSummary &&
+      goldenReveal.stats === goldenPlan.expected.statSummary &&
+      goldenReveal.total === goldenPlan.total + 1 &&
+      goldenReveal.afterCount === goldenPlan.beforeCount + 1,
+    {
+      ...goldenReveal,
+      expected: goldenPlan.expected,
+      plan: { coins: goldenPlan.coins, pity: goldenPlan.pity, total: goldenPlan.total, beforeCount: goldenPlan.beforeCount },
+    },
+    { coinsDelta: -320, pity: 1, exactItem: goldenPlan.expected.itemId, exactStats: goldenPlan.exactSummary },
   );
 
-  // Обычный сундук за 120: pity не меняется.
+  // MINOR-3: Escape при открытом сундуке закрывает сначала ChestReveal, гараж остаётся.
+  const goldenEscape = await r.evaluate(
+    `(() => { const ev = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }); ` +
+      `window.dispatchEvent(ev); const s = window.__snakeArenaDebug.state(); ` +
+      `const o = document.querySelector('.chest-reveal-overlay'); ` +
+      `return { prevented: ev.defaultPrevented, chestRevealOpen: s.chestRevealOpen, garageOpen: s.garageOpen, ` +
+      `overlayHidden: !!o && o.hidden, panelOpen: !!document.querySelector('.chest-reveal-panel.is-open') }; })()`,
+  );
+  t.check(
+    'Сундук: Escape закрывает экран открытия первым, гараж остаётся открытым',
+    goldenEscape.chestRevealOpen === false &&
+      goldenEscape.garageOpen === true &&
+      goldenEscape.overlayHidden === true &&
+      goldenEscape.panelOpen === false,
+    goldenEscape,
+    { chestRevealOpen: false, garageOpen: true, overlayHidden: true, panelOpen: false },
+  );
+
+  // Обычный сундук за 120: pity остаётся 1; тот же seed, другой вид сундука.
+  const commonPlan = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; const seed = ${E2E_CHEST_SEED}; const s0 = d.state(); ` +
+      `d.setChestSeed(seed); const expected = d.chestOutcome('common', s0.save.chestPity, seed); ` +
+      `const items = s0.save.inventory.items; const total = Object.values(items).reduce((a, b) => a + b, 0); ` +
+      `const exactSummary = expected ? d.statSummary(expected.itemId, expected.rarityIndex, 1) : ''; ` +
+      `return { coins: s0.coins, pity: s0.save.chestPity, total, expected, exactSummary, ` +
+      `beforeCount: expected ? (items[expected.itemKey] || 0) : 0 }; })()`,
+  );
+  t.check(
+    'Обычный сундук: при том же seed ожидаемый дроп и точная строка ТТХ известны (pity 1)',
+    commonPlan.expected !== null &&
+      commonPlan.expected.kind === 'common' &&
+      commonPlan.pity === 1 &&
+      commonPlan.exactSummary === commonPlan.expected.statSummary &&
+      commonPlan.exactSummary.length > 4,
+    commonPlan.expected,
+    { kind: 'common', pity: 1, exactStatSummary: true },
+  );
   await r.tapSelector('button[data-action="buy-chest"][data-kind="common"]');
   const commonReveal = await r.waitFor(
     'экран открытия Обычного сундука',
-    `(() => { const o = document.querySelector('.chest-reveal-overlay'); if (!o || o.hidden) return null; ` +
-      `const s = window.__snakeArenaDebug.state(); return { coins: s.coins, pity: s.save.chestPity, ` +
+    `(() => { const o = document.querySelector('.chest-reveal-overlay'); const p = document.querySelector('.chest-reveal-panel'); ` +
+      `if (!o || o.hidden) return null; const s = window.__snakeArenaDebug.state(); const items = s.save.inventory.items; ` +
+      `return { coins: s.coins, pity: s.save.chestPity, ` +
       `title: (document.querySelector('.chest-reveal-title') || {}).textContent || '', ` +
-      `items: Object.values(s.save.inventory.items).reduce((a, b) => a + b, 0), ` +
+      `item: (document.querySelector('.chest-reveal-item') || {}).textContent || '', ` +
+      `rarity: (document.querySelector('.chest-reveal-rarity') || {}).textContent || '', ` +
+      `slot: (document.querySelector('.chest-reveal-slot') || {}).textContent || '', ` +
+      `stats: (document.querySelector('.chest-reveal-stats') || {}).textContent || '', ` +
+      `icon: (document.querySelector('.chest-reveal-icon') || {}).textContent || '', ` +
+      `panelRarity: p ? p.dataset.rarity || '' : '', panelItem: p ? p.dataset.item || '' : '', ` +
+      `total: Object.values(items).reduce((a, b) => a + b, 0), ` +
+      `afterCount: items['${commonPlan.expected.itemKey}'] || 0, ` +
       `pityText: (document.querySelector('.garage-chest-pity') || {}).textContent || '' }; })()`,
     (value) => value !== null,
     4000,
     40,
   );
   t.check(
-    'Обычный сундук: списано 120, pity остаётся 1, счётчик виден игроку',
-    commonReveal.coins === equipCoins.coins - 320 - 120 &&
+    'Обычный сундук: списано 120, pity остаётся 1, точный дроп и ТТХ при фиксированном seed',
+    commonReveal.coins === commonPlan.coins - 120 &&
       commonReveal.pity === 1 &&
       commonReveal.title === 'ОБЫЧНЫЙ СУНДУК ОТКРЫТ!' &&
-      commonReveal.items === 2 &&
+      commonReveal.panelItem === commonPlan.expected.itemId &&
+      commonReveal.panelRarity === commonPlan.expected.rarity &&
+      commonReveal.item === commonPlan.expected.itemTitle &&
+      commonReveal.rarity === `${commonPlan.expected.rarityTitle} · ${commonPlan.expected.slotTitle}` &&
+      commonReveal.slot === `Слот: ${commonPlan.expected.slotTitle} · Ур. 1/5` &&
+      commonReveal.icon === commonPlan.expected.itemSymbol &&
+      commonReveal.stats === commonPlan.exactSummary &&
+      commonReveal.stats === commonPlan.expected.statSummary &&
+      commonReveal.total === commonPlan.total + 1 &&
+      commonReveal.afterCount === commonPlan.beforeCount + 1 &&
       commonReveal.pityText === 'Гарантия Золотого сундука: 1/4 · осталось 4 золотых до Эпик/Легенды',
-    commonReveal,
-    { pity: 1, title: 'ОБЫЧНЫЙ СУНДУК ОТКРЫТ!', items: 2, pityText: '1/4 · осталось 4' },
+    {
+      ...commonReveal,
+      expected: commonPlan.expected,
+      plan: { coins: commonPlan.coins, pity: commonPlan.pity, total: commonPlan.total, beforeCount: commonPlan.beforeCount },
+    },
+    { coinsDelta: -120, pity: 1, exactItem: commonPlan.expected.itemId, exactStats: commonPlan.exactSummary },
   );
   await r.tapSelector('.chest-reveal-close');
   await r.waitFor(
-    'экран Обычного сундука закрыт',
-    `(() => { const o = document.querySelector('.chest-reveal-overlay'); return !!o && o.hidden && window.__snakeArenaDebug.state().chestRevealOpen === false; })()`,
+    'экран Обычного сундука закрыт кнопкой «Забрать»',
+    `(() => { const o = document.querySelector('.chest-reveal-overlay'); const s = window.__snakeArenaDebug.state(); ` +
+      `return !!o && o.hidden && s.chestRevealOpen === false && s.garageOpen === true; })()`,
     (value) => value === true,
     3000,
     40,
   );
 
-  // Экипировка, прокачка 1→2 и слияние 3→1 (копии выдаются debug-хуком grantItem).
+  // Экипировка, прокачка 1→2 и слияние 3→1 (копии выдаются debug-хуком grantItem);
+  // все проверки — по дельте инвентаря от фактического состояния до операции.
   const grantItems = await r.evaluate(
-    `(() => { const d = window.__snakeArenaDebug; const ok1 = d.grantItem('plasma-fangs:common:1', 3); ` +
-      `const s1 = d.state(); return { ok1, count: s1.save.inventory.items['plasma-fangs:common:1'], ` +
-      `domItem: !!document.querySelector('.garage-item[data-key="plasma-fangs:common:1"]') }; })()`,
+    `(() => { const d = window.__snakeArenaDebug; const before = d.state(); ` +
+      `const beforeCount = before.save.inventory.items['plasma-fangs:common:1'] || 0; ` +
+      `const ok1 = d.grantItem('plasma-fangs:common:1', 3); const s1 = d.state(); ` +
+      `const item = document.querySelector('.garage-item[data-key="plasma-fangs:common:1"]'); ` +
+      `return { ok1, beforeCount, count: s1.save.inventory.items['plasma-fangs:common:1'] || 0, ` +
+      `domItem: !!item, domButtons: !!item && !!item.querySelector('button[data-action="equip-item"]') && ` +
+      `!!item.querySelector('button[data-action="upgrade-item"]') && !!item.querySelector('button[data-action="merge-items"]') }; })()`,
   );
   t.check(
-    'Инвентарь 7В: предметы появляются в гараже с кнопками «Надеть», прокачки и слияния',
-    grantItems.ok1 === true && grantItems.count === 3 && grantItems.domItem === true,
+    'Инвентарь 7В: grantItem +3 к фактическому счётчику, карточка с кнопками в гараже',
+    grantItems.ok1 === true &&
+      grantItems.count === grantItems.beforeCount + 3 &&
+      grantItems.domItem === true &&
+      grantItems.domButtons === true,
     grantItems,
-    { ok: true, count: 3, domItem: true },
+    { ok: true, delta: 3, domItem: true, buttons: true },
   );
   await r.tapSelector('button[data-action="equip-item"][data-key="plasma-fangs:common:1"]');
   const equipped7v = await r.waitState(
@@ -2482,45 +2577,59 @@ async function scenarioEconomy(r, t) {
     { weapon: equipped7v.save.equipped.slots.weapon },
     { weapon: 'plasma-fangs:common:1' },
   );
+  const preUpgrade = await r.state();
+  const preUpgradeC1 = preUpgrade.save.inventory.items['plasma-fangs:common:1'] ?? 0;
+  const preUpgradeC2 = preUpgrade.save.inventory.items['plasma-fangs:common:2'] ?? 0;
   await r.tapSelector('button[data-action="upgrade-item"][data-key="plasma-fangs:common:1"]');
   const upgraded7v = await r.waitState(
     'прокачка Плазменных Клыков до Ур. 2',
     (state) =>
       state.save.equipped.slots.weapon === 'plasma-fangs:common:2' &&
-      state.save.inventory.items['plasma-fangs:common:2'] === 1 &&
-      state.save.inventory.items['plasma-fangs:common:1'] === 2,
+      (state.save.inventory.items['plasma-fangs:common:2'] ?? 0) === preUpgradeC2 + 1 &&
+      (state.save.inventory.items['plasma-fangs:common:1'] ?? 0) === preUpgradeC1 - 1,
   );
   t.check(
-    'Прокачка 1→2: списано 60 монет, надетый предмет переехал в common:2, осталось 2 копии Ур. 1',
-    upgraded7v.save.equipped.slots.weapon === 'plasma-fangs:common:2' &&
-      upgraded7v.coins === equipCoins.coins - 320 - 120 - 60 &&
-      upgraded7v.save.inventory.items['plasma-fangs:common:1'] === 2 &&
-      upgraded7v.save.inventory.items['plasma-fangs:common:2'] === 1,
+    'Прокачка 1→2: списано 60 монет, надетый предмет переехал в common:2, Ур. 1 стало на 1 меньше',
+    preUpgradeC1 >= 1 &&
+      upgraded7v.save.equipped.slots.weapon === 'plasma-fangs:common:2' &&
+      upgraded7v.coins === preUpgrade.coins - 60 &&
+      (upgraded7v.save.inventory.items['plasma-fangs:common:1'] ?? 0) === preUpgradeC1 - 1 &&
+      (upgraded7v.save.inventory.items['plasma-fangs:common:2'] ?? 0) === preUpgradeC2 + 1,
     {
       weapon: upgraded7v.save.equipped.slots.weapon,
+      coinsBefore: preUpgrade.coins,
       coins: upgraded7v.coins,
       items: upgraded7v.save.inventory.items,
+      before: { common1: preUpgradeC1, common2: preUpgradeC2 },
     },
-    { weapon: 'plasma-fangs:common:2', coins: equipCoins.coins - 500, common1: 2, common2: 1 },
+    { weapon: 'plasma-fangs:common:2', coinsDelta: -60, common1Delta: -1, common2Delta: 1 },
   );
   const grantMerge = await r.evaluate(
-    `(() => { const d = window.__snakeArenaDebug; const ok = d.grantItem('plasma-fangs:common:2', 2); ` +
-      `const s = d.state(); const b = document.querySelector('button[data-action="merge-items"][data-key="plasma-fangs:common:2"]'); ` +
-      `return { ok, count: s.save.inventory.items['plasma-fangs:common:2'], button: b ? { disabled: b.disabled, text: b.textContent.trim() } : null }; })()`,
+    `(() => { const d = window.__snakeArenaDebug; const before = d.state(); const items = before.save.inventory.items; ` +
+      `const beforeCount = items['plasma-fangs:common:2'] || 0; const rareBefore = items['plasma-fangs:rare:2'] || 0; ` +
+      `const ok = d.grantItem('plasma-fangs:common:2', 2); const s = d.state(); ` +
+      `const b = document.querySelector('button[data-action="merge-items"][data-key="plasma-fangs:common:2"]'); ` +
+      `return { ok, beforeCount, rareBefore, count: s.save.inventory.items['plasma-fangs:common:2'] || 0, ` +
+      `button: b ? { disabled: b.disabled, text: b.textContent.trim() } : null }; })()`,
   );
   t.check(
-    'Слияние 3→1: при 3 копиях кнопка активна («Обычный → Редкий»)',
-    grantMerge.ok === true && grantMerge.count === 3 && grantMerge.button !== null &&
-      grantMerge.button.disabled === false && grantMerge.button.text.includes('Обычный → Редкий'),
+    'Слияние 3→1: grantItem +2 к фактическому счётчику, при 3 копиях кнопка активна («Обычный → Редкий»)',
+    grantMerge.ok === true &&
+      grantMerge.count === grantMerge.beforeCount + 2 &&
+      grantMerge.count >= 3 &&
+      grantMerge.button !== null &&
+      grantMerge.button.disabled === false &&
+      grantMerge.button.text.includes('Обычный → Редкий'),
     grantMerge,
-    { count: 3, disabled: false, text: 'Обычный → Редкий' },
+    { delta: 2, count: '>=3', disabled: false, text: 'Обычный → Редкий' },
   );
+  const mergeCountBefore = grantMerge.count;
   await r.tapSelector('button[data-action="merge-items"][data-key="plasma-fangs:common:2"]');
   const merged7v = await r.waitState(
     'слияние 3→1 Плазменных Клыков',
     (state) =>
-      state.save.inventory.items['plasma-fangs:rare:2'] === 1 &&
-      state.save.inventory.items['plasma-fangs:common:2'] === undefined &&
+      (state.save.inventory.items['plasma-fangs:rare:2'] ?? 0) === grantMerge.rareBefore + 1 &&
+      (state.save.inventory.items['plasma-fangs:common:2'] ?? 0) === mergeCountBefore - 3 &&
       state.save.equipped.slots.weapon === 'plasma-fangs:rare:2',
   );
   const slotAfterMerge = await r.evaluate(
@@ -2530,21 +2639,22 @@ async function scenarioEconomy(r, t) {
   );
   t.check(
     'Слияние 3→1: 3×Обычный Ур. 2 → 1×Редкий Ур. 2, надетый слот и гараж обновились',
-    merged7v.save.inventory.items['plasma-fangs:rare:2'] === 1 &&
-      merged7v.save.inventory.items['plasma-fangs:common:2'] === undefined &&
+    (merged7v.save.inventory.items['plasma-fangs:rare:2'] ?? 0) === grantMerge.rareBefore + 1 &&
+      (merged7v.save.inventory.items['plasma-fangs:common:2'] ?? 0) === mergeCountBefore - 3 &&
       merged7v.save.equipped.slots.weapon === 'plasma-fangs:rare:2' &&
       slotAfterMerge.key === 'plasma-fangs:rare:2' &&
       slotAfterMerge.text.includes('Плазменные Клыки · Редкий · Ур. 2/5') &&
       slotAfterMerge.itemCards.includes('plasma-fangs:rare:2') &&
-      merged7v.save.inventory.items['plasma-fangs:common:1'] === 2 &&
-      merged7v.coins === equipCoins.coins - 500,
+      (merged7v.save.inventory.items['plasma-fangs:common:1'] ?? 0) ===
+        (upgraded7v.save.inventory.items['plasma-fangs:common:1'] ?? 0) &&
+      merged7v.coins === upgraded7v.coins,
     {
       weapon: merged7v.save.equipped.slots.weapon,
       items: merged7v.save.inventory.items,
       slot: slotAfterMerge,
       coins: merged7v.coins,
     },
-    { weapon: 'plasma-fangs:rare:2', rare2: 1, common1: 2, slotText: 'Редкий · Ур. 2/5' },
+    { weapon: 'plasma-fangs:rare:2', rareDelta: 1, common2Delta: -3, common1Unchanged: true, coinsUnchanged: true },
   );
   await unfreezeLoop(r);
 
@@ -2563,8 +2673,25 @@ async function scenarioEconomy(r, t) {
     equipment7v: {
       coinsCollected: equipCoins.collected,
       coinsAfterCollect: equipCoins.coins,
-      goldenReveal: { item: goldenReveal.item, rarity: goldenReveal.rarity, pity: goldenReveal.pity, coins: goldenReveal.coins },
-      commonReveal: { title: commonReveal.title, pity: commonReveal.pity, coins: commonReveal.coins },
+      chestSeed: E2E_CHEST_SEED,
+      goldenReveal: {
+        item: goldenReveal.item,
+        expected: goldenPlan.expected,
+        rarity: goldenReveal.rarity,
+        stats: goldenReveal.stats,
+        pity: goldenReveal.pity,
+        coins: goldenReveal.coins,
+        escape: goldenEscape,
+      },
+      commonReveal: {
+        title: commonReveal.title,
+        item: commonReveal.item,
+        expected: commonPlan.expected,
+        stats: commonReveal.stats,
+        pity: commonReveal.pity,
+        coins: commonReveal.coins,
+      },
+      grantItems: { before: grantItems.beforeCount, after: grantItems.count },
       upgraded: { weapon: upgraded7v.save.equipped.slots.weapon, coins: upgraded7v.coins },
       merged: { weapon: merged7v.save.equipped.slots.weapon, items: merged7v.save.inventory.items, coins: merged7v.coins },
     },
