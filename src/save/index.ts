@@ -101,3 +101,20 @@ export {
   unlockCompanionsForStarsInPlace,
 } from './progression';
 export type { MenuHeaderSummary } from './progression';
+export {
+  MAX_INVENTORY_KEYS_PER_SAVE,
+  addItemInPlace,
+  buyChest,
+  canMergeItems,
+  clampedRarity,
+  emptyEquipmentLoadout,
+  equipItem,
+  equipmentLoadoutFromSave,
+  equippedSlotCount,
+  itemLevelUpPrice,
+  mergeItems,
+  openChestToken,
+  unequipSlot,
+  upgradeItem,
+} from './equipment';
+export type { ChestOpenOutcome, ChestOpenResult } from './equipment';

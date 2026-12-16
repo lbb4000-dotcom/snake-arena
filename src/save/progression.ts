@@ -29,6 +29,7 @@ import type { RewardBundle } from '../game/progression';
 import { companionById, companionsForStars, companionForBossLevel } from '../game/companions';
 import type { CompanionDefinition } from '../game/companions';
 import { cloneSave } from './storage';
+import { addItemInPlace } from './equipment';
 import { MAX_COINS, MAX_STAT_VALUE } from './schema';
 import type { SaveData } from './schema';
 
@@ -60,6 +61,13 @@ export function grantRewardInPlace(next: SaveData, reward: RewardBundle): void {
     MAX_STAT_VALUE,
     next.chests.golden + Math.max(0, Math.trunc(reward.goldenChests)),
   );
+  if (reward.items !== undefined) {
+    for (let i = 0; i < reward.items.length; i++) {
+      const grant = reward.items[i];
+      if (grant === undefined) continue;
+      addItemInPlace(next, grant.key, grant.count);
+    }
+  }
   grantXpInPlace(next, reward.xp);
 }
 

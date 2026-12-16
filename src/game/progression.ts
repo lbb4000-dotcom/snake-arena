@@ -258,11 +258,19 @@ export function totalStars(stageStars: readonly number[]): number {
   return Math.min(TOTAL_MAX_STARS, total);
 }
 
+/** Выдача предмета экипировки в награду (этап 7В). */
+export interface RewardItemGrant {
+  readonly key: string;
+  readonly count: number;
+}
+
 export interface RewardBundle {
   readonly coins: number;
   readonly xp: number;
   readonly commonChests: number;
   readonly goldenChests: number;
+  /** Предметы экипировки (ключ `item:rarity:level`) — этап 7В. */
+  readonly items?: readonly RewardItemGrant[];
 }
 
 export interface StarChestDefinition {
@@ -287,7 +295,13 @@ export const STAR_CHEST_REWARDS: readonly StarChestDefinition[] = [
   {
     threshold: 16,
     title: 'Звёздный сундук 16★',
-    reward: { coins: 500, xp: 300, commonChests: 1, goldenChests: 1 },
+    reward: {
+      coins: 500,
+      xp: 300,
+      commonChests: 1,
+      goldenChests: 1,
+      items: [{ key: 'titan-aegis:legendary:1', count: 1 }],
+    },
   },
 ];
 
@@ -335,7 +349,13 @@ export const TROPHY_ROAD_MILESTONES: readonly TrophyRoadMilestone[] = [
   {
     threshold: 1500,
     rankTitle: 'Легенда Арены',
-    reward: { coins: 500, xp: 300, commonChests: 0, goldenChests: 1 },
+    reward: {
+      coins: 500,
+      xp: 300,
+      commonChests: 0,
+      goldenChests: 1,
+      items: [{ key: 'supernova-reactor:legendary:1', count: 1 }],
+    },
   },
 ];
 
