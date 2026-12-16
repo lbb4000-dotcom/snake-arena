@@ -21,9 +21,14 @@ export class ProgressHud {
   private readonly pilotLabel: HTMLSpanElement;
   private readonly pilotFill: HTMLElement;
   private readonly toast: HTMLDivElement;
-  private lastContract = '';
-  private lastTrophies = '';
-  private lastPilot = '';
+  private lastContractTitle = '';
+  private lastContractProgress = -1;
+  private lastContractTarget = -1;
+  private lastContractRatio = -1;
+  private lastTrophiesValue = -1;
+  private lastXp = -1;
+  private lastTitleCoins = -1;
+  private lastTitleStars = -1;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(host: HTMLElement) {
@@ -72,36 +77,52 @@ export class ProgressHud {
   }
 
   update(contract: ContractState, data: SaveData): void {
-    const contractText = `Контракт: ${contract.title} ${Math.floor(contract.progress)}/${contract.target}`;
-    if (contractText !== this.lastContract) {
-      this.lastContract = contractText;
-      this.contractLabel.textContent = contractText;
+    const progressValue = Math.floor(contract.progress);
+    if (
+      contract.title !== this.lastContractTitle ||
+      progressValue !== this.lastContractProgress ||
+      contract.target !== this.lastContractTarget
+    ) {
+      this.lastContractTitle = contract.title;
+      this.lastContractProgress = progressValue;
+      this.lastContractTarget = contract.target;
+      this.contractLabel.textContent = `Контракт: ${contract.title} ${progressValue}/${contract.target}`;
     }
-    const contractRatio = Math.max(0, Math.min(1, contract.ratio));
-    this.contractFill.style.width = `${(contractRatio * 100).toFixed(1)}%`;
-
-    const rank = rankForTrophies(data.trophies);
-    const trophiesText = `Кубки ${data.trophies} · ${rank.title}`;
-    if (trophiesText !== this.lastTrophies) {
-      this.lastTrophies = trophiesText;
-      this.trophiesLabel.textContent = trophiesText;
+    const contractRatio = Number.isFinite(contract.ratio) ? contract.ratio : 0;
+    if (contractRatio !== this.lastContractRatio) {
+      this.lastContractRatio = contractRatio;
+      const clamped = Math.max(0, Math.min(1, contractRatio));
+      this.contractFill.style.width = `${(clamped * 100).toFixed(1)}%`;
     }
 
-    const progress = pilotXpProgress(data.xp);
-    const need = pilotXpToNext(progress.level);
-    const pilotText =
-      progress.level >= PILOT_MAX_LEVEL
-        ? `Пилот Ур. ${PILOT_MAX_LEVEL} · MAX`
-        : `Пилот Ур. ${progress.level} · ${Math.floor(progress.into)}/${need} XP`;
-    if (pilotText !== this.lastPilot) {
-      this.lastPilot = pilotText;
+    const trophies = Number.isFinite(data.trophies) ? data.trophies : 0;
+    if (trophies !== this.lastTrophiesValue) {
+      this.lastTrophiesValue = trophies;
+      const rank = rankForTrophies(trophies);
+      this.trophiesLabel.textContent = `Кубки ${trophies} · ${rank.title}`;
+    }
+
+    const xp = Number.isFinite(data.xp) ? data.xp : 0;
+    if (xp !== this.lastXp) {
+      this.lastXp = xp;
+      const progress = pilotXpProgress(xp);
+      const need = pilotXpToNext(progress.level);
+      const pilotText =
+        progress.level >= PILOT_MAX_LEVEL
+          ? `Пилот Ур. ${PILOT_MAX_LEVEL} · MAX`
+          : `Пилот Ур. ${progress.level} · ${Math.floor(progress.into)}/${need} XP`;
       this.pilotLabel.textContent = pilotText;
+      const pilotRatio = need > 0 ? Math.max(0, Math.min(1, progress.into / need)) : 1;
+      this.pilotFill.style.width = `${(pilotRatio * 100).toFixed(1)}%`;
     }
-    const pilotRatio = need > 0 ? Math.max(0, Math.min(1, progress.into / need)) : 1;
-    this.pilotFill.style.width = `${(pilotRatio * 100).toFixed(1)}%`;
 
-    const title = `Монеты: ${data.coins} · Звёзды: ${totalStars(data.stageStars)}/18`;
-    this.root.title = title;
+    const coins = Number.isFinite(data.coins) ? data.coins : 0;
+    const stars = totalStars(data.stageStars);
+    if (coins !== this.lastTitleCoins || stars !== this.lastTitleStars) {
+      this.lastTitleCoins = coins;
+      this.lastTitleStars = stars;
+      this.root.title = `Монеты: ${coins} · Звёзды: ${stars}/18`;
+    }
   }
 
   /** Короткое всплывающее сообщение (контракт выполнен/награда). */

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Actor } from '../../src/game/actor';
 import { Leaderboard } from '../../src/game/leaderboard';
+import { applyTrophyDelta, trophyDeltaForRun } from '../../src/game/progression';
+import { World } from '../../src/game/world';
 
 function makeActor(id: number, length: number, score: number, alive = true): Actor {
   const actor = new Actor({ id, isPlayer: false, x: id * 100, y: 0, angle: 0 });
@@ -98,5 +100,74 @@ describe('Leaderboard: топ-5, корона и ранги', () => {
     expect(() => board.getId(1)).toThrow(RangeError);
     expect(() => board.getMass(-1)).toThrow(RangeError);
     expect(() => board.getScore(5)).toThrow(RangeError);
+  });
+});
+
+describe('World: ранг на момент смерти (MINOR 7Б)', () => {
+  const DT = 1 / 60;
+
+  it('ранняя смерть в Топ-5: rankAtDeath сохраняет ранг, даже если лидерборд уже 0; сброс при респавне', () => {
+    const world = new World({
+      seed: 7801,
+      botCount: 0,
+      lootTarget: 0,
+      arenaRadius: 60000,
+      mode: 'classic',
+    });
+    const player = world.player;
+    player.invulnUntil = 9999;
+    for (let i = 0; i < 18; i++) world.step(DT);
+    expect(world.leaderboard.playerRank).toBe(1);
+    expect(world.runStats.aliveTime).toBeLessThan(30);
+
+    world.killActor(player);
+    expect(world.rankAtDeath).toBe(1);
+    // Кадр обновления лидерборда после смерти обнуляет живой ранг,
+    // но ранг смерти остаётся для расчёта кубков.
+    for (let i = 0; i < 18; i++) world.step(DT);
+    expect(world.leaderboard.playerRank).toBe(0);
+    expect(world.rankAtDeath).toBe(1);
+    expect(
+      trophyDeltaForRun({
+        mode: 'classic',
+        timePlayed: world.runStats.aliveTime,
+        rank: world.rankAtDeath,
+      }),
+    ).toBe(0);
+
+    // Респавн classic начинает новый забег и сбрасывает ранг смерти.
+    for (let i = 0; i < 200 && !player.alive; i++) world.step(DT);
+    expect(player.alive).toBe(true);
+    expect(world.rankAtDeath).toBe(0);
+  });
+
+  it('ранняя смерть вне Топ-5 даёт −10 кубков (пол 0)', () => {
+    const world = new World({
+      seed: 7802,
+      botCount: 6,
+      lootTarget: 0,
+      arenaRadius: 60000,
+      mode: 'classic',
+    });
+    const player = world.player;
+    player.invulnUntil = 9999;
+    for (let i = 1; i < world.actors.length; i++) {
+      const bot = world.actors[i] as Actor;
+      bot.snake.grow(400);
+    }
+    for (let i = 0; i < 18; i++) world.step(DT);
+    expect(world.leaderboard.playerRank).toBe(7);
+    expect(world.runStats.aliveTime).toBeLessThan(30);
+    world.killActor(player);
+    expect(world.rankAtDeath).toBe(7);
+    const delta = trophyDeltaForRun({
+      mode: 'classic',
+      timePlayed: world.runStats.aliveTime,
+      rank: world.rankAtDeath,
+    });
+    expect(delta).toBe(-10);
+    expect(applyTrophyDelta(0, delta)).toBe(0);
+    expect(applyTrophyDelta(5, delta)).toBe(0);
+    expect(applyTrophyDelta(50, delta)).toBe(40);
   });
 });

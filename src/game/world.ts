@@ -355,6 +355,10 @@ export class World {
   private lastPlayerChests = 0;
   private campaignLevelTimeValue = 0;
   private campaignStarsValue = 0;
+  /** Последний ранг игрока, когда он был жив (для кубков при ранней смерти). */
+  private lastAliveRankValue = 0;
+  /** Ранг игрока в момент смерти; сбрасывается при респавне/новом забеге. */
+  private rankAtDeathValue = 0;
 
   /** Пул всплывающих боевых текстов (этап 7А, zero-GC). */
   private readonly impactPopups = new ImpactPopupPool();
@@ -514,6 +518,7 @@ export class World {
     } else {
       this.spawnLoot(this.lootTargetValue);
       this.leaderboard.update(this.actorsValue, player, mode === 'treasure');
+      this.lastAliveRankValue = this.leaderboard.playerRank;
     }
   }
 
@@ -867,6 +872,11 @@ export class World {
     return this.campaignLevelTimeValue;
   }
 
+  /** Ранг игрока в момент смерти (0 — не умирал или сброшен при респавне). */
+  get rankAtDeath(): number {
+    return this.rankAtDeathValue;
+  }
+
   /** id активного спутника или '' (без спутника). */
   get companionId(): string {
     return this.companionDef === null ? '' : this.companionDef.id;
@@ -1126,6 +1136,10 @@ export class World {
     this.levelStartKills = this.player.kills;
     this.campaignLevelTimeValue = 0;
     this.campaignStarsValue = 0;
+    this.contracts.reset();
+    this.resetRunStats();
+    this.rankAtDeathValue = 0;
+    this.lastAliveRankValue = this.leaderboard.playerRank;
     this.perks.clearTransient();
     this.lastPlayerChests = this.player.chests;
     this.prevHeadX = this.player.snake.x;
@@ -1394,6 +1408,8 @@ export class World {
     this.playerSteer = config.angle;
     this.prevHeadX = player.snake.x;
     this.prevHeadY = player.snake.y;
+    this.rankAtDeathValue = 0;
+    this.lastAliveRankValue = 0;
   }
 
   /**
@@ -1962,6 +1978,11 @@ export class World {
    */
   killActor(actor: Actor, killer?: Actor): void {
     if (!actor.alive) return;
+    if (actor.isPlayer) {
+      const liveRank = this.leaderboard.playerRank;
+      const deathRank = liveRank > 0 ? liveRank : this.lastAliveRankValue;
+      this.rankAtDeathValue = deathRank > 0 ? deathRank : 0;
+    }
     const mass = actor.mass;
     const deathX = actor.snake.x;
     const deathY = actor.snake.y;
@@ -2616,6 +2637,7 @@ export class World {
     const player = this.player;
     if (!player.alive) return;
     const rank = this.leaderboard.playerRank;
+    if (rank > 0) this.lastAliveRankValue = rank;
     const inTop5 = rank >= 1 && rank <= TROPHY_TOP5_MAX_RANK;
     if (inTop5 && this.runStatsValue.aliveTime >= TROPHY_MIN_TIME) {
       this.runStatsValue.top5Reached = true;
@@ -2842,20 +2864,20 @@ export class World {
     }
     if (actor.isPlayer) {
       this.playerSteer = angle;
-      if (this.mode !== 'campaign') {
+      if (this.mode === 'classic') {
         this.resetRunState();
       } else {
         this.prevHeadX = actor.snake.x;
         this.prevHeadY = actor.snake.y;
         this.lastPlayerChests = actor.chests;
       }
+      this.rankAtDeathValue = 0;
+      this.lastAliveRankValue = 0;
     }
   }
 
-  /** Новый забег вне кампании (респавн classic/treasure): сброс перков/контрактов/счётчиков. */
-  private resetRunState(): void {
-    this.perks.reset();
-    this.contracts.reset();
+  /** Сброс счётчиков текущего забега (новый забег/уровень Кампании). */
+  private resetRunStats(): void {
     const stats = this.runStatsValue;
     stats.crystals = 0;
     stats.coins = 0;
@@ -2870,6 +2892,19 @@ export class World {
     stats.maxLevel = 1;
     stats.top5Reached = false;
     stats.kingReached = false;
+  }
+
+  /**
+   * Новый забег classic: респавн после смерти начинает отдельный забег,
+   * поэтому сбрасываются перки/контракты/счётчики. В Blitz (treasure)
+   * смерть и респавн остаются в рамках одного 180-секундного забега.
+   */
+  private resetRunState(): void {
+    this.perks.reset();
+    this.contracts.reset();
+    this.resetRunStats();
+    this.rankAtDeathValue = 0;
+    this.lastAliveRankValue = 0;
     this.prevHeadX = this.player.snake.x;
     this.prevHeadY = this.player.snake.y;
     this.lastPlayerChests = this.player.chests;

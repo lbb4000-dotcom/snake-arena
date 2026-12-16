@@ -355,8 +355,9 @@ Nodes 554→554, Documents 1→1; page-side heap после GC за финаль
   `current().native`, fallback APP_VERSION, терминальные set/reset, модульные
   обёртки), `ui.test.ts` (20: контроллер, debug-хуки, состояния слотов меню и
   настроек, браузерная пометка/disabled, откат/reset, destroy).
-- Всего unit-тестов на этапе 7А: **85 файлов, 690 тестов** (`npm run test:run`
-  — 690 passed, exit 0; после `npm run build` выполняются и dist-тесты).
+- Всего unit-тестов на этапе 7А: 85 файлов, 690 тестов; на этапе 7Б —
+  **92 файла, 793 теста** (`npm run test:run` — 793 passed, exit 0; после
+  `npm run build` выполняются и dist-тесты).
   База 7А — 84 файла, 678 тестов; закрытие ревью добавило 12 тестов: 6 —
   раскладка баннера (`tests/render/banner-layout.test.ts`), 4 — защита
   модалок (`tests/ui/pause-state.test.ts`), 1 — CSS кнопок поражения
@@ -366,7 +367,8 @@ Nodes 554→554, Documents 1→1; page-side heap после GC за финаль
   H-1 `audio/haptics.test.ts` и `haptics-bridge.test.ts`, O-1/N-1
   `updater/*`, workflow `tests/release/workflow.test.ts`. Тяжёлым тестам 5В-2
   выставлены явные таймауты 20000 мс; ассерты не ослаблялись.
-- E2E: **9 сценариев, 171 проверка** (`npm run e2e`, 171/171, exit 0), из них
+- E2E: на этапе 7А — 9 сценариев, 171 проверка; на этапе 7Б — **9 сценариев,
+  173 проверки** (`npm run e2e`, 173/173, exit 0), из них
   сценарий 07 — 24 проверки (экран поражения Кампании), `09-updates` — 45
   проверок (OTA-UI): фактические значения и время — в
   `reports/stage5c/E2E-REPORT.md` и `reports/stage5c/e2e.json`, скриншот

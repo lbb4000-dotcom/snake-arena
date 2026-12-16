@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerkChoiceOverlay } from '../../src/ui/perks';
 import { ProgressionOverlay } from '../../src/ui/progression';
 import { ProgressHud } from '../../src/ui/progress-hud';
+import { ContractEventCursor } from '../../src/ui/contract-events';
 import { createDefaultSave } from '../../src/save';
 import type { SaveData } from '../../src/save';
+import { ContractTracker } from '../../src/game/contracts';
 import type { ContractState } from '../../src/game/contracts';
 import { PERK_DEFINITIONS } from '../../src/game/perks';
 import { isModalOpen, resolvePauseKeyAction, shouldAutoPauseOnHidden } from '../../src/ui/pause-state';
@@ -378,6 +380,76 @@ describe('ProgressHud: компактный HUD контракта, кубков
     vi.advanceTimersByTime(2700);
     expect(toast.hidden).toBe(true);
     hud.destroy();
+  });
+
+  it('повторный update с теми же данными не пишет DOM (кэш по изменяющимся значениям)', () => {
+    stubDocument();
+    const host = new FakeElement('div');
+    const hud = new ProgressHud(host.asHTMLElement());
+    const save: SaveData = { ...createDefaultSave(), trophies: 120, coins: 55, xp: 30 };
+    const contract = makeContract();
+    hud.update(contract, save);
+    const label = findByClass(host, 'progress-hud-label');
+    const trophies = findByClass(host, 'progress-hud-trophies');
+    const pilot = findByClass(host, 'progress-hud-pilot');
+    const root = findByClass(host, 'progress-hud');
+    const bars = findAllByClass(host, 'progress-hud-bar');
+    const contractFill = bars[0]?.children[0] as FakeElement;
+    const pilotFill = bars[1]?.children[0] as FakeElement;
+    // Помечаем DOM сентинелами: неизменные данные не должны перезаписывать узлы.
+    label.textContent = 'sentinel';
+    trophies.textContent = 'sentinel';
+    pilot.textContent = 'sentinel';
+    contractFill.style.width = 'sentinel';
+    pilotFill.style.width = 'sentinel';
+    root.title = 'sentinel';
+    hud.update(contract, save);
+    expect(label.textContent).toBe('sentinel');
+    expect(trophies.textContent).toBe('sentinel');
+    expect(pilot.textContent).toBe('sentinel');
+    expect(contractFill.style.width).toBe('sentinel');
+    expect(pilotFill.style.width).toBe('sentinel');
+    expect(root.title).toBe('sentinel');
+
+    // Изменение XP обновляет только полосу/текст Пилота.
+    hud.update(contract, { ...save, xp: 130 });
+    expect(pilot.textContent).toBe('Пилот Ур. 2 · 30/125 XP');
+    expect(pilotFill.style.width).toBe('24.0%');
+    expect(label.textContent).toBe('sentinel');
+    hud.destroy();
+  });
+});
+
+describe('ContractEventCursor: серия контрактов после сброса забега', () => {
+  it('новый забег: первое выполнение снова даёт событие', () => {
+    const cursor = new ContractEventCursor();
+    const tracker = new ContractTracker();
+    cursor.reset(tracker.resetCount);
+    tracker.onCrystal(20);
+    expect(tracker.completedSerial).toBe(1);
+    expect(cursor.poll(tracker.completedSerial, tracker.resetCount)).toBe(1);
+    expect(cursor.poll(tracker.completedSerial, tracker.resetCount)).toBe(0);
+
+    tracker.reset();
+    expect(cursor.poll(tracker.completedSerial, tracker.resetCount)).toBe(0);
+    tracker.onCrystal(20);
+    expect(tracker.completedSerial).toBe(1);
+    expect(cursor.poll(tracker.completedSerial, tracker.resetCount)).toBe(1);
+  });
+
+  it('сброс и выполнение в одном шаге не теряют фанфару (resetCount отличает серию)', () => {
+    const cursor = new ContractEventCursor();
+    const tracker = new ContractTracker();
+    cursor.reset(tracker.resetCount);
+    tracker.onCrystal(20);
+    expect(cursor.poll(tracker.completedSerial, tracker.resetCount)).toBe(1);
+
+    tracker.reset();
+    tracker.onCrystal(20);
+    expect(tracker.completedSerial).toBe(1);
+    expect(tracker.resetCount).toBe(1);
+    expect(cursor.poll(tracker.completedSerial, tracker.resetCount)).toBe(1);
+    expect(cursor.poll(tracker.completedSerial, tracker.resetCount)).toBe(0);
   });
 });
 

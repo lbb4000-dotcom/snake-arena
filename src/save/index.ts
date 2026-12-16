@@ -79,6 +79,8 @@ export { creatorStats, recordRun } from './progress';
 export type { CreatorStats, RunSummary, RunSummaryMode } from './progress';
 export { PERSIST_INTERVAL_MS, SaveSession } from './session';
 export type { RunFinishInput, SaveChangeReason, SaveSessionOptions } from './session';
+export { buildRunProgressExtras } from './run-progress';
+export type { CampaignLevelSummaryInput, RunProgressExtras } from './run-progress';
 export {
   applyXpGain,
   canClaimStarChest,

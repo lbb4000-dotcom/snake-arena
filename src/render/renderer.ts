@@ -240,7 +240,8 @@ export class Renderer {
   /**
    * Обновление safe-area отступов (resize/поворот/смена выреза): пересчёт
    * раскладки баннера и прямоугольника BOOST. Кэш баннера сбрасывается
-   * (разовый cache miss на следующем кадре с баннером).
+   * (разовый cache miss на следующем кадре с баннером; полный предрасчёт
+   * вне кадра не требуется — раскладка кэшируется до смены текста/размера).
    */
   setSafeArea(safeArea: Partial<BannerSafeArea>): void {
     const read = (value: number | undefined): number =>
@@ -1646,8 +1647,9 @@ export class Renderer {
       this.bannerCacheWidth !== this.cssWidth ||
       this.bannerCacheHeight !== this.cssHeight
     ) {
-      // Редкое событие: текст/размер изменились — раскладываем один раз,
-      // в кадре только чтение готовых строк и координат (без аллокаций).
+      // Разовый cache miss: первый показ баннера, смена текста/иконки,
+      // размера вида или safe-area. layoutBanner аллоцирует строки один раз
+      // на баннер; в остальных кадрах — только чтение готовых строк/координат.
       this.bannerLayout = layoutBanner({
         width: this.cssWidth,
         height: this.cssHeight,

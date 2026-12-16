@@ -10,7 +10,6 @@
  */
 import { World } from '../game';
 import type { GameMode, SignalVisitor, WorldOptions } from '../game';
-import { runXpFor } from '../game/progression';
 import { isCampaignLevelUnlocked } from '../game/progression';
 import type { FoodSet } from '../game/loot';
 import { getSkin } from '../game/skins';
@@ -49,6 +48,8 @@ import { PerkChoiceOverlay } from '../ui/perks';
 import { ProgressionOverlay } from '../ui/progression';
 import type { ProgressionTab } from '../ui/progression';
 import { ProgressHud } from '../ui/progress-hud';
+import { ContractEventCursor } from '../ui/contract-events';
+import { buildRunProgressExtras } from '../save/run-progress';
 import { BoostButton } from '../ui/controls';
 import {
   ScreenState,
@@ -706,7 +707,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let blitzNewRecord = false;
     let debugCoinSignals = 0;
     let debugCrystalSignals = 0;
-    let lastContractSerial = 0;
+    const contractEvents = new ContractEventCursor();
     let progressHudTimer = 0;
     const debugInvulnerability = new DebugInvulnerability();
     let destroyed = false;
@@ -1054,35 +1055,25 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       updateChrome();
     };
 
-    /** Счётчики прогрессии 7Б из World для RunFinishInput (без аллокаций в шаге). */
-    const progressExtras = (includeStars: boolean) => {
-      const stats = world.runStats;
-      const contract = world.contractState;
-      const xp = runXpFor({
-        crystals: stats.crystals,
-        kills: stats.kills,
-        bosses: stats.bosses,
-        distance: stats.distance,
-      });
-      return {
-        xp,
-        distance: stats.distance,
-        timePlayed: stats.aliveTime,
-        top5Reached: stats.top5Reached,
-        kingReached: stats.kingReached,
-        contracts: contract.completedCount,
-        contractCoins: contract.awardedCoins,
-        contractTrophies: contract.awardedTrophies,
-        contractXp: contract.awardedXp,
-        ...(includeStars
+    /** Счётчики прогрессии 7Б из World для RunFinishInput (вызывается только на финише). */
+    const progressExtras = (includeStars: boolean) =>
+      buildRunProgressExtras(
+        world.runStats,
+        world.contractState,
+        includeStars
           ? {
-              campaignLevelIndex: world.campaignLevel,
+              levelIndex: world.campaignLevel,
               livesLeft: world.lives,
               levelTime: world.campaignLevelTime,
               stageStars: world.campaignStars,
             }
-          : {}),
-      };
+          : null,
+      );
+
+    /** Ранг для итогов: живой ранг, а после смерти — зафиксированный при смерти. */
+    const runRank = (): number => {
+      const rank = world.leaderboard.playerRank;
+      return rank > 0 ? rank : world.rankAtDeath;
     };
 
     const completeRunSummary = (): void => {
@@ -1098,7 +1089,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           campaignLevel: 0,
           campaignComplete: false,
           coinsEarned: 0,
-          rank: finished ? world.result.rank : world.leaderboard.playerRank,
+          rank: finished ? world.result.rank : runRank(),
           ...progressExtras(false),
         });
         return;
@@ -1123,7 +1114,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         campaignLevel: 0,
         campaignComplete: false,
         coinsEarned: 0,
-        rank: world.leaderboard.playerRank,
+        rank: runRank(),
         ...progressExtras(false),
       });
     };
@@ -1168,7 +1159,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           ? campaignLevelOverride ?? session.data.campaign.level
           : null;
       world = createFreshWorld(targetMode, campaignLevel);
-      lastContractSerial = 0;
+      contractEvents.reset(world.contracts.resetCount);
       camera.snapTo(world.player.snake.x, world.player.snake.y);
       lastDeathMass = -1;
       screen.startPlaying();
@@ -1212,7 +1203,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       garage.close();
       settings.close();
       world = createFreshWorld(targetMode, campaignLevel);
-      lastContractSerial = 0;
+      contractEvents.reset(world.contracts.resetCount);
       camera.snapTo(world.player.snake.x, world.player.snake.y);
       lastDeathMass = -1;
       screen.startPlaying();
@@ -1391,7 +1382,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           campaignLevel: 0,
           campaignComplete: false,
           coinsEarned: 0,
-          rank: world.leaderboard.playerRank,
+          rank: runRank(),
           ...progressExtras(false),
         });
       }
@@ -1467,10 +1458,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     /** Фанфара и тост при выполнении контракта (событие мира, не сигнал). */
     const checkContractEvents = (): void => {
       const contract = world.contractState;
-      if (contract.completedSerial < lastContractSerial) lastContractSerial = contract.completedSerial;
-      if (contract.completedSerial === lastContractSerial) return;
-      const delta = contract.completedSerial - lastContractSerial;
-      lastContractSerial = contract.completedSerial;
+      const delta = contractEvents.poll(contract.completedSerial, world.contracts.resetCount);
       if (delta <= 0) return;
       audio.play('fanfare');
       progressHud.showToast(

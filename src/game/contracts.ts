@@ -215,6 +215,7 @@ export class ContractTracker {
   private progressValue = 0;
   private completedCountValue = 0;
   private completedSerialValue = 0;
+  private resetCountValue = 0;
   private awardedCoinsValue = 0;
   private awardedTrophiesValue = 0;
   private awardedXpValue = 0;
@@ -238,6 +239,11 @@ export class ContractTracker {
 
   get completedSerial(): number {
     return this.completedSerialValue;
+  }
+
+  /** Счётчик сбросов трекера: позволяет UI отличить новый забег от дельты. */
+  get resetCount(): number {
+    return this.resetCountValue;
   }
 
   get awardedCoins(): number {
@@ -281,6 +287,7 @@ export class ContractTracker {
 
   /** Сброс на первый контракт (новый забег). */
   reset(): void {
+    this.resetCountValue++;
     this.indexValue = 0;
     this.progressValue = 0;
     this.completedCountValue = 0;

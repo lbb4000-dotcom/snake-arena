@@ -179,16 +179,23 @@ describe('Контракты: 12 типов, прогресс, награда и
     expect(a.state).toEqual(b.state);
   });
 
-  it('reset() возвращает первый контракт и обнуляет награды', () => {
+  it('reset() возвращает первый контракт, обнуляет награды и растит resetCount', () => {
     const tracker = new ContractTracker();
+    expect(tracker.resetCount).toBe(0);
     feed(tracker, tracker.definition);
     tracker.reset();
+    expect(tracker.resetCount).toBe(1);
     expect(tracker.index).toBe(0);
     expect(tracker.completedCount).toBe(0);
     expect(tracker.completedSerial).toBe(0);
     expect(tracker.awardedCoins).toBe(0);
     expect(tracker.awardedTrophies).toBe(0);
     expect(tracker.awardedXp).toBe(0);
+    // Новый забег: первое выполнение снова даёт серийный номер 1.
+    feed(tracker, tracker.definition);
+    expect(tracker.completedCount).toBe(1);
+    expect(tracker.completedSerial).toBe(1);
+    expect(tracker.awardedCoins).toBe(CONTRACTS[0]!.rewardCoins);
   });
 });
 
@@ -332,5 +339,57 @@ describe('Контракты: события мира обновляют про�
     for (let i = 0; i < 21 * 60; i++) world.step(DT);
     expect(world.runStats.distance).toBeGreaterThan(3000);
     expect(world.contractState.completedCount).toBe(12);
+  });
+});
+
+describe('Контракты и статистика: сброс на границе уровня Кампании', () => {
+  function expectCleanRun(world: World): void {
+    expect(world.contractState.completedCount).toBe(0);
+    expect(world.contractState.index).toBe(0);
+    expect(world.contractState.progress).toBe(0);
+    expect(world.contractState.completedSerial).toBe(0);
+    expect(world.contractState.awardedCoins).toBe(0);
+    expect(world.contractState.awardedTrophies).toBe(0);
+    expect(world.contractState.awardedXp).toBe(0);
+    expect(world.runStats.crystals).toBe(0);
+    expect(world.runStats.coins).toBe(0);
+    expect(world.runStats.potions).toBe(0);
+    expect(world.runStats.chests).toBe(0);
+    expect(world.runStats.kills).toBe(0);
+    expect(world.runStats.bosses).toBe(0);
+    expect(world.runStats.bossArmorHits).toBe(0);
+    expect(world.runStats.distance).toBe(0);
+    expect(world.runStats.boostTime).toBe(0);
+    expect(world.runStats.aliveTime).toBe(0);
+    expect(world.runStats.maxLevel).toBe(1);
+    expect(world.runStats.top5Reached).toBe(false);
+    expect(world.runStats.kingReached).toBe(false);
+  }
+
+  it('startCampaign и restartLevel обнуляют контракты и счётчики забега', () => {
+    const world = new World({
+      seed: 9012,
+      mode: 'campaign',
+      campaignLevel: 1,
+      arenaRadius: 60000,
+    });
+    world.player.invulnUntil = 9999;
+    for (let i = 0; i < 20; i++) consumeAt(world, 'crystal');
+    expect(world.runStats.crystals).toBe(20);
+    expect(world.contractState.completedCount).toBe(1);
+    expect(world.contractState.awardedCoins).toBe(CONTRACTS[0]!.rewardCoins);
+
+    world.startCampaign(2);
+    expect(world.campaignLevel).toBe(2);
+    expect(world.campaignPhase).toBe('collect');
+    expectCleanRun(world);
+
+    for (let i = 0; i < 20; i++) consumeAt(world, 'crystal');
+    expect(world.contractState.completedCount).toBe(1);
+    expect(world.runStats.crystals).toBe(20);
+
+    world.restartLevel();
+    expect(world.campaignLevel).toBe(2);
+    expectCleanRun(world);
   });
 });

@@ -303,6 +303,47 @@ describe('Кампания: победа, цепочка 1→6 и награды
   }, 60000);
 });
 
+describe('Кампания: сброс контрактов и статистики на переходе victory → следующий уровень', () => {
+  it('после победы и перехода на Ур. 2 contracts/runStats чистые', () => {
+    const world = makeCampaign(109, 1);
+    const player = world.player;
+    for (let i = 0; i < 20; i++) {
+      const item = world.loot.spawnCrystal(player.snake.x + 4, player.snake.y, 1, 10, world.time);
+      if (item === null) throw new Error('не удалось создать кристалл');
+      world.consumeLoot(player, item);
+    }
+    expect(world.runStats.crystals).toBe(20);
+    expect(world.contractState.completedCount).toBe(1);
+
+    reachSiren(world);
+    reachBoss(world);
+    defeatBoss(world);
+    expect(world.campaignPhase).toBe('victory');
+    expect(world.runStats.bosses).toBe(1);
+    expect(world.runStats.crystals).toBeGreaterThanOrEqual(20);
+    expect(world.contractState.completedCount).toBeGreaterThanOrEqual(1);
+
+    advanceUntil(world, () => world.campaignLevel === 2, 200);
+    expect(world.campaignLevel).toBe(2);
+    expect(world.campaignPhase).toBe('collect');
+    expect(world.runStats.crystals).toBe(0);
+    expect(world.runStats.bosses).toBe(0);
+    expect(world.runStats.kills).toBe(0);
+    // Переход происходит внутри шага: первый шаг нового уровня уже успевает
+    // добавить один dt/aliveTime, но накопленных значений прошлого уровня нет.
+    expect(world.runStats.aliveTime).toBeLessThan(0.05);
+    expect(world.runStats.distance).toBeLessThan(5);
+    expect(world.runStats.top5Reached).toBe(false);
+    expect(world.runStats.kingReached).toBe(false);
+    expect(world.contractState.completedCount).toBe(0);
+    expect(world.contractState.index).toBe(0);
+    expect(world.contractState.completedSerial).toBe(0);
+    expect(world.contractState.awardedCoins).toBe(0);
+    expect(world.contractState.awardedTrophies).toBe(0);
+    expect(world.contractState.awardedXp).toBe(0);
+  });
+});
+
 describe('Кампания: жизни и респавн', () => {
   it('смерть в boss: lives 3→2, респавн в центре, броня босса сохраняется; три смерти → defeat', () => {
     const world = makeCampaign(105, 1);

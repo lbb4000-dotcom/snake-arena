@@ -35,9 +35,9 @@
 npm run typecheck
 npm run build
 npm run verify:dist
-npm run test:run       # 85 файлов, 690 тестов (после build, включая dist-тесты)
+npm run test:run       # 92 файла, 793 теста (после build, включая dist-тесты)
 npm run verify:workflow
-npm run e2e            # 9/9 сценариев, 171 проверка
+npm run e2e            # 9/9 сценариев, 173 проверки
 npm run e2e:stress     # 20/20 проверок
 ```
 
@@ -48,9 +48,9 @@ npm run e2e:stress     # 20/20 проверок
 - [ ] `build` — exit 0, `dist/` собран.
 - [ ] `verify:dist` — exit 0, эмблема WebP < 120 КБ, нет `art-source`/`release`; при наличии `android/app/src/main/assets/public` — нет утечек `emblem-source`/`art-source`/`release`.
 - [ ] `typecheck` — exit 0.
-- [ ] `test:run` — все тесты passed (85 файлов, 690 тестов, включая dist-тесты после сборки).
+- [ ] `test:run` — все тесты passed (92 файла, 793 теста, включая dist-тесты после сборки).
 - [ ] `verify:workflow` — exit 0, 78 проверок.
-- [ ] `e2e` — exit 0, 9/9, 171 проверка.
+- [ ] `e2e` — exit 0, 9/9, 173 проверки.
 - [ ] `e2e:stress` — exit 0, 20/20 проверок, отчёт `reports/stage5c2/`.
 
 ## 3. Коммиты и тег

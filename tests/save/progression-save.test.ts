@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SaveSession,
   applyXpGain,
+  buildRunProgressExtras,
   canClaimStarChest,
   canClaimTrophyReward,
   claimStarChest,
@@ -16,6 +17,7 @@ import {
 } from '../../src/save';
 import type { RunSummary, SaveData } from '../../src/save';
 import { isCampaignLevelUnlocked } from '../../src/game/progression';
+import { World } from '../../src/game/world';
 
 function summary(overrides: Partial<RunSummary> = {}): RunSummary {
   return {
@@ -520,5 +522,448 @@ describe('Идемпотентность начислений 7Б', () => {
       campaignComplete: false,
       coinsEarned: 100,
     })).toBeNull();
+  });
+});
+
+function makeSession(): SaveSession {
+  return new SaveSession({
+    data: createDefaultSave(),
+    write: () => true,
+    now: () => 1000,
+  });
+}
+
+function consumeCrystals(world: World, session: SaveSession, count: number): void {
+  const player = world.player;
+  for (let i = 0; i < count; i++) {
+    const item = world.loot.spawnCrystal(player.snake.x + 4, player.snake.y, 1, 10, world.time);
+    if (item === null) throw new Error('не удалось создать кристалл');
+    world.consumeLoot(player, item);
+    world.signals.drain((kind) => session.handleSignal(kind));
+  }
+}
+
+function consumeCoins(world: World, session: SaveSession, count: number): void {
+  const player = world.player;
+  for (let i = 0; i < count; i++) {
+    const item = world.loot.spawnCoin(player.snake.x + 4, player.snake.y, world.time);
+    if (item === null) throw new Error('не удалось создать монету');
+    world.consumeLoot(player, item);
+    world.signals.drain((kind) => session.handleSignal(kind));
+  }
+}
+
+function stepWorld(world: World, session: SaveSession, seconds: number, dt = 0.05): void {
+  const steps = Math.round(seconds / dt);
+  for (let i = 0; i < steps; i++) {
+    if (world.perks.awaitingChoice) world.choosePerk(0);
+    world.step(dt);
+    world.signals.drain((kind) => session.handleSignal(kind));
+  }
+}
+
+describe('Учёт Кампании 7Б: два последовательных уровня без двойного начисления', () => {
+  it('два уровня с контрактом и XP: награды, XP, кубки, Пилот, +25 и сундук 5-го не дублируются', () => {
+    const session = makeSession();
+    const world = new World({ seed: 5151, mode: 'campaign', campaignLevel: 1 });
+    session.beginRun();
+
+    // Ур. 1: 290 кристаллов → контракт «20 кристаллов» и 20 XP за кристаллы.
+    consumeCrystals(world, session, 290);
+    expect(world.runStats.crystals).toBe(290);
+    expect(world.contractState.completedCount).toBe(1);
+    expect(world.contractState.awardedCoins).toBe(60);
+    expect(world.contractState.awardedTrophies).toBe(2);
+    expect(world.contractState.awardedXp).toBe(40);
+
+    const first = session.finishRun({
+      mode: 'campaign',
+      score: world.player.score,
+      mass: world.player.mass,
+      campaignLevel: 2,
+      campaignComplete: false,
+      coinsEarned: 0,
+      ...buildRunProgressExtras(world.runStats, world.contractState, {
+        levelIndex: 1,
+        livesLeft: 3,
+        levelTime: 60,
+        stageStars: 3,
+      }),
+    });
+    expect(first).not.toBeNull();
+    if (first === null) return;
+    expect(first.xp).toBe(620);
+    expect(first.pilotLevel).toBe(5);
+    expect(first.coins).toBe(60 + 4 * 25);
+    expect(first.trophies).toBe(2);
+    expect(first.chests.common).toBe(1);
+    expect(first.chests.golden).toBe(0);
+    expect(first.stageStars).toEqual([3, 0, 0, 0, 0, 0]);
+    expect(first.campaign).toEqual({ level: 2, complete: false });
+    expect(first.stats.runs).toBe(1);
+    expect(first.stats.crystals).toBe(290);
+    const firstSnapshot = JSON.stringify(first);
+    // Повторный finishRun без активного забега ничего не начисляет.
+    expect(
+      session.finishRun({
+        mode: 'campaign',
+        score: world.player.score,
+        mass: world.player.mass,
+        campaignLevel: 2,
+        campaignComplete: false,
+        coinsEarned: 0,
+      }),
+    ).toBeNull();
+    expect(JSON.stringify(session.data)).toBe(firstSnapshot);
+
+    // Граница уровня: счётчики и контракты очищаются.
+    world.startCampaign(2);
+    expect(world.campaignLevel).toBe(2);
+    expect(world.runStats.crystals).toBe(0);
+    expect(world.contractState.completedCount).toBe(0);
+    expect(world.contractState.awardedCoins).toBe(0);
+
+    session.beginRun();
+    consumeCrystals(world, session, 290);
+    expect(world.runStats.crystals).toBe(290);
+    expect(world.contractState.completedCount).toBe(1);
+    expect(world.contractState.awardedCoins).toBe(60);
+    expect(world.contractState.awardedTrophies).toBe(2);
+    expect(world.contractState.awardedXp).toBe(40);
+
+    const second = session.finishRun({
+      mode: 'campaign',
+      score: world.player.score,
+      mass: world.player.mass,
+      campaignLevel: 3,
+      campaignComplete: false,
+      coinsEarned: 0,
+      ...buildRunProgressExtras(world.runStats, world.contractState, {
+        levelIndex: 2,
+        livesLeft: 3,
+        levelTime: 60,
+        stageStars: 3,
+      }),
+    });
+    expect(second).not.toBeNull();
+    if (second === null) return;
+    expect(second.xp).toBe(1240);
+    expect(second.pilotLevel).toBe(8);
+    // 60×1.00 (Ур. 1) + 4×25 + 60×1.04 (Ур. 5) + 3×25 = 297.
+    expect(second.coins).toBe(297);
+    expect(second.trophies).toBe(4);
+    expect(second.chests.common).toBe(1);
+    expect(second.chests.golden).toBe(0);
+    expect(second.stageStars).toEqual([3, 3, 0, 0, 0, 0]);
+    expect(second.campaign).toEqual({ level: 3, complete: false });
+    expect(second.unlockedCompanions).toEqual(['spark-moth', 'shell-turtle', 'star-panda']);
+    expect(second.stats.runs).toBe(2);
+    expect(second.stats.crystals).toBe(580);
+  });
+
+  it('награды Ур. 1 не теряются при переходе на Ур. 2 без нового прогресса', () => {
+    const session = makeSession();
+    const world = new World({ seed: 5152, mode: 'campaign', campaignLevel: 1 });
+    session.beginRun();
+    consumeCrystals(world, session, 20);
+    const first = session.finishRun({
+      mode: 'campaign',
+      score: world.player.score,
+      mass: world.player.mass,
+      campaignLevel: 2,
+      campaignComplete: false,
+      coinsEarned: 0,
+      ...buildRunProgressExtras(world.runStats, world.contractState, {
+        levelIndex: 1,
+        livesLeft: 3,
+        levelTime: 60,
+        stageStars: 3,
+      }),
+    });
+    expect(first).not.toBeNull();
+    if (first === null) return;
+    expect(first.xp).toBe(80);
+    expect(first.pilotLevel).toBe(1);
+    expect(first.coins).toBe(60);
+    expect(first.trophies).toBe(2);
+    expect(first.chests.common).toBe(0);
+
+    world.startCampaign(2);
+    session.beginRun();
+    const second = session.finishRun({
+      mode: 'campaign',
+      score: world.player.score,
+      mass: world.player.mass,
+      campaignLevel: 3,
+      campaignComplete: false,
+      coinsEarned: 0,
+      ...buildRunProgressExtras(world.runStats, world.contractState, {
+        levelIndex: 2,
+        livesLeft: 3,
+        levelTime: 10,
+        stageStars: 1,
+      }),
+    });
+    expect(second).not.toBeNull();
+    if (second === null) return;
+    expect(second.xp).toBe(80);
+    expect(second.pilotLevel).toBe(1);
+    expect(second.coins).toBe(60);
+    expect(second.trophies).toBe(2);
+    expect(second.chests.common).toBe(0);
+    expect(second.stageStars).toEqual([3, 1, 0, 0, 0, 0]);
+    expect(second.campaign).toEqual({ level: 3, complete: false });
+    expect(second.stats.runs).toBe(2);
+    expect(second.stats.crystals).toBe(20);
+  });
+});
+
+describe('Учёт забега Blitz (treasure) при смерти и респавне', () => {
+  it('Blitz: смерть/респавн не сбрасывают контракты, статистику и перки; итог за весь забег', () => {
+    const session = makeSession();
+    const world = new World({
+      seed: 7071,
+      mode: 'treasure',
+      botCount: 0,
+      lootTarget: 0,
+      arenaRadius: 60000,
+    });
+    const player = world.player;
+    player.baseSpeed = 0;
+    player.respawnAt(0, 0, 0, world.time);
+    player.invulnUntil = 1e9;
+    session.beginRun();
+    const runId = session.activeRunId;
+    expect(runId).not.toBeNull();
+
+    consumeCrystals(world, session, 20);
+    expect(world.runStats.crystals).toBe(20);
+    expect(world.contractState.completedCount).toBe(1);
+    expect(world.contractState.awardedCoins).toBe(60);
+    expect(world.contractState.awardedTrophies).toBe(2);
+    expect(world.contractState.awardedXp).toBe(40);
+    // Дорастаем до Ур. 3 (≥430 px), чтобы получить перк до респавна.
+    player.snake.grow(100);
+    player.syncEvolution();
+    expect(player.level).toBe(3);
+
+    // 32 с живым: флаги Топ-5/Короля после ≥30 с, перк Ур. 3 получен.
+    stepWorld(world, session, 32);
+    expect(world.runStats.aliveTime).toBeGreaterThanOrEqual(30);
+    expect(world.runStats.top5Reached).toBe(true);
+    expect(world.runStats.kingReached).toBe(true);
+    expect(world.perks.ownedCount).toBeGreaterThan(0);
+    const ownedBeforeDeath = world.perks.ownedMask;
+    const aliveBeforeDeath = world.runStats.aliveTime;
+
+    world.killActor(player);
+    expect(player.alive).toBe(false);
+    expect(world.runStats.crystals).toBe(20);
+    expect(world.contractState.completedCount).toBe(1);
+
+    // Респавн через RESPAWN_DELAY: тот же забег, те же контракты/статистика.
+    stepWorld(world, session, 3.0);
+    expect(player.alive).toBe(true);
+    expect(session.activeRunId).toBe(runId);
+    expect(world.runStats.crystals).toBe(20);
+    expect(world.runStats.top5Reached).toBe(true);
+    expect(world.runStats.kingReached).toBe(true);
+    expect(world.runStats.aliveTime).toBeGreaterThanOrEqual(aliveBeforeDeath);
+    expect(world.contractState.completedCount).toBe(1);
+    expect(world.contractState.awardedCoins).toBe(60);
+    expect(world.contractState.awardedTrophies).toBe(2);
+    expect(world.contractState.awardedXp).toBe(40);
+    expect(world.perks.ownedMask).toBe(ownedBeforeDeath);
+    expect(world.leaderboard.playerRank).toBeGreaterThan(0);
+
+    world.loot.clear();
+    player.invulnUntil = 1e9;
+    consumeCoins(world, session, 40);
+    expect(world.runStats.coins).toBe(40);
+    expect(world.contractState.completedCount).toBe(2);
+    expect(world.contractState.awardedCoins).toBe(140);
+    expect(world.contractState.awardedTrophies).toBe(5);
+    expect(world.contractState.awardedXp).toBe(90);
+
+    let guard = 0;
+    while (!world.finished && guard < 8000) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
+      player.invulnUntil = 1e9;
+      world.step(0.05);
+      world.signals.drain((kind) => session.handleSignal(kind));
+      guard++;
+    }
+    expect(world.finished).toBe(true);
+    expect(session.activeRunId).toBe(runId);
+
+    const stats = world.runStats;
+    const contract = world.contractState;
+    expect(stats.crystals).toBe(20);
+    expect(stats.coins).toBe(40);
+    expect(stats.distance).toBe(0);
+    expect(stats.aliveTime).toBeGreaterThan(175);
+    expect(stats.aliveTime).toBeLessThanOrEqual(180);
+    expect(stats.top5Reached).toBe(true);
+    expect(stats.kingReached).toBe(true);
+    expect(contract.completedCount).toBe(2);
+    expect(contract.awardedCoins).toBe(140);
+    expect(contract.awardedTrophies).toBe(5);
+    expect(contract.awardedXp).toBe(90);
+
+    const extras = buildRunProgressExtras(stats, contract, null);
+    expect(extras.xp).toBe(40);
+    expect(extras.distance).toBe(0);
+    expect(extras.timePlayed).toBe(stats.aliveTime);
+    expect(extras.top5Reached).toBe(true);
+    expect(extras.kingReached).toBe(true);
+    expect(extras.contracts).toBe(2);
+    expect(extras.contractCoins).toBe(140);
+    expect(extras.contractTrophies).toBe(5);
+    expect(extras.contractXp).toBe(90);
+
+    const result = world.result;
+    expect(result.rank).toBe(1);
+    const finished = session.finishRun({
+      mode: 'treasure',
+      score: result.score,
+      mass: result.mass,
+      campaignLevel: 0,
+      campaignComplete: false,
+      coinsEarned: 0,
+      rank: result.rank,
+      ...extras,
+    });
+    expect(finished).not.toBeNull();
+    if (finished === null) return;
+    expect(finished.xp).toBe(130);
+    expect(finished.pilotLevel).toBe(2);
+    expect(finished.trophies).toBe(15);
+    expect(finished.coins).toBe(40 + 140 + 25);
+    expect(finished.chests.common).toBe(0);
+    expect(finished.chests.golden).toBe(0);
+    expect(finished.stats.runs).toBe(1);
+    expect(finished.stats.crystals).toBe(20);
+    expect(finished.best.blitzScore).toBe(result.score);
+    expect(finished.lastRunId).toBe(runId);
+    expect(session.activeRunId).toBeNull();
+    expect(
+      session.finishRun({
+        mode: 'treasure',
+        score: result.score,
+        mass: result.mass,
+        campaignLevel: 0,
+        campaignComplete: false,
+        coinsEarned: 0,
+      }),
+    ).toBeNull();
+  });
+
+  it('Classic: смерть завершает забег, респавн начинает новый (прежнее поведение)', () => {
+    const session = makeSession();
+    const world = new World({
+      seed: 7072,
+      mode: 'classic',
+      botCount: 0,
+      lootTarget: 0,
+      arenaRadius: 60000,
+    });
+    const player = world.player;
+    player.baseSpeed = 0;
+    player.respawnAt(0, 0, 0, world.time);
+    player.invulnUntil = 1e9;
+    session.beginRun();
+    const firstRunId = session.activeRunId;
+    expect(firstRunId).not.toBeNull();
+
+    consumeCrystals(world, session, 20);
+    expect(world.runStats.crystals).toBe(20);
+    expect(world.contractState.completedCount).toBe(1);
+    player.snake.grow(100);
+    player.syncEvolution();
+    expect(player.level).toBe(3);
+    stepWorld(world, session, 0.6);
+    expect(world.runStats.aliveTime).toBeLessThan(30);
+    expect(world.leaderboard.playerRank).toBe(1);
+    const ownedInFirstRun = world.perks.ownedMask;
+    expect(ownedInFirstRun).not.toBe(0);
+    world.killActor(player);
+    expect(world.rankAtDeath).toBe(1);
+
+    const first = session.finishRun({
+      mode: 'classic',
+      score: player.score,
+      mass: player.mass,
+      campaignLevel: 0,
+      campaignComplete: false,
+      coinsEarned: 0,
+      rank: world.rankAtDeath,
+      ...buildRunProgressExtras(world.runStats, world.contractState, null),
+    });
+    expect(first).not.toBeNull();
+    if (first === null) return;
+    expect(first.xp).toBe(80);
+    expect(first.pilotLevel).toBe(1);
+    expect(first.coins).toBe(60);
+    expect(first.trophies).toBe(2);
+    expect(first.chests.common).toBe(0);
+    expect(first.stats.runs).toBe(1);
+    expect(first.stats.crystals).toBe(20);
+    expect(session.activeRunId).toBeNull();
+
+    let guard = 0;
+    while (!player.alive && guard < 200) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
+      world.step(0.05);
+      world.signals.drain((kind) => session.handleSignal(kind));
+      guard++;
+    }
+    expect(player.alive).toBe(true);
+    expect(world.contractState.completedCount).toBe(0);
+    expect(world.contractState.index).toBe(0);
+    expect(world.contractState.completedSerial).toBe(0);
+    expect(world.contractState.awardedCoins).toBe(0);
+    expect(world.contractState.awardedTrophies).toBe(0);
+    expect(world.contractState.awardedXp).toBe(0);
+    expect(world.runStats.crystals).toBe(0);
+    expect(world.runStats.coins).toBe(0);
+    expect(world.runStats.aliveTime).toBe(0);
+    expect(world.runStats.top5Reached).toBe(false);
+    expect(world.runStats.kingReached).toBe(false);
+    expect(world.perks.ownedMask).toBe(0);
+    expect(world.rankAtDeath).toBe(0);
+
+    world.loot.clear();
+    player.invulnUntil = 1e9;
+    const secondRunId = session.beginRun();
+    expect(secondRunId).not.toBeNull();
+    expect(secondRunId).not.toBe(firstRunId);
+    consumeCrystals(world, session, 20);
+    expect(world.runStats.crystals).toBe(20);
+    expect(world.contractState.completedCount).toBe(1);
+    expect(world.contractState.awardedCoins).toBe(60);
+    expect(world.contractState.awardedTrophies).toBe(2);
+    expect(world.contractState.awardedXp).toBe(40);
+    stepWorld(world, session, 0.6);
+    expect(world.leaderboard.playerRank).toBe(1);
+    world.killActor(player);
+    const second = session.finishRun({
+      mode: 'classic',
+      score: player.score,
+      mass: player.mass,
+      campaignLevel: 0,
+      campaignComplete: false,
+      coinsEarned: 0,
+      rank: world.rankAtDeath,
+      ...buildRunProgressExtras(world.runStats, world.contractState, null),
+    });
+    expect(second).not.toBeNull();
+    if (second === null) return;
+    expect(second.stats.runs).toBe(2);
+    expect(second.stats.crystals).toBe(40);
+    expect(second.xp).toBe(160);
+    expect(second.pilotLevel).toBe(2);
+    expect(second.coins).toBe(60 + 60 + 25);
+    expect(second.trophies).toBe(4);
+    expect(second.chests.common).toBe(0);
   });
 });

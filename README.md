@@ -16,7 +16,7 @@ Release Gate. В 1.0.1 исправлен шаг Android SDK облачной с
 репозитория: добавлена tag-политика `v*`), `android` — падение на
 `sdkmanager tools` (`Failed to find package 'tools'`). Локальные ворота этапа
 7Б (см. раздел ниже): `typecheck`, `build`, `verify:dist`, `test:run`
-(**92 файла, 782 теста**), `e2e` (**9 сценариев, 173 проверки**); стресс —
+(**92 файла, 793 теста**), `e2e` (**9 сценариев, 173 проверки**); стресс —
 20/20, `verify:workflow` — 78 проверок (исторические ворота 1.0.1 до 7А:
 70 файлов, 607 тестов; этап 7А — 85 файлов, 690 тестов, 171 проверка E2E).
 Локально APK
@@ -139,15 +139,21 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
   сбрасывается (разовый cache miss задокументирован); в `docs/SPEC.md:49`
   баннер событий исправлен на 3.5 с.
 
-Проверки 7Б: `typecheck` — успешно; `test:run` — **92 файла, 782 теста**
+Проверки 7Б: `typecheck` — успешно; `test:run` — **92 файла, 793 теста**
 (после `build`, включая dist-тесты), все passed, exit 0; `build` — успешно;
 `verify:dist` — успешно; `e2e` — **9/9 сценариев, 173 проверки**, exit 0;
 `e2e:stress` — 20/20, exit 0. Новые тесты: `tests/game/perks.test.ts` (19),
-`contracts.test.ts` (16), `progression.test.ts` (15), `companions.test.ts`
-(10), `tests/save/progression-save.test.ts` (15),
+`contracts.test.ts` (17), `progression.test.ts` (15), `companions.test.ts`
+(10), `tests/save/progression-save.test.ts` (19),
 `tests/save/save-v3-migration.test.ts` (7),
-`tests/ui/progression-ui.test.ts` (6), плюс тесты safe-area BOOST в
-`tests/render/banner-layout.test.ts` (+3). Существующие тесты 7А осмысленно
+`tests/ui/progression-ui.test.ts` (9), плюс тесты safe-area BOOST в
+`tests/render/banner-layout.test.ts` (+3) и +1 тест миграции в
+`tests/save/storage.test.ts`. Закрытие ревью 7Б добавило 11 тестов:
++2 к `tests/game/leaderboard.test.ts` (ранг на момент смерти),
++1 к `tests/game/campaign.test.ts` (сброс на переходе victory → уровень),
++4 к `tests/save/progression-save.test.ts` (учёт Кампании и Blitz),
++3 к `tests/ui/progression-ui.test.ts` (кэш HUD, серии контрактов),
++1 к `tests/game/contracts.test.ts` (сброс трекера). Существующие тесты 7А осмысленно
 обновлены под v3 и выбор перков (без ослабления проверок).
 
 ## Обзор игры и возможностей
@@ -254,7 +260,7 @@ npm run verify:dist  # проверка артефактов и лимитов d
 | `npm test` | Vitest в watch-режиме |
 | `npm run test:run` | однократный прогон unit-тестов (без `dist/` dist-тесты пропускаются) |
 | `npm run bench` | бенчмарки ядра и `world.step` (`vitest bench --run`) |
-| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 171 проверка; отчёты `reports/stage5c/`, `reports/stage6b/` |
+| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 173 проверки; отчёты `reports/stage5c/`, `reports/stage6b/` |
 | `npm run e2e:stress` | стресс CPU 4x + 16 акторов + 700 лута + босс/эффекты; 20/20; отчёты `reports/stage5c2/` |
 | `npm run verify:dist` | проверка `dist/`: `index.html`, JS, CSS, WebP < 120 КБ, иконки, нет `emblem-source`/`art-source`/`release`, файлы ≤ 1.5 МБ; при наличии проверяется `android/app/src/main/assets/public` |
 | `npm run verify:workflow` | статическая проверка `.github/workflows/release.yml` (YAML, триггеры, permissions, jobs, шаги, секреты, `.gitignore`) |
@@ -481,11 +487,14 @@ snake-arena/
 
 ## Тесты и Release Gate
 
-- **Unit-тесты:** **92 файла, 782 теста** (`npm run test:run` — 782 passed,
+- **Unit-тесты:** **92 файла, 793 теста** (`npm run test:run` — 793 passed,
   exit 0; после `npm run build` выполняются и dist-тесты; без `dist/` они
-  пропускаются). Новые в 7Б: 19 тестов перков, 16 контрактов, 15 прогрессии,
-  10 спутников, 15 сохранений прогрессии, 7 миграций v3, 6 UI прогресса,
-  3 теста safe-area BOOST и +1 тест миграции в storage.test.ts (+92 к 690). Включая 35 тестов 4Б, 40 — 4C1, 59 — 4C2, 21 — 5А,
+  пропускаются). Новые в 7Б (+103 к 690): 19 тестов перков, 17 контрактов,
+  15 прогрессии, 10 спутников, 19 сохранений прогрессии, 7 миграций v3,
+  9 UI прогресса, 3 теста safe-area BOOST, +1 тест миграции в storage.test.ts,
+  а также 11 тестов закрытия ревью 7Б: 2 — ранг смерти World, 1 — сброс на
+  переходе Кампании, 4 — учёт Кампании и Blitz, 3 — кэш HUD и серии контрактов,
+  1 — сброс трекера контрактов. Включая 35 тестов 4Б, 40 — 4C1, 59 — 4C2, 21 — 5А,
   32 — 5Б, 77 тестов OTA/6Б (`tests/updater/*`), 9 тестов раскладки баннера
   `tests/render/banner-layout.test.ts`, защиту модалок в
   `tests/ui/pause-state.test.ts` (8) и 2 теста `tests/ui/campaign-defeat.test.ts`,
