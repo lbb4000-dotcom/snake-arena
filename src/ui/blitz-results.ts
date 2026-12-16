@@ -29,10 +29,17 @@ export interface BlitzResultsData {
   readonly bestScore: number;
   readonly newRecord: boolean;
   readonly standings: readonly BlitzStandingRow[];
+  /** Этап 7В: итоги Арены — макс. уровень, контракты, монеты, +XP и Δ Кубков. */
+  readonly maxLevel: number;
+  readonly contracts: number;
+  readonly coins: number;
+  readonly xp: number;
+  readonly trophyDelta: number;
 }
 
 export interface BlitzResultsCallbacks {
   onRestart(): void;
+  onGoGarage(): void;
   onGoMenu(): void;
   onUiClick(): void;
 }
@@ -58,6 +65,8 @@ export class BlitzResultsOverlay {
   private readonly chestsPoints: HTMLElement;
   private readonly lootPoints: HTMLElement;
   private readonly boardRows: HTMLElement;
+  private readonly summaryRows: HTMLElement[] = [];
+  private readonly summaryValues: Partial<Record<string, HTMLElement>> = {};
   private readonly buttons: HTMLButtonElement[] = [];
   private readonly rows: HTMLElement[] = [];
   private openValue = false;
@@ -98,6 +107,33 @@ export class BlitzResultsOverlay {
     recordBadge.textContent = 'НОВЫЙ РЕКОРД!';
     recordBadge.hidden = true;
     scoreBlock.append(scoreLabel, scoreValue, recordBadge);
+
+    // Этап 7В: сводка Арены (уровень, контракты, монеты, XP, Кубки).
+    const summaryDefs: readonly { key: string; label: string }[] = [
+      { key: 'maxLevel', label: 'Макс. уровень' },
+      { key: 'contracts', label: 'Контракты' },
+      { key: 'coins', label: 'Монеты' },
+      { key: 'xp', label: 'Опыт Пилота' },
+      { key: 'trophies', label: 'Кубки' },
+    ];
+    const summary = document.createElement('section');
+    summary.className = 'blitz-results-summary';
+    for (let i = 0; i < summaryDefs.length; i++) {
+      const def = summaryDefs[i] as (typeof summaryDefs)[number];
+      const row = document.createElement('div');
+      row.className = 'blitz-summary-row';
+      row.dataset.summary = def.key;
+      const label = document.createElement('span');
+      label.className = 'blitz-summary-label';
+      label.textContent = def.label;
+      const value = document.createElement('strong');
+      value.className = 'blitz-summary-value';
+      value.textContent = '—';
+      row.append(label, value);
+      summary.append(row);
+      this.summaryRows.push(row);
+      this.summaryValues[def.key] = value;
+    }
 
     const stats = document.createElement('section');
     stats.className = 'blitz-results-stats';
@@ -143,10 +179,11 @@ export class BlitzResultsOverlay {
     const actions = document.createElement('div');
     actions.className = 'blitz-results-actions';
     const restartButton = this.createButton('Играть снова', 'restart', 'blitz-results-button-primary');
+    const garageButton = this.createButton('В Гараж', 'garage', 'blitz-results-button-garage');
     const menuButton = this.createButton('В меню', 'menu', '');
-    actions.append(restartButton, menuButton);
+    actions.append(restartButton, garageButton, menuButton);
 
-    panel.append(header, scoreBlock, stats, meta, board, actions);
+    panel.append(header, scoreBlock, summary, stats, meta, board, actions);
     overlay.append(panel);
     host.append(overlay);
 
@@ -182,6 +219,17 @@ export class BlitzResultsOverlay {
     this.chestsCount.textContent = `${formatNumber(data.chests)} ×`;
     this.chestsPoints.textContent = `+${formatNumber(data.chestScore)} очков`;
     this.lootPoints.textContent = `+${formatNumber(data.lootScore)} очков`;
+    const setSummary = (key: string, text: string): void => {
+      const el = this.summaryValues[key];
+      if (el !== undefined) el.textContent = text;
+    };
+    const maxLevel = Number.isFinite(data.maxLevel) && data.maxLevel > 0 ? Math.round(data.maxLevel) : 1;
+    setSummary('maxLevel', `Ур. ${maxLevel}`);
+    setSummary('contracts', `${Math.max(0, Math.round(data.contracts))}`);
+    setSummary('coins', `+${formatNumber(data.coins)}`);
+    setSummary('xp', `+${formatNumber(data.xp)} XP`);
+    const delta = Number.isFinite(data.trophyDelta) ? Math.round(data.trophyDelta) : 0;
+    setSummary('trophies', `${delta >= 0 ? '+' : ''}${delta}`);
     this.fillStandings(data.standings);
   }
 
@@ -276,6 +324,7 @@ export class BlitzResultsOverlay {
     if (action === undefined) return;
     this.callbacks.onUiClick();
     if (action === 'restart') this.callbacks.onRestart();
+    else if (action === 'garage') this.callbacks.onGoGarage();
     else if (action === 'menu') this.callbacks.onGoMenu();
   };
 }

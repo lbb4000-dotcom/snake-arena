@@ -11,6 +11,8 @@ export interface PauseCallbacks {
   onGoMenu(): void;
   onOpenSettings(): void;
   onOpenGarage(): void;
+  /** Этап 7В: памятка «? Как играть» (необязательный колбэк для старых тестов). */
+  onOpenHelp?(): void;
   onSetControlMode(mode: ControlMode): void;
   onSetShowFps(showFps: boolean): void;
   onUiClick(): void;
@@ -64,7 +66,8 @@ export class PauseOverlay {
     const menuButton = this.createAction('В меню', 'menu', '');
     const settingsButton = this.createAction('Настройки', 'settings', '');
     const garageButton = this.createAction('Гараж', 'garage', '');
-    actions.append(resumeButton, restartButton, menuButton, settingsButton, garageButton);
+    const helpButton = this.createAction('? Как играть', 'help', 'pause-help-button');
+    actions.append(resumeButton, restartButton, menuButton, settingsButton, garageButton, helpButton);
     actions.addEventListener('click', this.onActionClick);
 
     const controlSection = document.createElement('section');
@@ -191,6 +194,9 @@ export class PauseOverlay {
         break;
       case 'garage':
         this.callbacks.onOpenGarage();
+        break;
+      case 'help':
+        if (this.callbacks.onOpenHelp !== undefined) this.callbacks.onOpenHelp();
         break;
       default:
         break;

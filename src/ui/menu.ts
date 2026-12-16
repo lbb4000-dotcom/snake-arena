@@ -11,6 +11,7 @@ import { isSkinUnlocked } from '../save/skins';
 import { FOOD_SET_IDS } from '../save/schema';
 import type { FoodSetId, SaveData } from '../save/schema';
 import { creatorStats } from '../save/progress';
+import { menuHeaderSummary } from '../save/progression';
 import { totalStars, TOTAL_MAX_STARS } from '../game/progression';
 import { APP_VERSION } from '../version';
 import {
@@ -23,6 +24,7 @@ import { MenuState, isMenuTabId } from './menu-state';
 import type { MenuTabId } from './menu-state';
 import { UpdatesSlot } from './updates';
 import type { UpdatesController } from './updates';
+import type { HeaderInfoSection } from './header-info';
 
 export type MenuGameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -33,9 +35,15 @@ export interface MenuCallbacks {
   onSelectSkin(id: string): void;
   onSelectFood(food: FoodSetId): void;
   onOpenProgress(): void;
+  /** Этап 7В: кликабельная шапка — подробное окно раздела. */
+  onOpenHeaderInfo?(section: HeaderInfoSection): void;
+  /** Этап 7В: памятка «? Как играть». */
+  onOpenHelp?(): void;
   updates: UpdatesController;
   onUiClick(): void;
 }
+
+const HEADER_SECTIONS: readonly HeaderInfoSection[] = ['rank', 'pilot', 'stars', 'coins'];
 
 const FOOD_LABELS: Readonly<Record<FoodSetId, string>> = {
   crystals: 'Кристаллы',
@@ -103,6 +111,8 @@ export class MenuOverlay {
   private readonly creatorCampaignFill: HTMLElement;
   private readonly updates: UpdatesSlot;
   private readonly gameModes: HTMLDivElement;
+  private readonly headerButtons: Partial<Record<HeaderInfoSection, HTMLButtonElement>> = {};
+  private readonly headerValues: Partial<Record<HeaderInfoSection, HTMLElement>> = {};
   private data: SaveData = createDefaultSave();
 
   constructor(host: HTMLElement, callbacks: MenuCallbacks) {
@@ -138,14 +148,38 @@ export class MenuOverlay {
     brandText.append(brandTitle, brandSubtitle);
     brand.append(emblem, brandText);
 
-    const coins = document.createElement('div');
-    coins.className = 'menu-coins';
-    const coinsLabel = document.createElement('span');
-    coinsLabel.textContent = 'Монеты';
-    const coinsValue = document.createElement('strong');
-    coinsValue.textContent = '0';
-    coins.append(coinsLabel, coinsValue);
-    header.append(brand, coins);
+    const headerStats = document.createElement('div');
+    headerStats.className = 'menu-header-stats';
+    const statDefs: readonly { id: HeaderInfoSection; label: string; initial: string }[] = [
+      { id: 'rank', label: 'Звание', initial: 'Юный Пилот · 0' },
+      { id: 'pilot', label: 'Пилот', initial: 'Ур. 1/50' },
+      { id: 'stars', label: 'Звёзды', initial: '0/18 ★' },
+      { id: 'coins', label: 'Монеты', initial: '0' },
+    ];
+    let coinsValue: HTMLElement | null = null;
+    for (let i = 0; i < statDefs.length; i++) {
+      const def = statDefs[i] as (typeof statDefs)[number];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = def.id === 'coins' ? 'menu-header-stat menu-coins' : 'menu-header-stat';
+      button.dataset.headerStat = def.id;
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-label', `${def.label}: подробности`);
+      const label = document.createElement('span');
+      label.className = 'menu-header-stat-label';
+      label.textContent = def.label;
+      const value = document.createElement('strong');
+      value.className = 'menu-header-stat-value';
+      value.textContent = def.initial;
+      button.append(label, value);
+      button.addEventListener('click', () => this.onHeaderStatClick(def.id));
+      this.headerButtons[def.id] = button;
+      this.headerValues[def.id] = value;
+      if (def.id === 'coins') coinsValue = value;
+      headerStats.append(button);
+    }
+    header.append(brand, headerStats);
 
     const tabs = document.createElement('nav');
     tabs.className = 'menu-tabs';
@@ -287,7 +321,18 @@ export class MenuOverlay {
     progressButton.textContent = 'Звания, Пилот и Звёзды';
     progressButton.addEventListener('click', this.onOpenProgressClick);
 
-    gameSection.append(gameTitle, modes, compact, progressButton);
+    const helpButton = document.createElement('button');
+    helpButton.type = 'button';
+    helpButton.className = 'menu-secondary-button menu-help-button';
+    helpButton.dataset.menuAction = 'open-help';
+    helpButton.textContent = '? Как играть';
+    helpButton.addEventListener('click', this.onOpenHelpClick);
+
+    const menuTools = document.createElement('div');
+    menuTools.className = 'menu-tools';
+    menuTools.append(progressButton, helpButton);
+
+    gameSection.append(gameTitle, modes, compact, menuTools);
 
     // --- Вкладка «Создатель проекта» ---
     const creatorSection = makePanel('menu-section-creator');
@@ -418,7 +463,7 @@ export class MenuOverlay {
 
     this.overlay = overlay;
     this.panel = panel;
-    this.coinsValue = coinsValue;
+    this.coinsValue = coinsValue ?? document.createElement('strong');
     this.syncTab();
   }
 
@@ -433,6 +478,7 @@ export class MenuOverlay {
   setData(data: SaveData): void {
     this.data = data;
     this.coinsValue.textContent = String(data.coins);
+    this.syncHeader(data);
     const stats = creatorStats(data);
     const values: readonly string[] = [
       String(stats.coins),
@@ -468,6 +514,28 @@ export class MenuOverlay {
     this.coinsValue.textContent = String(coins);
     const coinsTile = this.creatorValueEls[0];
     if (coinsTile !== undefined) coinsTile.textContent = String(coins);
+  }
+
+  /** Состояние aria-expanded для кнопок кликабельной шапки. */
+  setHeaderExpanded(section: HeaderInfoSection | null): void {
+    for (let i = 0; i < HEADER_SECTIONS.length; i++) {
+      const id = HEADER_SECTIONS[i] as HeaderInfoSection;
+      const button = this.headerButtons[id];
+      if (button === undefined) continue;
+      button.setAttribute('aria-expanded', id === section ? 'true' : 'false');
+    }
+  }
+
+  private syncHeader(data: SaveData): void {
+    const summary = menuHeaderSummary(data);
+    const rank = this.headerValues.rank;
+    if (rank !== undefined) rank.textContent = `${summary.rankTitle} · ${summary.trophies}`;
+    const pilot = this.headerValues.pilot;
+    if (pilot !== undefined) pilot.textContent = `Ур. ${summary.pilotLevel}/50`;
+    const stars = this.headerValues.stars;
+    if (stars !== undefined) stars.textContent = `${summary.stars}/${summary.maxStars} ★`;
+    const coins = this.headerValues.coins;
+    if (coins !== undefined) coins.textContent = String(summary.coins);
   }
 
   open(tab?: MenuTabId): void {
@@ -563,6 +631,16 @@ export class MenuOverlay {
     this.callbacks.onUiClick();
     this.callbacks.onOpenProgress();
   };
+
+  private readonly onOpenHelpClick = (): void => {
+    this.callbacks.onUiClick();
+    if (this.callbacks.onOpenHelp !== undefined) this.callbacks.onOpenHelp();
+  };
+
+  private onHeaderStatClick(section: HeaderInfoSection): void {
+    this.callbacks.onUiClick();
+    if (this.callbacks.onOpenHeaderInfo !== undefined) this.callbacks.onOpenHeaderInfo(section);
+  }
 
   private readonly onSkinChange = (): void => {
     this.callbacks.onUiClick();

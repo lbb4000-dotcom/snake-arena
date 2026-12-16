@@ -2984,3 +2984,836 @@ body {
     min-height: 68px;
   }
 }
+
+/* ===== Этап 7В: кликабельная шапка, «Как играть», экипировка, сундуки, итоги ===== */
+.menu-header {
+  flex-wrap: wrap;
+}
+
+.menu-header-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.menu-header-stat {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 40px;
+  padding: 5px 10px;
+  border: 1px solid rgba(53, 216, 255, 0.34);
+  border-radius: 12px;
+  background: rgba(9, 20, 38, 0.72);
+  color: #cfe9f7;
+  font: 600 9.5px/1.1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.menu-header-stat strong {
+  font: 800 12px/1.15 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #eafcff;
+  white-space: nowrap;
+}
+
+.menu-header-stat:hover,
+.menu-header-stat:focus-visible {
+  border-color: #35d8ff;
+  box-shadow: 0 0 12px rgba(53, 216, 255, 0.3);
+  outline: none;
+}
+
+.menu-header-stat[aria-expanded='true'] {
+  border-color: #ffe58a;
+}
+
+.menu-header-stat.menu-coins {
+  margin-left: 0;
+  border-color: rgba(255, 213, 94, 0.45);
+  background: rgba(255, 213, 94, 0.08);
+  color: #ffe58a;
+}
+
+.menu-header-stat.menu-coins strong {
+  color: #ffe58a;
+}
+
+.menu-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.menu-help-button {
+  width: 100%;
+}
+
+@media (max-width: 520px) {
+  .menu-header-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .menu-header-stat {
+    min-height: 44px;
+  }
+}
+
+/* Подробные окна шапки */
+.header-info-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+  background: rgba(2, 5, 13, 0.8);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  touch-action: manipulation;
+}
+
+.header-info-overlay[hidden] {
+  display: none;
+}
+
+.header-info-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 100%;
+  border: 1px solid rgba(53, 216, 255, 0.4);
+  border-radius: 18px;
+  background:
+    radial-gradient(720px 320px at 12% -10%, rgba(53, 216, 255, 0.16), transparent 62%),
+    linear-gradient(158deg, #071228 0%, #050816 58%, #04070f 100%);
+  box-shadow: 0 0 54px rgba(53, 216, 255, 0.22);
+  color: #e6f7ff;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.header-info-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(53, 216, 255, 0.18);
+}
+
+.header-info-title {
+  margin: 0;
+  font: 800 16px/1.1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.1em;
+  color: #9fe7ff;
+  text-transform: uppercase;
+}
+
+.header-info-close,
+.howto-close,
+.chest-reveal-close {
+  flex: 0 0 auto;
+  min-height: 40px;
+  border: 1px solid rgba(53, 216, 255, 0.4);
+  border-radius: 10px;
+  background: rgba(4, 10, 22, 0.7);
+  color: #9fe7ff;
+  font: 700 13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.header-info-close,
+.howto-close {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.header-info-close:hover,
+.header-info-close:focus-visible,
+.howto-close:hover,
+.howto-close:focus-visible {
+  border-color: #ff9a8a;
+  color: #ff9a8a;
+  outline: none;
+}
+
+.header-info-body {
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  color: #cfe9f7;
+}
+
+.header-info-body h3 {
+  margin: 6px 0 0;
+  font: 700 11.5px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7fd4ff;
+}
+
+.header-info-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(8, 18, 40, 0.85);
+  border: 1px solid rgba(70, 190, 255, 0.22);
+}
+
+.header-info-summary strong {
+  font-size: 17px;
+  color: #ffe58a;
+}
+
+.header-info-bar {
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.header-info-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #35d8ff, #ffe58a);
+}
+
+.header-ranks,
+.header-road,
+.header-star-levels,
+.header-star-chests,
+.header-info-chest-prices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.header-rank-row,
+.header-road-row,
+.header-star-level,
+.header-star-chest,
+.header-info-chest-price,
+.header-info-pity,
+.header-info-chests span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(8, 16, 36, 0.8);
+  border: 1px solid rgba(70, 190, 255, 0.16);
+  font-size: 11.5px;
+}
+
+.header-road-row,
+.header-star-chest {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.header-rank-row.is-current {
+  border-color: #ffe58a;
+  color: #ffe58a;
+}
+
+.header-rank-row.is-reached {
+  color: #9fe7ff;
+}
+
+.header-road-row.is-claimed,
+.header-star-chest.is-claimed {
+  opacity: 0.72;
+  border-color: rgba(79, 224, 192, 0.4);
+}
+
+.header-road-state,
+.header-star-state,
+.header-info-pity {
+  color: #9fc7dd;
+  font-size: 11px;
+}
+
+.header-info-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.35;
+}
+
+.header-info-chests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* «? Как играть» */
+.howto-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+  background: rgba(2, 5, 13, 0.84);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  touch-action: manipulation;
+}
+
+.howto-overlay[hidden] {
+  display: none;
+}
+
+.howto-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: 100%;
+  border: 1px solid rgba(53, 216, 255, 0.42);
+  border-radius: 18px;
+  background:
+    radial-gradient(760px 340px at 14% -10%, rgba(53, 216, 255, 0.16), transparent 64%),
+    linear-gradient(158deg, #071228 0%, #050816 58%, #04070f 100%);
+  box-shadow: 0 0 54px rgba(53, 216, 255, 0.22);
+  color: #e6f7ff;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.howto-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(53, 216, 255, 0.18);
+}
+
+.howto-title {
+  margin: 0;
+  font: 800 17px/1.1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.12em;
+  color: #9fe7ff;
+}
+
+.howto-body {
+  padding: 12px 14px 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.howto-block {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(8, 16, 36, 0.82);
+  border: 1px solid rgba(70, 190, 255, 0.18);
+}
+
+.howto-block-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 229, 138, 0.45);
+  background: rgba(255, 229, 138, 0.1);
+  color: #ffe58a;
+  font: 800 17px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.howto-block-content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.howto-block-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #dff6ff;
+}
+
+.howto-block-line {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #b9dcee;
+}
+
+/* Экран открытия сундука */
+.chest-reveal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
+  background:
+    radial-gradient(520px 360px at 50% 30%, rgba(255, 200, 61, 0.24), transparent 64%),
+    rgba(2, 5, 13, 0.88);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  touch-action: manipulation;
+}
+
+.chest-reveal-overlay[hidden] {
+  display: none;
+}
+
+.chest-reveal-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(380px, 100%);
+  padding: 22px 18px 18px;
+  border: 2px solid var(--rarity-color, #35d8ff);
+  border-radius: 20px;
+  background: linear-gradient(165deg, #0a1730 0%, #050816 64%, #04070f 100%);
+  box-shadow: 0 0 46px color-mix(in srgb, var(--rarity-color, #35d8ff) 55%, transparent);
+  color: #e6f7ff;
+  text-align: center;
+  overflow: hidden;
+  animation: chest-reveal-pop 0.28s ease-out;
+}
+
+.chest-reveal-rays {
+  position: absolute;
+  inset: -40%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--rarity-color, #35d8ff) 26%, transparent) 0deg 12deg,
+    transparent 12deg 24deg
+  );
+  opacity: 0.55;
+  animation: chest-reveal-spin 14s linear infinite;
+  pointer-events: none;
+}
+
+.chest-reveal-panel > :not(.chest-reveal-rays) {
+  position: relative;
+  z-index: 1;
+}
+
+.chest-reveal-title {
+  margin: 0;
+  font: 800 16px/1.15 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.12em;
+  color: #ffe58a;
+}
+
+.chest-reveal-rarity {
+  font: 800 13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--rarity-color, #35d8ff);
+}
+
+.chest-reveal-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 92px;
+  height: 92px;
+  margin: 6px 0;
+  border-radius: 24px;
+  border: 2px solid var(--rarity-color, #35d8ff);
+  background: rgba(5, 10, 24, 0.85);
+  color: var(--rarity-color, #35d8ff);
+  font: 800 46px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  box-shadow: 0 0 28px color-mix(in srgb, var(--rarity-color, #35d8ff) 45%, transparent);
+}
+
+.chest-reveal-item {
+  font-size: 19px;
+  font-weight: 800;
+  color: #f4fcff;
+}
+
+.chest-reveal-slot,
+.chest-reveal-stats,
+.chest-reveal-pity {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #9fc7dd;
+}
+
+.chest-reveal-guaranteed {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #ffe58a;
+  background: rgba(255, 229, 138, 0.14);
+  color: #ffe58a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.chest-reveal-companion {
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(79, 224, 192, 0.55);
+  background: rgba(79, 224, 192, 0.12);
+  color: #bffef0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.chest-reveal-close {
+  margin-top: 8px;
+  min-width: 160px;
+  min-height: 46px;
+  padding: 10px 20px;
+  border-color: var(--rarity-color, #35d8ff);
+  background: linear-gradient(135deg, rgba(53, 216, 255, 0.22), rgba(255, 229, 138, 0.16));
+  color: #f4fcff;
+  font-size: 14px;
+}
+
+@keyframes chest-reveal-pop {
+  from { opacity: 0; transform: scale(0.9) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes chest-reveal-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chest-reveal-panel,
+  .chest-reveal-rays {
+    animation: none;
+  }
+}
+
+/* Гараж 7В: секции экипировки, сундуков и витрины */
+.garage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.garage-equipment-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.garage-equip-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 9px 11px;
+  border: 1px solid rgba(53, 216, 255, 0.2);
+  border-radius: 12px;
+  background: rgba(9, 20, 38, 0.62);
+  font-size: 11.5px;
+  color: #cfe9f7;
+}
+
+.garage-equip-slot strong {
+  color: #9fe7ff;
+}
+
+.garage-equip-slot.is-filled {
+  border-color: rgba(255, 229, 138, 0.45);
+}
+
+.garage-equip-slot-value {
+  flex: 1 1 150px;
+  min-width: 0;
+  color: #dff6ff;
+}
+
+.garage-inventory {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.garage-inventory-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(8, 16, 36, 0.7);
+  color: #9fc7dd;
+  font-size: 12px;
+}
+
+.garage-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 10px;
+  padding: 10px 11px;
+  border: 1px solid color-mix(in srgb, var(--item-rarity, #35d8ff) 55%, transparent);
+  border-radius: 12px;
+  background: rgba(9, 20, 38, 0.68);
+}
+
+.garage-item.is-equipped {
+  box-shadow: inset 0 0 0 1px #ffe58a;
+}
+
+.garage-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--item-rarity, #35d8ff);
+  background: rgba(5, 10, 24, 0.8);
+  color: var(--item-accent, #35d8ff);
+  font: 800 20px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.garage-item-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.garage-item-name {
+  font-size: 12.5px;
+  color: #eafcff;
+}
+
+.garage-item-meta,
+.garage-item-stats {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: #9fc7dd;
+}
+
+.garage-item-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.garage-item-actions .garage-button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 8px 10px;
+  font-size: 11px;
+}
+
+.garage-chests {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.garage-chest {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(53, 216, 255, 0.35);
+  background: rgba(9, 20, 38, 0.7);
+}
+
+.garage-chest-golden {
+  border-color: rgba(255, 200, 61, 0.55);
+  background: linear-gradient(160deg, rgba(255, 200, 61, 0.12), rgba(9, 20, 38, 0.7));
+}
+
+.garage-chest-title {
+  font-size: 13px;
+  color: #ffe58a;
+}
+
+.garage-chest-common .garage-chest-title {
+  color: #9fe7ff;
+}
+
+.garage-chest-price {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff3b0;
+}
+
+.garage-chest-odds,
+.garage-chest-tokens {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #9fc7dd;
+}
+
+.garage-chest .garage-button {
+  min-height: 42px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+
+.garage-chest-pity {
+  display: block;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 200, 61, 0.35);
+  background: rgba(255, 200, 61, 0.08);
+  color: #ffe58a;
+  font-size: 11.5px;
+}
+
+.garage-showcase {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.relic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 200, 61, 0.45);
+  background: linear-gradient(160deg, rgba(255, 200, 61, 0.1), rgba(9, 20, 38, 0.7));
+  font-size: 11px;
+  color: #cfe9f7;
+}
+
+.relic-card.is-owned {
+  border-color: #ffe58a;
+  box-shadow: 0 0 16px rgba(255, 200, 61, 0.25);
+}
+
+.relic-card-icon {
+  font-size: 20px;
+  color: #ffe58a;
+}
+
+.relic-card-title {
+  font-size: 13px;
+  color: #fff3b0;
+}
+
+.relic-card-rarity {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffc83d;
+}
+
+.relic-card-effect,
+.relic-card-path {
+  line-height: 1.35;
+  color: #b9dcee;
+}
+
+.relic-card-path {
+  color: #9fe7ff;
+}
+
+.relic-card-state {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 229, 138, 0.45);
+  color: #ffe58a;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 520px) {
+  .garage-equipment-slots,
+  .garage-chests {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Итоги Арены 7В */
+.blitz-results-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.blitz-summary-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(53, 216, 255, 0.22);
+  background: rgba(8, 18, 40, 0.8);
+  text-align: center;
+}
+
+.blitz-summary-label {
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #7fd4ff;
+}
+
+.blitz-summary-value {
+  font-size: 12px;
+  color: #ffe58a;
+}
+
+@media (max-width: 380px) {
+  .blitz-results-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px), (max-height: 500px) {
+  .header-info-close,
+  .howto-close,
+  .chest-reveal-close,
+  .menu-header-stat,
+  .garage-item-actions .garage-button,
+  .garage-chest .garage-button {
+    min-height: 44px;
+  }
+  .header-info-close,
+  .howto-close {
+    width: 44px;
+    height: 44px;
+  }
+}

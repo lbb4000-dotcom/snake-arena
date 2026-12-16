@@ -108,6 +108,11 @@ function makeData(): BlitzResultsData {
     timePlayed: 180,
     bestScore: 1200,
     newRecord: false,
+    maxLevel: 4,
+    contracts: 2,
+    coins: 137,
+    xp: 86,
+    trophyDelta: -10,
     standings: [
       { id: 3, isPlayer: false, score: 1500, mass: 500, kills: 3, chests: 0, rank: 1 },
       { id: 0, isPlayer: true, score: 1000, mass: 320, kills: 2, chests: 1, rank: 2 },
@@ -128,6 +133,7 @@ describe('BlitzResultsOverlay: итоги и таблица лидеров', () 
     const calls: string[] = [];
     const overlay = new BlitzResultsOverlay(host.asHTMLElement(), {
       onRestart: () => calls.push('restart'),
+      onGoGarage: () => calls.push('garage'),
       onGoMenu: () => calls.push('menu'),
       onUiClick: () => calls.push('ui'),
     });
@@ -152,11 +158,32 @@ describe('BlitzResultsOverlay: итоги и таблица лидеров', () 
     expect(restart).toBeDefined();
     restart?.emit('click', {});
     expect(calls).toEqual(['ui', 'restart']);
+    const garage = findAllByClass(overlayEl, 'blitz-results-button').find(
+      (el) => el.dataset.action === 'garage',
+    );
+    expect(garage).toBeDefined();
+    expect(garage?.textContent).toBe('В Гараж');
+    garage?.emit('click', {});
+    expect(calls).toEqual(['ui', 'restart', 'ui', 'garage']);
     const menu = findAllByClass(overlayEl, 'blitz-results-button').find(
       (el) => el.dataset.action === 'menu',
     );
     menu?.emit('click', {});
-    expect(calls).toEqual(['ui', 'restart', 'ui', 'menu']);
+    expect(calls).toEqual(['ui', 'restart', 'ui', 'garage', 'ui', 'menu']);
+    const summaryRows = findAllByClass(overlayEl, 'blitz-summary-row');
+    const summary = Object.fromEntries(
+      summaryRows.map((row) => [
+        row.dataset.summary,
+        row.children.find((child) => child.className.includes('blitz-summary-value'))?.textContent,
+      ]),
+    );
+    expect(summary).toEqual({
+      maxLevel: 'Ур. 4',
+      contracts: '2',
+      coins: '+137',
+      xp: '+86 XP',
+      trophies: '-10',
+    });
     overlay.close();
     expect(overlay.isOpen).toBe(false);
     expect(overlayEl.hidden).toBe(true);

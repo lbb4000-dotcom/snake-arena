@@ -19,6 +19,24 @@ import { createDefaultSave } from '../save/defaults';
 import { ARTEM_SKIN_ID, DEFAULT_SKIN_ID } from '../game/skins';
 import { COMPANION_DEFINITIONS } from '../game/companions';
 import type { CompanionDefinition } from '../game/companions';
+import {
+  CHEST_KINDS,
+  CHEST_PRICES,
+  CHEST_PITY_LIMIT,
+  EQUIPMENT_ITEMS,
+  EQUIPMENT_RARITIES,
+  RARITY_COLORS,
+  RARITY_TITLES,
+  SLOT_TITLES,
+  equipmentStatSummary,
+  isEquipmentSlot,
+  itemUpgradeCost,
+  parseEquipmentKey,
+  relicKey,
+} from '../game/equipment';
+import type { ChestKind, EquipmentSlot } from '../game/equipment';
+import type { ChestOpenResult } from '../save/equipment';
+import { ChestRevealOverlay } from './chest-reveal';
 import type { FoodSetId, SaveData } from '../save/schema';
 
 export interface GarageCallbacks {
@@ -27,6 +45,13 @@ export interface GarageCallbacks {
   onSelectSkin(id: string): void;
   onSelectFood(food: FoodSetId): void;
   onSelectCompanion(id: string): void;
+  /** Этап 7В: экипировка, прокачка, слияние и сундуки. */
+  onEquipItem(key: string): void;
+  onUnequipSlot(slot: EquipmentSlot): void;
+  onUpgradeItem(key: string): void;
+  onMergeItems(key: string): void;
+  onBuyChest(kind: ChestKind): void;
+  onOpenChestToken(kind: ChestKind): void;
   onOpen(): void;
   onClose(): void;
 }
@@ -43,6 +68,8 @@ const FOOD_LABELS: Readonly<Record<FoodSetId, string>> = {
 };
 
 const FOOD_ORDER: readonly FoodSetId[] = ['crystals', 'neon', 'fruits'];
+
+const EQUIPMENT_SLOT_ORDER: readonly EquipmentSlot[] = ['weapon', 'armor', 'tail', 'core'];
 
 /** Демонстрационное сохранение для скриншота `?ui=garage` (не пишется в localStorage). */
 export function createGarageShowcaseSave(): SaveData {
@@ -74,6 +101,13 @@ export class GarageOverlay {
   private readonly foodRow: HTMLDivElement;
   private readonly companionsGrid: HTMLDivElement;
   private readonly companionsTitle: HTMLElement;
+  private readonly equipmentSection: HTMLElement;
+  private readonly equipmentSlots: HTMLDivElement;
+  private readonly equipmentBody: HTMLDivElement;
+  private readonly chestsGrid: HTMLDivElement;
+  private readonly chestPityLabel: HTMLElement;
+  private readonly showcaseGrid: HTMLDivElement;
+  private readonly chestReveal: ChestRevealOverlay;
   private readonly closeButton: HTMLButtonElement;
   private data: SaveData = createDefaultSave();
   private openValue = false;
@@ -146,7 +180,46 @@ export class GarageOverlay {
     companionsGrid.className = 'garage-companions';
     companionsSection.append(companionsTitle, companionsGrid);
 
-    body.append(upgradesSection, skinsSection, foodSection, companionsSection);
+    // --- Этап 7В: экипировка ---
+    const equipmentSection = document.createElement('section');
+    equipmentSection.className = 'garage-section garage-section-equipment';
+    const equipmentTitle = document.createElement('h3');
+    equipmentTitle.textContent = 'Экипировка · 4 слота × 12 предметов × 4 редкости';
+    const equipmentSlots = document.createElement('div');
+    equipmentSlots.className = 'garage-equipment-slots';
+    const equipmentBody = document.createElement('div');
+    equipmentBody.className = 'garage-inventory';
+    equipmentSection.append(equipmentTitle, equipmentSlots, equipmentBody);
+
+    // --- Этап 7В: Квантовые сундуки ---
+    const chestsSection = document.createElement('section');
+    chestsSection.className = 'garage-section garage-section-chests';
+    const chestsTitle = document.createElement('h3');
+    chestsTitle.textContent = 'Квантовые сундуки';
+    const chestsGrid = document.createElement('div');
+    chestsGrid.className = 'garage-chests';
+    const chestPityLabel = document.createElement('span');
+    chestPityLabel.className = 'garage-chest-pity';
+    chestsSection.append(chestsTitle, chestsGrid, chestPityLabel);
+
+    // --- Этап 7В: Витрина Мечты ---
+    const showcaseSection = document.createElement('section');
+    showcaseSection.className = 'garage-section garage-section-showcase';
+    const showcaseTitle = document.createElement('h3');
+    showcaseTitle.textContent = 'Витрина Мечты · Легендарные Реликвии';
+    const showcaseGrid = document.createElement('div');
+    showcaseGrid.className = 'garage-showcase';
+    showcaseSection.append(showcaseTitle, showcaseGrid);
+
+    body.append(
+      upgradesSection,
+      equipmentSection,
+      chestsSection,
+      showcaseSection,
+      skinsSection,
+      foodSection,
+      companionsSection,
+    );
 
     const footer = document.createElement('footer');
     footer.className = 'garage-footer';
@@ -172,12 +245,21 @@ export class GarageOverlay {
     this.foodRow = foodRow;
     this.companionsGrid = companionsGrid;
     this.companionsTitle = companionsTitle;
+    this.equipmentSection = equipmentSection;
+    this.equipmentSlots = equipmentSlots;
+    this.equipmentBody = equipmentBody;
+    this.chestsGrid = chestsGrid;
+    this.chestPityLabel = chestPityLabel;
+    this.showcaseGrid = showcaseGrid;
     this.closeButton = closeButton;
+    this.chestReveal = new ChestRevealOverlay(host, {});
 
     this.upgradesBody.addEventListener('click', this.onUpgradeClick);
     this.skinsGrid.addEventListener('click', this.onSkinClick);
     this.foodRow.addEventListener('click', this.onFoodClick);
     this.companionsGrid.addEventListener('click', this.onCompanionClick);
+    this.equipmentSection.addEventListener('click', this.onEquipmentClick);
+    this.chestsGrid.addEventListener('click', this.onChestClick);
     this.overlay.addEventListener('click', this.onBackdropClick);
     window.addEventListener('keydown', this.onKeyDown);
   }
@@ -195,9 +277,21 @@ export class GarageOverlay {
       `Рекорд classic ${Math.round(data.best.classicMass)} px · ` +
       `блиц ${data.best.blitzScore} · кампания ${data.best.campaignLevel}/6`;
     this.renderUpgrades();
+    this.renderEquipment();
+    this.renderChests();
+    this.renderShowcase();
     this.renderSkins();
     this.renderFood();
     this.renderCompanions();
+  }
+
+  /** Яркий экран открытия сундука (этап 7В). */
+  showChestReveal(result: ChestOpenResult): void {
+    this.chestReveal.open(result);
+  }
+
+  get chestRevealOpen(): boolean {
+    return this.chestReveal.isOpen;
   }
 
   /**
@@ -394,6 +488,270 @@ export class GarageOverlay {
     this.companionsGrid.replaceChildren(...nodes);
   }
 
+  private renderEquipment(): void {
+    const slotNodes: HTMLElement[] = [];
+    for (let i = 0; i < EQUIPMENT_SLOT_ORDER.length; i++) {
+      const slot = EQUIPMENT_SLOT_ORDER[i] as EquipmentSlot;
+      const raw = this.data.equipped.slots[slot];
+      const info = raw === undefined ? null : parseEquipmentKey(raw);
+      const valid =
+        info !== null &&
+        info.slot === slot &&
+        (this.data.inventory.items[info.key] ?? 0) > 0;
+      const row = document.createElement('div');
+      row.className = 'garage-equip-slot';
+      row.dataset.slot = slot;
+      const label = document.createElement('strong');
+      label.textContent = SLOT_TITLES[slot];
+      const value = document.createElement('span');
+      value.className = 'garage-equip-slot-value';
+      if (valid && info !== null) {
+        value.textContent = `${info.item.title} · ${RARITY_TITLES[info.rarity]} · Ур. ${info.level}/5`;
+        row.classList.add('is-filled');
+        row.dataset.key = info.key;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'garage-button garage-unequip';
+        button.dataset.action = 'unequip-slot';
+        button.dataset.slot = slot;
+        button.textContent = 'Снять';
+        row.append(label, value, button);
+      } else {
+        value.textContent = 'Не надето';
+        row.append(label, value);
+      }
+      slotNodes.push(row);
+    }
+    this.equipmentSlots.replaceChildren(...slotNodes);
+
+    const entries: { info: NonNullable<ReturnType<typeof parseEquipmentKey>>; count: number }[] = [];
+    const items = this.data.inventory.items;
+    const keys = Object.keys(items);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i] as string;
+      const info = parseEquipmentKey(key);
+      if (info === null) continue;
+      const count = items[key] ?? 0;
+      if (count <= 0) continue;
+      entries.push({ info, count });
+    }
+    entries.sort((a, b) => {
+      if (a.info.slotIndex !== b.info.slotIndex) return a.info.slotIndex - b.info.slotIndex;
+      if (a.info.itemIndex !== b.info.itemIndex) return a.info.itemIndex - b.info.itemIndex;
+      if (a.info.rarityIndex !== b.info.rarityIndex) return b.info.rarityIndex - a.info.rarityIndex;
+      return b.info.level - a.info.level;
+    });
+
+    const cardNodes: HTMLElement[] = [];
+    if (entries.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'garage-inventory-empty';
+      empty.textContent = 'Инвентарь пуст — открой Квантовый сундук или забери реликвию за 16★ / 1500 Кубков.';
+      cardNodes.push(empty);
+    }
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i] as (typeof entries)[number];
+      const info = entry.info;
+      const equipped = this.data.equipped.slots[info.slot] === info.key;
+      const card = document.createElement('div');
+      card.className = 'garage-item';
+      card.dataset.key = info.key;
+      card.dataset.item = info.itemId;
+      card.dataset.slot = info.slot;
+      card.dataset.rarity = info.rarity;
+      card.dataset.level = String(info.level);
+      if (equipped) card.classList.add('is-equipped');
+      card.style.setProperty('--item-rarity', RARITY_COLORS[info.rarity]);
+      card.style.setProperty('--item-accent', info.item.color);
+
+      const icon = document.createElement('span');
+      icon.className = 'garage-item-icon';
+      icon.textContent = info.item.symbol;
+
+      const main = document.createElement('div');
+      main.className = 'garage-item-main';
+      const name = document.createElement('strong');
+      name.className = 'garage-item-name';
+      name.textContent = `${info.item.title} · ${RARITY_TITLES[info.rarity]}`;
+      const meta = document.createElement('span');
+      meta.className = 'garage-item-meta';
+      meta.textContent =
+        `${SLOT_TITLES[info.slot]} · Ур. ${info.level}/5 · ×${entry.count}` +
+        (equipped ? ' · надето' : '');
+      const stats = document.createElement('span');
+      stats.className = 'garage-item-stats';
+      stats.textContent = equipmentStatSummary(info.itemId, info.rarityIndex, info.level);
+      main.append(name, meta, stats);
+
+      const actions = document.createElement('div');
+      actions.className = 'garage-item-actions';
+
+      const equip = document.createElement('button');
+      equip.type = 'button';
+      equip.className = 'garage-button garage-item-equip';
+      equip.dataset.action = 'equip-item';
+      equip.dataset.key = info.key;
+      equip.textContent = equipped ? 'Надето' : 'Надеть';
+      equip.disabled = equipped;
+      actions.append(equip);
+
+      const upgrade = document.createElement('button');
+      upgrade.type = 'button';
+      upgrade.className = 'garage-button garage-item-upgrade';
+      upgrade.dataset.action = 'upgrade-item';
+      upgrade.dataset.key = info.key;
+      const cost = itemUpgradeCost(info.level);
+      if (cost === null) {
+        upgrade.textContent = 'МАКС';
+        upgrade.disabled = true;
+        upgrade.classList.add('is-max');
+      } else {
+        upgrade.textContent = `Ур. +1 · ${cost}`;
+        upgrade.disabled = this.data.coins < cost;
+        upgrade.title = `Прокачать до Ур. ${info.level + 1} за ${cost} монет`;
+      }
+      actions.append(upgrade);
+
+      const merge = document.createElement('button');
+      merge.type = 'button';
+      merge.className = 'garage-button garage-item-merge';
+      merge.dataset.action = 'merge-items';
+      merge.dataset.key = info.key;
+      if (info.rarityIndex >= EQUIPMENT_RARITIES.length - 1) {
+        merge.textContent = 'Легенда не сливается';
+        merge.disabled = true;
+        merge.classList.add('is-max');
+      } else {
+        merge.textContent =
+          entry.count >= 3 ? `Слить 3→1 · ${RARITY_TITLES[info.rarity]} → ${RARITY_TITLES[EQUIPMENT_RARITIES[info.rarityIndex + 1] as typeof info.rarity]}` : `Слить 3→1 (${entry.count}/3)`;
+        merge.disabled = entry.count < 3;
+        merge.title = '3 копии одной редкости → 1 копия следующей редкости с тем же уровнем';
+      }
+      actions.append(merge);
+
+      card.append(icon, main, actions);
+      cardNodes.push(card);
+    }
+    this.equipmentBody.replaceChildren(...cardNodes);
+  }
+
+  private renderChests(): void {
+    const nodes: HTMLElement[] = [];
+    for (let i = 0; i < CHEST_KINDS.length; i++) {
+      const kind = CHEST_KINDS[i] as ChestKind;
+      const golden = kind === 'golden';
+      const price = CHEST_PRICES[kind];
+      const tokens = golden ? this.data.chests.golden : this.data.chests.common;
+      const card = document.createElement('article');
+      card.className = golden ? 'garage-chest garage-chest-golden' : 'garage-chest garage-chest-common';
+      card.dataset.kind = kind;
+
+      const title = document.createElement('strong');
+      title.className = 'garage-chest-title';
+      title.textContent = golden ? 'Золотой сундук' : 'Обычный сундук';
+      const priceEl = document.createElement('span');
+      priceEl.className = 'garage-chest-price';
+      priceEl.textContent = `${price} монет`;
+      const odds = document.createElement('span');
+      odds.className = 'garage-chest-odds';
+      odds.textContent = golden
+        ? 'Обычный 35% · Редкий 40% · Эпик 20% · Легенда 5%'
+        : 'Обычный 70% · Редкий 23% · Эпик 6% · Легенда 1%';
+      const tokenEl = document.createElement('span');
+      tokenEl.className = 'garage-chest-tokens';
+      tokenEl.textContent = `Токенов: ${tokens}`;
+
+      const buy = document.createElement('button');
+      buy.type = 'button';
+      buy.className = 'garage-button garage-chest-buy';
+      buy.dataset.action = 'buy-chest';
+      buy.dataset.kind = kind;
+      buy.textContent = `Купить и открыть · ${price}`;
+      buy.disabled = this.data.coins < price;
+
+      const token = document.createElement('button');
+      token.type = 'button';
+      token.className = 'garage-button garage-chest-open';
+      token.dataset.action = 'open-chest';
+      token.dataset.kind = kind;
+      token.textContent = `Открыть токен (${tokens})`;
+      token.disabled = tokens <= 0;
+
+      card.append(title, priceEl, odds, tokenEl, buy, token);
+      nodes.push(card);
+    }
+    this.chestsGrid.replaceChildren(...nodes);
+    const pity = this.data.chestPity;
+    this.chestPityLabel.dataset.pity = String(pity);
+    this.chestPityLabel.textContent =
+      `Гарантия Золотого сундука: ${pity}/${CHEST_PITY_LIMIT} · осталось ${CHEST_PITY_LIMIT + 1 - pity} золотых до Эпик/Легенды`;
+  }
+
+  private renderShowcase(): void {
+    const nodes: HTMLElement[] = [];
+    for (let i = 0; i < EQUIPMENT_ITEMS.length; i++) {
+      const item = EQUIPMENT_ITEMS[i];
+      if (item === undefined || !item.relic) continue;
+      const key = relicKey(item.id);
+      const owned = (this.data.inventory.items[key] ?? 0) > 0;
+      const card = document.createElement('article');
+      card.className = 'relic-card';
+      card.dataset.item = item.id;
+      if (owned) card.classList.add('is-owned');
+      card.style.setProperty('--relic-color', '#ffc83d');
+
+      const icon = document.createElement('span');
+      icon.className = 'relic-card-icon';
+      icon.textContent = item.symbol;
+      const title = document.createElement('strong');
+      title.className = 'relic-card-title';
+      title.textContent = item.title;
+      const rarity = document.createElement('span');
+      rarity.className = 'relic-card-rarity';
+      rarity.textContent = 'Легенда · Реликвия';
+      const effect = document.createElement('span');
+      effect.className = 'relic-card-effect';
+      effect.textContent = item.description;
+      const path = document.createElement('span');
+      path.className = 'relic-card-path';
+      path.textContent = `Путь получения: ${item.relicPath}`;
+      const state = document.createElement('span');
+      state.className = 'relic-card-state';
+      state.textContent = owned ? 'Получено' : 'Не получено';
+
+      card.append(icon, title, rarity, effect, path, state);
+      nodes.push(card);
+    }
+    this.showcaseGrid.replaceChildren(...nodes);
+  }
+
+  private readonly onEquipmentClick = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    const button = target === null ? null : target.closest<HTMLButtonElement>('button[data-action]');
+    if (button === null) return;
+    const action = button.dataset.action;
+    if (action === undefined) return;
+    const key = button.dataset.key;
+    if (action === 'equip-item' && key !== undefined) this.callbacks.onEquipItem(key);
+    else if (action === 'upgrade-item' && key !== undefined) this.callbacks.onUpgradeItem(key);
+    else if (action === 'merge-items' && key !== undefined) this.callbacks.onMergeItems(key);
+    else if (action === 'unequip-slot') {
+      const slot = button.dataset.slot;
+      if (slot !== undefined && isEquipmentSlot(slot)) this.callbacks.onUnequipSlot(slot);
+    }
+  };
+
+  private readonly onChestClick = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    const button = target === null ? null : target.closest<HTMLButtonElement>('button[data-action]');
+    if (button === null) return;
+    const action = button.dataset.action;
+    const kind = button.dataset.kind;
+    if (kind !== 'common' && kind !== 'golden') return;
+    if (action === 'buy-chest') this.callbacks.onBuyChest(kind);
+    else if (action === 'open-chest') this.callbacks.onOpenChestToken(kind);
+  };
+
   private readonly onCompanionClick = (event: Event): void => {
     const target = event.target as HTMLElement | null;
     const button = target?.closest<HTMLButtonElement>('button[data-action="select-companion"]');
@@ -452,7 +810,10 @@ export class GarageOverlay {
     this.skinsGrid.removeEventListener('click', this.onSkinClick);
     this.foodRow.removeEventListener('click', this.onFoodClick);
     this.companionsGrid.removeEventListener('click', this.onCompanionClick);
+    this.equipmentSection.removeEventListener('click', this.onEquipmentClick);
+    this.chestsGrid.removeEventListener('click', this.onChestClick);
     this.overlay.removeEventListener('click', this.onBackdropClick);
+    this.chestReveal.destroy();
     this.overlay.remove();
   }
 }

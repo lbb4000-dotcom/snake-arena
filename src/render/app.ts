@@ -29,6 +29,18 @@ import {
 } from '../save/settings';
 import { SaveSession } from '../save/session';
 import { claimStarChest, claimTrophyReward, selectCompanion } from '../save/progression';
+import {
+  buyChest,
+  equipItem,
+  equipmentLoadoutFromSave,
+  mergeItems,
+  openChestToken,
+  unequipSlot,
+  upgradeItem,
+} from '../save/equipment';
+import type { EquipmentSlot } from '../game/equipment';
+import { parseEquipmentKey } from '../game/equipment';
+import { Rng } from '../core/rng';
 import type { SaveChangeReason } from '../save/session';
 import { cloneSave } from '../save/storage';
 import type { ControlMode, QualitySetting, SaveData } from '../save/schema';
@@ -47,6 +59,9 @@ import { CampaignDefeatOverlay } from '../ui/campaign-defeat';
 import { PerkChoiceOverlay } from '../ui/perks';
 import { ProgressionOverlay } from '../ui/progression';
 import type { ProgressionTab } from '../ui/progression';
+import { HeaderInfoOverlay } from '../ui/header-info';
+import type { HeaderInfoSection } from '../ui/header-info';
+import { HowToPlayOverlay } from '../ui/how-to-play';
 import { ProgressHud } from '../ui/progress-hud';
 import { ContractEventCursor } from '../ui/contract-events';
 import { buildRunProgressExtras } from '../save/run-progress';
@@ -109,6 +124,8 @@ export interface AppHandle {
   readonly perkChoice: PerkChoiceOverlay;
   readonly progression: ProgressionOverlay;
   readonly progressHud: ProgressHud;
+  readonly headerInfo: HeaderInfoOverlay;
+  readonly howToPlay: HowToPlayOverlay;
   readonly screen: ScreenState;
   readonly audio: AudioEngine;
   readonly haptics: Haptics;
@@ -180,6 +197,11 @@ export interface DebugResultState {
   chestScore: number;
   lootScore: number;
   timePlayed: number;
+  maxLevel: number;
+  contracts: number;
+  coins: number;
+  xp: number;
+  trophies: number;
 }
 
 export interface DebugJoystickState {
@@ -266,6 +288,11 @@ export interface DebugState {
   perkOffer: string[];
   contract: { title: string; progress: number; target: number; completed: number };
   companionId: string;
+  /** Этап 7В: окна «Как играть» и подробностей шапки меню, экран сундука. */
+  howToPlayOpen: boolean;
+  headerInfoOpen: boolean;
+  headerInfoSection: string;
+  chestRevealOpen: boolean;
 }
 
 /** Отладочный API E2E: выставляется только при `?e2e=1`. */
@@ -294,6 +321,8 @@ export interface SnakeArenaDebug {
   /** E2E/отладка 7Б: открыть окно прогресса (rank|pilot|stars). */
   openProgress(tab?: string): boolean;
   closeProgress(): void;
+  /** E2E/отладка 7В: выдать предмет в инвентарь (только ?e2e=1). */
+  grantItem(key: string, count?: number): boolean;
   updates: DebugUpdatesApi;
 }
 
@@ -633,6 +662,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       magnetScale: initialUpgrades.magnetScale,
       effectScale: initialUpgrades.effectScale,
       companion: saveData.activeCompanion,
+      equipment: equipmentLoadoutFromSave(saveData),
     };
     if (mode === 'campaign') {
       worldOptions.campaignLevel = demo === 'campaign' ? 2 : saveData.campaign.level;
@@ -702,9 +732,16 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let perkChoice!: PerkChoiceOverlay;
     let progression!: ProgressionOverlay;
     let progressHud!: ProgressHud;
+    let headerInfo!: HeaderInfoOverlay;
+    let howToPlay!: HowToPlayOverlay;
     let session!: SaveSession;
     let lastDeathMass = -1;
     let blitzNewRecord = false;
+    let runStartCoins = 0;
+    let runStartXp = 0;
+    let runStartTrophies = 0;
+    const lastBlitzGains = { coins: 0, xp: 0, trophies: 0 };
+    const chestRng = new Rng((Date.now() ^ Math.floor(performance.now() * 1000)) >>> 0);
     let debugCoinSignals = 0;
     let debugCrystalSignals = 0;
     const contractEvents = new ContractEventCursor();
@@ -760,6 +797,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       resultsOpen: results?.isOpen === true,
       defeatOpen: defeatOverlay !== undefined && defeatOverlay.isOpen,
       perkOpen: perkChoice !== undefined && perkChoice.isOpen,
+      helpOpen: howToPlay !== undefined && howToPlay.isOpen,
     });
 
     const updateChrome = (): void => {
@@ -768,6 +806,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       const resultsOpen = modal.resultsOpen || modal.defeatOpen;
       root.dataset.results = resultsOpen ? '1' : '0';
       root.dataset.perk = perkChoice.isOpen ? '1' : '0';
+      root.dataset.help = howToPlay !== undefined && howToPlay.isOpen ? '1' : '0';
       const allowed = controlsAllowed() && !isModalOpen(modal);
       pauseHud.setVisible(allowed);
       boostButton.setVisible(allowed);
@@ -788,6 +827,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       menu.setData(next);
       pause.setData(next);
       if (progression !== undefined) progression.setData(next);
+      if (headerInfo !== undefined) headerInfo.setData(next);
       if (progressHud !== undefined) progressHud.update(world.contractState, next);
       garageHud.setCoins(next.coins);
     };
@@ -827,6 +867,20 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       renderer.setPlayerSkin(id);
     };
 
+    const commitEquipment = (next: SaveData | null): void => {
+      if (next === null) return;
+      session.commit(next);
+      world.setEquipment(equipmentLoadoutFromSave(next));
+    };
+
+    const revealChest = (outcome: ReturnType<typeof buyChest>): void => {
+      if (outcome === null) return;
+      session.commit(outcome.save);
+      garage.showChestReveal(outcome.result);
+      audio.play(outcome.result.rarityIndex >= 2 ? 'fanfare' : 'chest');
+      progressHud.update(world.contractState, outcome.save);
+    };
+
     garage = new GarageOverlay(root, {
       onBuyUpgrade: (id) => {
         const next = buy(session.data, id);
@@ -850,6 +904,24 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         if (next === null) return;
         session.commit(next);
         world.setCompanion(next.activeCompanion);
+      },
+      onEquipItem: (key) => {
+        commitEquipment(equipItem(session.data, key));
+      },
+      onUnequipSlot: (slot: EquipmentSlot) => {
+        commitEquipment(unequipSlot(session.data, slot));
+      },
+      onUpgradeItem: (key) => {
+        commitEquipment(upgradeItem(session.data, key));
+      },
+      onMergeItems: (key) => {
+        commitEquipment(mergeItems(session.data, key));
+      },
+      onBuyChest: (kind) => {
+        revealChest(buyChest(session.data, kind, chestRng));
+      },
+      onOpenChestToken: (kind) => {
+        revealChest(openChestToken(session.data, kind, chestRng));
       },
       onOpen: () => {
         settings.close();
@@ -920,6 +992,14 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       onOpenProgress: () => {
         progression.open('rank');
       },
+      onOpenHeaderInfo: (section: HeaderInfoSection) => {
+        headerInfo.setData(session.data);
+        headerInfo.open(section);
+        menu.setHeaderExpanded(section);
+      },
+      onOpenHelp: () => {
+        howToPlay.open();
+      },
       updates: updatesController,
       onUiClick: () => audio.play('ui-click'),
     });
@@ -940,6 +1020,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       onOpenGarage: () => {
         garage.open();
       },
+      onOpenHelp: () => {
+        howToPlay.open();
+      },
       onSetControlMode: (controlMode) => {
         const next = setControlMode(session.data, controlMode);
         session.commit(next);
@@ -953,6 +1036,11 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     results = new BlitzResultsOverlay(root, {
       onRestart: () => {
         restartCurrentMode();
+      },
+      onGoGarage: () => {
+        results.close();
+        goToMenu();
+        garage.open();
       },
       onGoMenu: () => {
         goToMenu();
@@ -1017,6 +1105,29 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       },
     });
 
+    headerInfo = new HeaderInfoOverlay(root, {
+      onUiClick: () => audio.play('ui-click'),
+      onOpen: () => {
+        menu.setHeaderExpanded(headerInfo.section);
+      },
+      onClose: () => {
+        menu.setHeaderExpanded(null);
+      },
+    });
+
+    howToPlay = new HowToPlayOverlay(root, {
+      onUiClick: () => audio.play('ui-click'),
+      onOpen: () => {
+        world.setPlayerBoost(false);
+        touchInput.reset();
+        basicInput.reset();
+        updateChrome();
+      },
+      onClose: () => {
+        updateChrome();
+      },
+    });
+
     progressHud = new ProgressHud(root);
 
     session = new SaveSession({
@@ -1031,6 +1142,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     menu.setData(saveData);
     pause.setData(saveData);
     progression.setData(saveData);
+    headerInfo.setData(saveData);
     progressHud.update(world.contractState, saveData);
     garageHud.setCoins(saveData.coins);
 
@@ -1051,6 +1163,11 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         bestScore: session.data.best.blitzScore,
         newRecord: blitzNewRecord,
         standings: world.blitzStandings,
+        maxLevel: world.result.maxLevel,
+        contracts: world.result.contracts,
+        coins: lastBlitzGains.coins > 0 ? lastBlitzGains.coins : world.result.coins,
+        xp: lastBlitzGains.xp,
+        trophyDelta: lastBlitzGains.trophies,
       });
       updateChrome();
     };
@@ -1133,6 +1250,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         magnetScale: upgrades.magnetScale,
         effectScale: upgrades.effectScale,
         companion: data.activeCompanion,
+        equipment: equipmentLoadoutFromSave(data),
       };
       if (targetMode === 'campaign') {
         options.campaignLevel = campaignLevel ?? data.campaign.level;
@@ -1143,12 +1261,25 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       return created;
     };
 
+    const beginRunTracked = (): void => {
+      if (session.activeRunId !== null) return;
+      session.beginRun();
+      runStartCoins = session.data.coins;
+      runStartXp = session.data.xp;
+      runStartTrophies = session.data.trophies;
+      lastBlitzGains.coins = 0;
+      lastBlitzGains.xp = 0;
+      lastBlitzGains.trophies = 0;
+    };
+
     const startMode = (targetMode: GameMode, campaignLevelOverride?: number): void => {
       completeRunSummary();
       resetActiveInput();
       results.close();
       defeatOverlay.close();
       perkChoice.hide();
+      headerInfo.close();
+      howToPlay.close();
       blitzNewRecord = false;
       menu.close();
       pause.close();
@@ -1163,7 +1294,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       camera.snapTo(world.player.snake.x, world.player.snake.y);
       lastDeathMass = -1;
       screen.startPlaying();
-      session.beginRun();
+      beginRunTracked();
       audio.setPaused(false);
       progressHud.update(world.contractState, session.data);
       updateChrome();
@@ -1197,6 +1328,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       results.close();
       defeatOverlay.close();
       perkChoice.hide();
+      headerInfo.close();
+      howToPlay.close();
       blitzNewRecord = false;
       pause.close();
       menu.close();
@@ -1207,7 +1340,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       camera.snapTo(world.player.snake.x, world.player.snake.y);
       lastDeathMass = -1;
       screen.startPlaying();
-      session.beginRun();
+      beginRunTracked();
       audio.setPaused(false);
       updateChrome();
     };
@@ -1219,6 +1352,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       defeatOverlay.close();
       perkChoice.hide();
       progression.close();
+      headerInfo.close();
+      howToPlay.close();
       blitzNewRecord = false;
       pause.close();
       garage.close();
@@ -1237,7 +1372,12 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         screen: resolveBackScreen(screen.current, hasRunResults(world)),
         menuOpen: menu.isOpen,
         menuTab: menu.activeTab,
-        overlayOpen: garage.isOpen || settings.isOpen || progression.isOpen,
+        overlayOpen:
+          garage.isOpen ||
+          settings.isOpen ||
+          progression.isOpen ||
+          headerInfo.isOpen ||
+          howToPlay.isOpen,
       }),
       (action) => {
         if (perkChoice.isOpen) return;
@@ -1246,6 +1386,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
             if (!frozen && !isShowcaseUi && screen.playing) pauseGame();
             break;
           case 'closeOverlay':
+            if (howToPlay.isOpen) howToPlay.close();
+            if (headerInfo.isOpen) headerInfo.close();
             if (progression.isOpen) progression.close();
             if (garage.isOpen) garage.close();
             if (settings.isOpen) settings.close();
@@ -1291,7 +1433,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           if (session.activeRunId !== null) {
             const result = world.result;
             const previousBest = session.data.best.blitzScore;
-            session.finishRun({
+            const finishedSave = session.finishRun({
               mode: 'treasure',
               score: result.score,
               mass: result.mass,
@@ -1301,12 +1443,17 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
               rank: result.rank,
               ...progressExtras(false),
             });
+            if (finishedSave !== null) {
+              lastBlitzGains.coins = finishedSave.coins - runStartCoins;
+              lastBlitzGains.xp = finishedSave.xp - runStartXp;
+              lastBlitzGains.trophies = finishedSave.trophies - runStartTrophies;
+            }
             blitzNewRecord = result.score > previousBest && result.score > 0;
           }
           openBlitzResults();
           return;
         }
-        if (session.activeRunId === null && player.alive) session.beginRun();
+        if (session.activeRunId === null && player.alive) beginRunTracked();
         return;
       }
       if (runMode === 'campaign') {
@@ -1365,11 +1512,11 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           }
           return;
         }
-        if (session.activeRunId === null) session.beginRun();
+        if (session.activeRunId === null) beginRunTracked();
         return;
       }
       if (player.alive) {
-        if (session.activeRunId === null) session.beginRun();
+        if (session.activeRunId === null) beginRunTracked();
         return;
       }
       if (session.activeRunId !== null) {
@@ -1418,6 +1565,21 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     const onAppKeyDown = (event: KeyboardEvent): void => {
       if (event.repeat || event.defaultPrevented) return;
+      if (event.code === 'Escape') {
+        if (howToPlay.isOpen) {
+          event.preventDefault();
+          audio.play('ui-click');
+          howToPlay.close();
+          return;
+        }
+        if (headerInfo.isOpen) {
+          event.preventDefault();
+          audio.play('ui-click');
+          headerInfo.close();
+          return;
+        }
+      }
+      if (howToPlay.isOpen || headerInfo.isOpen) return;
       if (event.code === 'Escape' || event.code === 'KeyP') {
         const action = resolvePauseKeyAction({
           screen: screen.current,
@@ -1498,7 +1660,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const updateSimulation = (dt: number): void => {
       touchInput.update(dt);
       session.tick();
-      const overlayOpen = garage.isOpen || settings.isOpen;
+      const overlayOpen = garage.isOpen || settings.isOpen || howToPlay.isOpen;
       if (frozen || !screen.playing || overlayOpen) {
         if (!screen.playing || overlayOpen) {
           world.setPlayerBoost(false);
@@ -1701,6 +1863,11 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           chestScore: world.result.chestScore,
           lootScore: world.result.lootScore,
           timePlayed: world.result.timePlayed,
+          maxLevel: world.result.maxLevel,
+          contracts: world.result.contracts,
+          coins: world.result.coins,
+          xp: world.result.xp,
+          trophies: world.result.trophies,
         },
         resultsOpen: isModalOpen(currentModal()),
         defeatOpen: defeatOverlay.isOpen,
@@ -1760,6 +1927,10 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           completed: world.contractState.completedCount,
         },
         companionId: world.companionId,
+        howToPlayOpen: howToPlay.isOpen,
+        headerInfoOpen: headerInfo.isOpen,
+        headerInfoSection: headerInfo.isOpen ? headerInfo.section : '',
+        chestRevealOpen: garage.chestRevealOpen,
       };
     };
 
@@ -1865,6 +2036,15 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         closeProgress: (): void => {
           progression.close();
         },
+        grantItem: (key: string, count?: number): boolean => {
+          const amount = count === undefined ? 1 : Math.max(1, Math.trunc(count));
+          const next = cloneSave(session.data);
+          if (parseEquipmentKey(key) === null) return false;
+          const items = next.inventory.items;
+          items[key] = Math.min(1_000_000_000, (items[key] ?? 0) + amount);
+          session.commit(next);
+          return true;
+        },
         updates: {
           simulate: (manifest?: unknown): boolean => updatesController.simulate(manifest),
           setStatus: (kind: string, payload?: unknown): boolean =>
@@ -1954,6 +2134,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       perkChoice,
       progression,
       progressHud,
+      headerInfo,
+      howToPlay,
       screen,
       audio,
       haptics,
@@ -1978,6 +2160,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         perkChoice.destroy();
         progression.destroy();
         progressHud.destroy();
+        headerInfo.destroy();
+        howToPlay.destroy();
         menu.destroy();
         garage.destroy();
         settings.destroy();

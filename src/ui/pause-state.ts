@@ -73,11 +73,18 @@ export interface ModalState {
   readonly defeatOpen: boolean;
   /** Выбор перка (7Б): мягкая пауза, блокирует паузу/автопаузу поверх. */
   readonly perkOpen?: boolean;
+  /** Памятка «Как играть» (7В): модальный слой поверх меню/паузы. */
+  readonly helpOpen?: boolean;
 }
 
-/** Модальные экраны (результаты, поражение, выбор перка) блокируют паузу. */
+/** Модальные экраны (результаты, поражение, перк, памятка) блокируют паузу. */
 export function isModalOpen(modal: ModalState): boolean {
-  return modal.resultsOpen === true || modal.defeatOpen === true || modal.perkOpen === true;
+  return (
+    modal.resultsOpen === true ||
+    modal.defeatOpen === true ||
+    modal.perkOpen === true ||
+    modal.helpOpen === true
+  );
 }
 
 export interface PauseKeyState {
