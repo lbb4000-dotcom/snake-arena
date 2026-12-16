@@ -39,6 +39,8 @@ import {
   formatMode,
   formatScore,
   formatTimer,
+  strengthRelation,
+  strengthValue,
 } from './hud-format';
 import { bossVisual, bossVisualIndex, eventVisual } from './visual-descriptors';
 import { bodySegmentStep, isCircleVisible, isPointVisible } from './lod';
@@ -267,6 +269,7 @@ export class Renderer {
 
     ctx.setTransform(pixel, 0, 0, pixel, 0, 0);
     this.seasonal.draw(ctx, this.atlas, totalTime);
+    this.drawStrengthLabels(ctx, world);
     this.drawRadar(ctx, world, totalTime);
     drawMinimap(
       ctx,
@@ -1006,6 +1009,61 @@ export class Renderer {
     ctx.restore();
   }
 
+  /**
+   * Числовое обозначение силы (длины) у голов всех живых змеек. Цвет:
+   * золотой — игрок, красный — сильнее игрока, зелёный — слабее, голубой —
+   * равный. Рисуется в экранных координатах, чтобы число читалось при любом
+   * масштабе камеры.
+   */
+  private drawStrengthLabels(ctx: CanvasRenderingContext2D, world: World): void {
+    const actors = world.actors;
+    const playerLength = world.player.snake.length;
+    for (let i = 0; i < actors.length; i++) {
+      const actor = actors[i] as Actor;
+      if (!actor.alive) continue;
+      const snake = actor.snake;
+      this.camera.worldToScreen(snake.x, snake.y, this.screenPoint);
+      const x = this.screenPoint.x;
+      const y = this.screenPoint.y;
+      if (x < -40 || x > this.cssWidth + 40 || y < -40 || y > this.cssHeight + 40) continue;
+      const label = String(strengthValue(snake.length));
+      const relation = strengthRelation(snake.length, playerLength, actor.isPlayer);
+      let fill = 'rgba(10, 20, 36, 0.88)';
+      let border = '#9fe7ff';
+      let color = '#e6f7ff';
+      if (relation === 'player') {
+        fill = 'rgba(46, 32, 4, 0.9)';
+        border = '#ffe58a';
+        color = '#fff3b0';
+      } else if (relation === 'stronger') {
+        fill = 'rgba(54, 8, 14, 0.9)';
+        border = '#ff7a6a';
+        color = '#ffd0c8';
+      } else if (relation === 'weaker') {
+        fill = 'rgba(4, 38, 30, 0.88)';
+        border = '#58ffc2';
+        color = '#b6ffe6';
+      }
+      const badgeW = Math.max(30, label.length * 8 + 12);
+      const badgeH = 16;
+      const offset = snake.headRadius * this.camera.zoom + 10;
+      const bx = Math.round(x - badgeW * 0.5);
+      const by = Math.round(y - offset - badgeH);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = fill;
+      ctx.fillRect(bx, by, badgeW, badgeH);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, badgeW - 1, badgeH - 1);
+      ctx.font = '700 11px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = color;
+      ctx.fillText(label, x, by + badgeH * 0.5 + 0.5);
+    }
+  }
+
   private updateHud(world: World, dt: number): void {
     this.hudTimer -= dt;
     if (this.hudTimer > 0) return;
@@ -1040,7 +1098,10 @@ export class Renderer {
       }
       const id = board.getId(i);
       const name = id === player.snake.id ? 'Вы' : `#${id}`;
-      this.hudTop[i] = `${i + 1}. ${name} · ${Math.round(board.getMass(i))}`;
+      this.hudTop[i] =
+        world.mode === 'treasure'
+          ? `${i + 1}. ${name} · ${Math.round(board.getScore(i))} очк.`
+          : `${i + 1}. ${name} · ${Math.round(board.getMass(i))}`;
     }
   }
 
@@ -1156,7 +1217,7 @@ export class Renderer {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#7fd4ff';
       ctx.font = '700 13px system-ui, -apple-system, "Segoe UI", sans-serif';
-      ctx.fillText('ТОП-5', topX + 12, topY + 16);
+      ctx.fillText(world.mode === 'treasure' ? 'ТОП-5 ПО ОЧКАМ' : 'ТОП-5', topX + 12, topY + 16);
       ctx.font = '500 13px system-ui, -apple-system, "Segoe UI", sans-serif';
       for (let i = 0; i < this.hudTop.length; i++) {
         const line = this.hudTop[i] as string;

@@ -284,6 +284,8 @@ describe('Сундук', () => {
     expect(steps).toBeGreaterThanOrEqual(25);
     expect(steps).toBeLessThanOrEqual(26);
     expect(player.score - before).toBe(CHEST_REWARD_SCORE);
+    expect(player.chests).toBe(1);
+    expect(player.chestScore).toBe(CHEST_REWARD_SCORE);
     expect(director.activeKind).toBeNull();
     expect(director.bannerTitle).toBe('Сундук открыт!');
 
@@ -576,7 +578,17 @@ describe('Режимы: treasure и classic', () => {
     expect(world.time).toBeGreaterThan(TREASURE_DURATION);
     expect(world.finished).toBe(false);
     expect(world.timeLeft).toBe(0);
-    expect(world.result).toEqual({ score: 0, mass: 0, rank: 0, kills: 0 });
+    expect(world.result).toEqual({
+      score: 0,
+      mass: 0,
+      rank: 0,
+      kills: 0,
+      chests: 0,
+      killScore: 0,
+      chestScore: 0,
+      lootScore: 0,
+      timePlayed: 0,
+    });
   }, 30000);
 });
 

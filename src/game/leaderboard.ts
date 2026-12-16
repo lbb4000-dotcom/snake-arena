@@ -1,5 +1,6 @@
 /**
- * Топ-5 по массе (длине), затем по очкам, затем по id.
+ * Топ-5: в classic/campaign — по массе (длине), затем по очкам, затем по id;
+ * в treasure (режим на время) — по очкам, затем по массе, затем по id.
  * Буфер фиксированный; update не выполняет аллокаций.
  */
 import type { Actor } from './actor';
@@ -41,11 +42,11 @@ export class Leaderboard {
     return this.scores[index] as number;
   }
 
-  update(actors: readonly Actor[], player: Actor): void {
+  update(actors: readonly Actor[], player: Actor, byScore = false): void {
     this.countValue = 0;
     for (let i = 0; i < actors.length; i++) {
       const actor = actors[i] as Actor;
-      if (actor.alive) this.insert(actor);
+      if (actor.alive) this.insert(actor, byScore);
     }
     this.crownIdValue = this.countValue > 0 ? (this.ids[0] as number) : -1;
 
@@ -68,6 +69,7 @@ export class Leaderboard {
           playerMass,
           playerScore,
           playerId,
+          byScore,
         )
       ) {
         better++;
@@ -76,13 +78,13 @@ export class Leaderboard {
     this.playerRankValue = better + 1;
   }
 
-  private insert(actor: Actor): void {
+  private insert(actor: Actor, byScore: boolean): void {
     const id = actor.snake.id;
     const mass = actor.snake.length;
     const score = actor.score;
     if (this.countValue < LEADERBOARD_SIZE) {
       let pos = this.countValue;
-      while (pos > 0 && this.betterThanPrevious(pos - 1, mass, score, id)) {
+      while (pos > 0 && this.betterThanPrevious(pos - 1, mass, score, id, byScore)) {
         this.ids[pos] = this.ids[pos - 1] as number;
         this.masses[pos] = this.masses[pos - 1] as number;
         this.scores[pos] = this.scores[pos - 1] as number;
@@ -104,12 +106,13 @@ export class Leaderboard {
         this.masses[last] as number,
         this.scores[last] as number,
         this.ids[last] as number,
+        byScore,
       )
     ) {
       return;
     }
     let pos = last;
-    while (pos > 0 && this.betterThanPrevious(pos - 1, mass, score, id)) {
+    while (pos > 0 && this.betterThanPrevious(pos - 1, mass, score, id, byScore)) {
       this.ids[pos] = this.ids[pos - 1] as number;
       this.masses[pos] = this.masses[pos - 1] as number;
       this.scores[pos] = this.scores[pos - 1] as number;
@@ -120,7 +123,13 @@ export class Leaderboard {
     this.scores[pos] = score;
   }
 
-  private betterThanPrevious(index: number, mass: number, score: number, id: number): boolean {
+  private betterThanPrevious(
+    index: number,
+    mass: number,
+    score: number,
+    id: number,
+    byScore: boolean,
+  ): boolean {
     return isBetter(
       mass,
       score,
@@ -128,6 +137,7 @@ export class Leaderboard {
       this.masses[index] as number,
       this.scores[index] as number,
       this.ids[index] as number,
+      byScore,
     );
   }
 
@@ -147,7 +157,13 @@ function isBetter(
   bMass: number,
   bScore: number,
   bId: number,
+  byScore: boolean,
 ): boolean {
+  if (byScore) {
+    if (aScore !== bScore) return aScore > bScore;
+    if (aMass !== bMass) return aMass > bMass;
+    return aId < bId;
+  }
   if (aMass !== bMass) return aMass > bMass;
   if (aScore !== bScore) return aScore > bScore;
   return aId < bId;

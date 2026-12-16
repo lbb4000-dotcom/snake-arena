@@ -27,7 +27,8 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
 - **Три режима:**
   - `classic` — бесконечная арена с лидербордом Топ-5 и ростом массы;
   - `treasure` (Blitz) — забег на 180 секунд с таймером, счётом и рекордом
-    `best.blitzScore`;
+    `best.blitzScore`; по окончании времени — яркое «ВРЕМЯ ВЫШЛО!», итоги с
+    разбивкой очков (враги, сюрпризы-сундуки, лут) и таблица лидеров по очкам;
   - `campaign` — шесть уровней с фазами `collect → siren → boss → victory`,
     целью по массе, тремя жизнями, наградами и победами над боссами.
 - **Шесть боссов** с бронёй, фазами и уникальными атаками: Железный Таран
@@ -38,6 +39,11 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
   радар лута.
 - **Пять живых событий:** метеорит, сундук с прогресс-кольцом и наградой,
   охота (Bounty), лихорадка, сжатие арены; баннеры и метки на радаре.
+- **Столкновения и сила:** у голов всех змеек показывается числовая сила
+  (длина) с цветом относительно игрока; лоб в лоб — крупнее выигрывает и
+  остаётся целой, меньшая гибнет (при равной длине — обе); подрезка телом —
+  слабая змея теряет часть хвоста (25%), сильная остаётся целой; удар о стену
+  укорачивает хвост и отбрасывает, не убивая; щит защищает от столкновения.
 - **11 скинов в 5 рангах**, включая «Огненный Всадник (Artem Edition)»
   (`legend-artem`, оранжево-золотой градиент и голубые неоновые треугольники).
 - **Гараж и прогрессия:** четыре апгрейда за монеты (стартовая длина,
@@ -116,7 +122,7 @@ npm run verify:dist  # проверка артефактов и лимитов d
 | `npm test` | Vitest в watch-режиме |
 | `npm run test:run` | однократный прогон unit-тестов (без `dist/` dist-тесты пропускаются) |
 | `npm run bench` | бенчмарки ядра и `world.step` (`vitest bench --run`) |
-| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 164 проверки; отчёты `reports/stage5c/`, `reports/stage6b/` |
+| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 166 проверок; отчёты `reports/stage5c/`, `reports/stage6b/` |
 | `npm run e2e:stress` | стресс CPU 4x + 16 акторов + 700 лута + босс/эффекты; 20/20; отчёты `reports/stage5c2/` |
 | `npm run verify:dist` | проверка `dist/`: `index.html`, JS, CSS, WebP < 120 КБ, иконки, нет `emblem-source`/`art-source`/`release`, файлы ≤ 1.5 МБ; при наличии проверяется `android/app/src/main/assets/public` |
 | `npm run verify:workflow` | статическая проверка `.github/workflows/release.yml` (YAML, триггеры, permissions, jobs, шаги, секреты, `.gitignore`) |
@@ -336,7 +342,7 @@ snake-arena/
 
 ## Тесты и Release Gate
 
-- **Unit-тесты:** 70 файлов, **607 тестов** (`npm run test:run`; после
+- **Unit-тесты:** 73 файла, **616 тестов** (`npm run test:run`; после
   `npm run build` выполняются и dist-тесты; без `dist/` они пропускаются).
   Включая 35 тестов 4Б, 40 — 4C1, 59 — 4C2, 21 — 5А, 32 — 5Б, 77 тестов
   OTA/6Б (`tests/updater/*`), а также: NIT
@@ -346,8 +352,9 @@ snake-arena/
   `tests/native/back-button.test.ts` (10) и
   `tests/native/back-integration.test.ts` (6), H-1
   `tests/audio/haptics.test.ts` (16), `tests/native/haptics.test.ts` (2) и
-  `tests/native/haptics-bridge.test.ts` (3).
-- **E2E:** `npm run e2e` — 9 сценариев, 164 проверки, exit 0; сценарий
+  `tests/native/haptics-bridge.test.ts` (3), `tests/game/collisions.test.ts` (5),
+  `tests/game/blitz-results.test.ts` (1) и `tests/ui/blitz-results.test.ts` (1).
+- **E2E:** `npm run e2e` — 9 сценариев, 166 проверок, exit 0; сценарий
   `09-updates` (OTA-UI) блокирует `*lbb4000-dotcom.github.io*` и проверяет
   ровно 3 запроса `manifest.json`; отчёты в `reports/stage5c/` и
   `reports/stage6b/`.

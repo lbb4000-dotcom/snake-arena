@@ -144,7 +144,35 @@ export interface TreasureResult {
   mass: number;
   rank: number;
   kills: number;
+  /** Взятые сюрпризы-сундуки. */
+  chests: number;
+  /** Очки за побеждённых врагов. */
+  killScore: number;
+  /** Очки за взятые сюрпризы. */
+  chestScore: number;
+  /** Очки за лут и прочие награды. */
+  lootScore: number;
+  /** Длительность забега на время, секунды. */
+  timePlayed: number;
 }
+
+/** Строка таблицы лидеров Blitz (сортировка по очкам). */
+export interface BlitzStanding {
+  id: number;
+  isPlayer: boolean;
+  score: number;
+  mass: number;
+  kills: number;
+  chests: number;
+  rank: number;
+}
+
+/** Параметры подрезки хвоста при столкновении (не насмерть). */
+export const TAIL_CUT_FRACTION = 0.25;
+export const TAIL_CUT_MIN_CUT = 30;
+export const TAIL_CUT_MIN_LENGTH = 60;
+export const TAIL_CUT_INVULN = 1;
+export const HEAD_ON_TIE_BOTH_DIE = true;
 
 export class World {
   readonly arena: Arena;
@@ -174,7 +202,18 @@ export class World {
   private finishedValue = false;
   private treasureTimeLeft = 0;
   private lootTargetValue: number;
-  private readonly treasureResult: TreasureResult = { score: 0, mass: 0, rank: 0, kills: 0 };
+  private readonly treasureResult: TreasureResult = {
+    score: 0,
+    mass: 0,
+    rank: 0,
+    kills: 0,
+    chests: 0,
+    killScore: 0,
+    chestScore: 0,
+    lootScore: 0,
+    timePlayed: 0,
+  };
+  private readonly blitzStandingsValue: BlitzStanding[] = [];
 
   /** Предсозданные акторы: первые 1 + botCount видны, остальные ждут уровня. */
   private readonly allActors: readonly Actor[];
@@ -357,7 +396,7 @@ export class World {
       this.startCampaign(campaignData === null ? 1 : campaignData.index);
     } else {
       this.spawnLoot(this.lootTargetValue);
-      this.leaderboard.update(this.actorsValue, player);
+      this.leaderboard.update(this.actorsValue, player, mode === 'treasure');
     }
   }
 
@@ -427,6 +466,11 @@ export class World {
   /** Итог блиц-режима; в classic содержит нули. */
   get result(): TreasureResult {
     return this.treasureResult;
+  }
+
+  /** Таблица лидеров Blitz (заполняется при завершении времени). */
+  get blitzStandings(): readonly BlitzStanding[] {
+    return this.blitzStandingsValue;
   }
 
   get eventState(): EventState {
@@ -731,6 +775,9 @@ export class World {
     else this.campaign.startCampaign(data.index);
     this.player.score = 0;
     this.player.kills = 0;
+    this.player.chests = 0;
+    this.player.killScore = 0;
+    this.player.chestScore = 0;
     this.applyCampaignLevel();
   }
 
@@ -832,6 +879,9 @@ export class World {
     player.slowUntil = 0;
     player.terrainSlow = 1;
     player.dropDone = false;
+    player.chests = 0;
+    player.killScore = 0;
+    player.chestScore = 0;
     player.energy = BOOST_START_ENERGY;
     player.effects.clear();
   }
@@ -849,6 +899,9 @@ export class World {
     bot.snake.reset(config);
     bot.score = 0;
     bot.kills = 0;
+    bot.chests = 0;
+    bot.killScore = 0;
+    bot.chestScore = 0;
     bot.alive = true;
     bot.respawnIn = 0;
     bot.shieldCharges = 0;
@@ -1210,7 +1263,7 @@ export class World {
     this.leaderboardTimer += h;
     if (this.leaderboardTimer >= LEADERBOARD_INTERVAL) {
       this.leaderboardTimer %= LEADERBOARD_INTERVAL;
-      this.leaderboard.update(this.actors, this.player);
+      this.leaderboard.update(this.actors, this.player, this.mode === 'treasure');
     }
 
     // 16. Пополнение лута (×2 в treasure и во время лихорадки).
@@ -1262,6 +1315,9 @@ export class World {
       hash = this.mix(hash, actor.effects.durationScale);
       hash = this.mix(hash, actor.score);
       hash = this.mix(hash, actor.kills);
+      hash = this.mix(hash, actor.chests);
+      hash = this.mix(hash, actor.killScore);
+      hash = this.mix(hash, actor.chestScore);
       hash = this.mix(hash, actor.energy);
       hash = this.mix(hash, actor.respawnIn);
       hash = this.mix(hash, actor.shieldCharges);
@@ -1305,6 +1361,11 @@ export class World {
     hash = this.mix(hash, this.treasureResult.mass);
     hash = this.mix(hash, this.treasureResult.rank);
     hash = this.mix(hash, this.treasureResult.kills);
+    hash = this.mix(hash, this.treasureResult.chests);
+    hash = this.mix(hash, this.treasureResult.killScore);
+    hash = this.mix(hash, this.treasureResult.chestScore);
+    hash = this.mix(hash, this.treasureResult.lootScore);
+    hash = this.mix(hash, this.treasureResult.timePlayed);
     hash = this.mix(hash, this.leaderboard.playerRank);
 
     const events = this.eventDirector;
@@ -1499,8 +1560,10 @@ export class World {
     if (actor.isPlayer) this.signals.push('death', deathX, deathY, mass);
     if (killer !== undefined && killer !== actor && killer.alive) {
       const multiplier = bountyTarget && killer.isPlayer ? BOUNTY_MULTIPLIER : 1;
-      killer.score += (50 + Math.floor(mass / 10)) * multiplier;
+      const points = (50 + Math.floor(mass / 10)) * multiplier;
+      killer.score += points;
       killer.kills++;
+      killer.killScore += points;
       if (killer.isPlayer) this.signals.push('kill', deathX, deathY, mass);
     }
     if (bountyTarget) this.eventDirector.cancelBounty();
@@ -1510,17 +1573,54 @@ export class World {
   private finishTreasure(): void {
     this.finishedValue = true;
     this.treasureTimeLeft = 0;
-    this.leaderboard.update(this.actors, this.player);
-    this.treasureResult.score = this.player.score;
-    this.treasureResult.mass = this.player.snake.length;
-    this.treasureResult.rank = this.leaderboard.playerRank;
-    this.treasureResult.kills = this.player.kills;
-    this.signals.push(
-      'victory',
-      this.player.snake.x,
-      this.player.snake.y,
-      this.treasureResult.score,
-    );
+    this.leaderboard.update(this.actors, this.player, true);
+    const player = this.player;
+    const result = this.treasureResult;
+    const score = player.score;
+    result.score = score;
+    result.mass = player.snake.length;
+    result.kills = player.kills;
+    result.chests = player.chests;
+    result.killScore = player.killScore;
+    result.chestScore = player.chestScore;
+    result.lootScore = Math.max(0, score - player.killScore - player.chestScore);
+    result.timePlayed = TREASURE_DURATION;
+    this.fillBlitzStandings();
+    result.rank = this.leaderboard.playerRank;
+    for (let i = 0; i < this.blitzStandingsValue.length; i++) {
+      const entry = this.blitzStandingsValue[i] as BlitzStanding;
+      if (entry.isPlayer) {
+        result.rank = entry.rank;
+        break;
+      }
+    }
+    this.signals.push('victory', player.snake.x, player.snake.y, score);
+  }
+
+  /** Снимок таблицы лидеров Blitz: все видимые змеи по очкам, затем по массе. */
+  private fillBlitzStandings(): void {
+    const standings = this.blitzStandingsValue;
+    standings.length = 0;
+    for (let i = 0; i < this.actors.length; i++) {
+      const actor = this.actors[i] as Actor;
+      standings.push({
+        id: actor.snake.id,
+        isPlayer: actor.isPlayer,
+        score: actor.score,
+        mass: actor.snake.length,
+        kills: actor.kills,
+        chests: actor.chests,
+        rank: 0,
+      });
+    }
+    standings.sort((a, b) => {
+      if (a.score !== b.score) return b.score - a.score;
+      if (a.mass !== b.mass) return b.mass - a.mass;
+      return a.id - b.id;
+    });
+    for (let i = 0; i < standings.length; i++) {
+      (standings[i] as BlitzStanding).rank = i + 1;
+    }
   }
 
   private createActor(id: number, isPlayer: boolean): Actor {
@@ -1665,7 +1765,8 @@ export class World {
     if (this.timeValue < actor.invulnUntil) return;
     const snake = actor.snake;
     if (circleArenaOverlap(this.arena, snake.x, snake.y, snake.headRadius)) {
-      this.handleLethal(actor, index, -1);
+      // Удар о границу арены не убивает: отбрасываем и укорачиваем хвост.
+      this.handleTailCut(actor);
       return;
     }
     const hits = this.bodies.hitTestAll(
@@ -1675,15 +1776,83 @@ export class World {
       actor.snake.id,
       this.ownerBuffer,
     );
-    if (hits > 0) {
-      const ownerId = this.ownerBuffer[0] as number;
-      if (ownerId >= 0 && ownerId < this.actors.length) {
-        this.handleLethal(actor, index, ownerId);
-      } else {
-        // Тело босса (id >= 100) смертельно, но очков убийце не даёт.
-        this.handleLethal(actor, index, -1);
+    if (hits === 0) return;
+
+    // 1. Лоб в лоб со змеёй: побеждает более крупная, слабая погибает.
+    for (let h = 0; h < hits; h++) {
+      const ownerId = this.ownerBuffer[h] as number;
+      if (ownerId < 0 || ownerId >= this.actors.length) continue;
+      const other = this.actors[ownerId] as Actor;
+      if (!other.alive) continue;
+      if (this.headsCollide(actor, other)) {
+        this.handleHeadOn(actor, index, ownerId);
+        return;
       }
     }
+
+    // 2. Подрезка телом другой змеи: слабая теряет часть хвоста, сильная цела.
+    for (let h = 0; h < hits; h++) {
+      const ownerId = this.ownerBuffer[h] as number;
+      if (ownerId >= 0 && ownerId < this.actors.length) {
+        const other = this.actors[ownerId] as Actor;
+        if (!other.alive) continue;
+        if (snake.length > other.snake.length) {
+          this.handleTailCut(other);
+        } else {
+          this.handleTailCut(actor);
+        }
+        return;
+      }
+    }
+
+    // 3. Тело босса (id >= 100) по-прежнему смертельно для змеи.
+    this.handleLethal(actor, index, -1);
+  }
+
+  /** Головы двух змей пересекаются (лобовое столкновение). */
+  private headsCollide(a: Actor, b: Actor): boolean {
+    const dx = a.snake.x - b.snake.x;
+    const dy = a.snake.y - b.snake.y;
+    const radius = a.snake.headRadius + b.snake.headRadius;
+    return dx * dx + dy * dy <= radius * radius;
+  }
+
+  /**
+   * Лобовое столкновение двух змей: крупнее выигрывает и остаётся целой,
+   * меньшая погибает (очки убийцы — победителю). При равной длине гибнут обе.
+   */
+  private handleHeadOn(actor: Actor, index: number, otherIndex: number): void {
+    const other = this.actors[otherIndex] as Actor;
+    const actorLength = actor.snake.length;
+    const otherLength = other.snake.length;
+    if (actorLength < otherLength) {
+      this.handleLethal(actor, index, otherIndex);
+    } else if (actorLength === otherLength) {
+      this.handleLethal(actor, index, HEAD_ON_TIE_BOTH_DIE ? -1 : otherIndex);
+    }
+  }
+
+  /**
+   * Столкновение без гибели (стена или подрезка тела): щит расходуется и
+   * отбрасывает, иначе укорачивается хвост, змея отбрасывается и получает
+   * короткую неуязвимость, чтобы не терять хвост каждый кадр.
+   */
+  private handleTailCut(actor: Actor): void {
+    if (this.timeValue < actor.invulnUntil) return;
+    if (actor.shieldCharges > 0) {
+      actor.shieldCharges = 0;
+      actor.invulnUntil = this.timeValue + 1.5 * actor.invulnScale;
+      this.bounce(actor);
+      return;
+    }
+    const length = actor.snake.length;
+    if (length > TAIL_CUT_MIN_LENGTH) {
+      const cut = Math.max(TAIL_CUT_MIN_CUT, length * TAIL_CUT_FRACTION);
+      const remaining = Math.max(TAIL_CUT_MIN_LENGTH, length - cut);
+      if (remaining < length) actor.snake.shrink(length - remaining);
+    }
+    actor.invulnUntil = this.timeValue + TAIL_CUT_INVULN * actor.invulnScale;
+    this.bounce(actor);
   }
 
   /** Шаг босса: таймеры, автомат атаки, эффекты, мины и замедление лужей. */

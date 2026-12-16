@@ -21,7 +21,7 @@ describe('Щит и крио-волна', () => {
     expect(Math.hypot(player.snake.x, player.snake.y)).toBeLessThan(radius - 20);
   });
 
-  it('второе смертельное во время неуязвимости игнорируется, после — убивает', () => {
+  it('после щита удар о стену укорачивает хвост и отбрасывает, не убивая', () => {
     const world = new World({ seed: 10, botCount: 0, lootTarget: 0 });
     const player = world.player;
     const radius = world.arena.radius;
@@ -31,15 +31,21 @@ describe('Щит и крио-волна', () => {
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.shieldCharges).toBe(0);
+    const afterShieldLength = player.snake.length;
+    expect(afterShieldLength).toBe(240);
 
     player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
     world.step(DT);
     expect(player.alive).toBe(true);
 
+    player.invulnUntil = 0;
+    player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
     world.setPlayerSteer(0);
-    for (let i = 0; i < 40 && player.alive; i++) world.step(DT);
-    expect(player.alive).toBe(false);
-    expect(player.respawnIn).toBeGreaterThan(0);
+    world.step(DT);
+    expect(player.alive).toBe(true);
+    expect(player.snake.length).toBeLessThan(240);
+    expect(player.invulnUntil).toBeGreaterThan(world.time);
+    expect(world.arena.isInside(player.snake.x, player.snake.y, player.snake.headRadius)).toBe(true);
   });
 
   it('крио замедляет ботов в радиусе 450 на 5 с и не замедляет игрока', () => {

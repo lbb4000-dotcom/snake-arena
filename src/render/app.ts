@@ -39,6 +39,7 @@ import {
 import { MenuOverlay, createMenuShowcaseSave } from '../ui/menu';
 import type { MenuGameMode } from '../ui/menu';
 import { PauseOverlay, PauseHudButton } from '../ui/pause';
+import { BlitzResultsOverlay } from '../ui/blitz-results';
 import { BoostButton } from '../ui/controls';
 import { ScreenState } from '../ui/pause-state';
 import type { PlayScreen } from '../ui/pause-state';
@@ -147,6 +148,11 @@ export interface DebugResultState {
   mass: number;
   rank: number;
   kills: number;
+  chests: number;
+  killScore: number;
+  chestScore: number;
+  lootScore: number;
+  timePlayed: number;
 }
 
 export interface DebugJoystickState {
@@ -218,6 +224,7 @@ export interface DebugState {
   timeLeft: number;
   finished: boolean;
   result: DebugResultState;
+  resultsOpen: boolean;
   campaign: DebugCampaignState;
   coinsCollected: number;
   crystalsCollected: number;
@@ -243,6 +250,8 @@ export interface SnakeArenaDebug {
   advance(seconds: number): number;
   spawnCoinsAhead(count: number, distanceStep?: number): number;
   spawnCrystalsAhead(count: number, distanceStep?: number): number;
+  /** E2E: завершить текущий забег смертью игрока (только ?e2e=1). */
+  killPlayer(): boolean;
   setTouchMode(mode: ControlMode): void;
   openTab(tab: MenuTabId): void;
   openPause(): boolean;
@@ -616,8 +625,10 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     let settings!: SettingsOverlay;
     let menu!: MenuOverlay;
     let pause!: PauseOverlay;
+    let results!: BlitzResultsOverlay;
     let session!: SaveSession;
     let lastDeathMass = -1;
+    let blitzNewRecord = false;
     let debugCoinSignals = 0;
     let debugCrystalSignals = 0;
     const debugInvulnerability = new DebugInvulnerability();
@@ -669,7 +680,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     const updateChrome = (): void => {
       root.dataset.screen = screen.current;
-      const allowed = controlsAllowed();
+      const resultsOpen = results?.isOpen === true;
+      root.dataset.results = resultsOpen ? '1' : '0';
+      const allowed = controlsAllowed() && !resultsOpen;
       pauseHud.setVisible(allowed);
       boostButton.setVisible(allowed);
       if (!allowed) boostButton.setActive(false);
@@ -827,6 +840,16 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       onUiClick: () => audio.play('ui-click'),
     });
 
+    results = new BlitzResultsOverlay(root, {
+      onRestart: () => {
+        restartCurrentMode();
+      },
+      onGoMenu: () => {
+        goToMenu();
+      },
+      onUiClick: () => audio.play('ui-click'),
+    });
+
     session = new SaveSession({
       data: saveData,
       write: preserveSave ? (data) => persistSave(data) : () => false,
@@ -839,6 +862,27 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     menu.setData(saveData);
     pause.setData(saveData);
     garageHud.setCoins(saveData.coins);
+
+    const openBlitzResults = (): void => {
+      if (results.isOpen) return;
+      const result = world.result;
+      resetActiveInput();
+      results.open({
+        score: result.score,
+        mass: result.mass,
+        rank: result.rank,
+        kills: result.kills,
+        chests: result.chests,
+        killScore: result.killScore,
+        chestScore: result.chestScore,
+        lootScore: result.lootScore,
+        timePlayed: result.timePlayed,
+        bestScore: session.data.best.blitzScore,
+        newRecord: blitzNewRecord,
+        standings: world.blitzStandings,
+      });
+      updateChrome();
+    };
 
     const completeRunSummary = (): void => {
       if (session.activeRunId === null) return;
@@ -904,6 +948,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const startMode = (targetMode: GameMode): void => {
       completeRunSummary();
       resetActiveInput();
+      results.close();
+      blitzNewRecord = false;
       menu.close();
       pause.close();
       garage.close();
@@ -919,6 +965,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     };
 
     const pauseGame = (): void => {
+      if (results?.isOpen === true) return;
       if (!screen.requestPause()) return;
       resetActiveInput();
       audio.setPaused(true);
@@ -940,6 +987,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       const campaignLevel = targetMode === 'campaign' ? Math.max(1, world.campaignLevel) : null;
       completeRunSummary();
       resetActiveInput();
+      results.close();
+      blitzNewRecord = false;
       pause.close();
       menu.close();
       garage.close();
@@ -956,6 +1005,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const goToMenu = (): void => {
       completeRunSummary();
       resetActiveInput();
+      results.close();
+      blitzNewRecord = false;
       pause.close();
       garage.close();
       settings.close();
@@ -1016,6 +1067,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         if (world.finished) {
           if (session.activeRunId !== null) {
             const result = world.result;
+            const previousBest = session.data.best.blitzScore;
             session.finishRun({
               mode: 'treasure',
               score: result.score,
@@ -1024,7 +1076,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
               campaignComplete: false,
               coinsEarned: 0,
             });
+            blitzNewRecord = result.score > previousBest && result.score > 0;
           }
+          openBlitzResults();
           return;
         }
         if (session.activeRunId === null && player.alive) session.beginRun();
@@ -1103,7 +1157,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') {
         session.flush();
-        if (!frozen && !isShowcaseUi && screen.playing) {
+        if (!frozen && !isShowcaseUi && screen.playing && results?.isOpen !== true) {
           if (garage.isOpen) garage.close();
           if (settings.isOpen) settings.close();
           pauseGame();
@@ -1118,6 +1172,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     const onAppKeyDown = (event: KeyboardEvent): void => {
       if (event.repeat || event.defaultPrevented) return;
+      if (results?.isOpen === true) return;
       if (event.code === 'Escape' || event.code === 'KeyP') {
         if (garage.isOpen || settings.isOpen) return;
         if (screen.playing && !frozen && !isShowcaseUi) {
@@ -1342,7 +1397,13 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           mass: world.result.mass,
           rank: world.result.rank,
           kills: world.result.kills,
+          chests: world.result.chests,
+          killScore: world.result.killScore,
+          chestScore: world.result.chestScore,
+          lootScore: world.result.lootScore,
+          timePlayed: world.result.timePlayed,
         },
+        resultsOpen: results.isOpen,
         campaign: {
           active: world.mode === 'campaign',
           level: world.mode === 'campaign' ? world.campaignLevel : 0,
@@ -1445,6 +1506,11 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           spawnLootLine('coin', count, distanceStep),
         spawnCrystalsAhead: (count: number, distanceStep?: number): number =>
           spawnLootLine('crystal', count, distanceStep),
+        killPlayer: (): boolean => {
+          if (!world.player.alive) return false;
+          world.killActor(world.player);
+          return true;
+        },
         setTouchMode: (mode: ControlMode): void => {
           if (mode !== 'joystick' && mode !== 'follow') return;
           session.commit(setControlMode(session.data, mode));
@@ -1573,6 +1639,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
         touchInput.detach();
         basicInput.detach();
         pause.destroy();
+        results.destroy();
         menu.destroy();
         garage.destroy();
         settings.destroy();

@@ -43,6 +43,28 @@ export function formatScore(score: number): string {
   return `Очки ${Math.round(score)}`;
 }
 
+/** Число силы змейки у головы: округлённая длина (масса) в px. */
+export function strengthValue(length: number): number {
+  if (!Number.isFinite(length) || length <= 0) return 0;
+  return Math.round(length);
+}
+
+export type StrengthRelation = 'player' | 'stronger' | 'weaker' | 'equal';
+
+/** Сравнение силы змейки с игроком: красный — сильнее, зелёный — слабее. */
+export function strengthRelation(
+  actorLength: number,
+  playerLength: number,
+  isPlayer = false,
+): StrengthRelation {
+  if (isPlayer) return 'player';
+  const actor = Number.isFinite(actorLength) ? actorLength : 0;
+  const player = Number.isFinite(playerLength) ? playerLength : 0;
+  if (actor > player) return 'stronger';
+  if (actor < player) return 'weaker';
+  return 'equal';
+}
+
 export function formatMode(mode: GameMode): string {
   switch (mode) {
     case 'classic':

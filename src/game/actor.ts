@@ -42,6 +42,12 @@ export class Actor {
 
   score = 0;
   kills = 0;
+  /** Взятые сюрпризы-сундуки (только игрок). */
+  chests = 0;
+  /** Очки, начисленные за побеждённых врагов. */
+  killScore = 0;
+  /** Очки, начисленные за взятые сюрпризы-сундуки. */
+  chestScore = 0;
   energy = BOOST_START_ENERGY;
   alive = true;
   respawnIn = 0;
@@ -131,6 +137,9 @@ export class Actor {
     });
     this.score = 0;
     this.kills = 0;
+    this.chests = 0;
+    this.killScore = 0;
+    this.chestScore = 0;
     this.energy = BOOST_START_ENERGY;
     this.alive = true;
     this.respawnIn = 0;

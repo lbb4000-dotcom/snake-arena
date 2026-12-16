@@ -647,7 +647,11 @@ export class EventDirector {
       this.signals.push('chest', this.chestXValue, this.chestYValue, CHEST_REWARD_SCORE);
     }
 
-    if (this.player.alive) this.player.score += CHEST_REWARD_SCORE;
+    if (this.player.alive) {
+      this.player.score += CHEST_REWARD_SCORE;
+      this.player.chests++;
+      this.player.chestScore += CHEST_REWARD_SCORE;
+    }
 
     for (let i = 0; i < CHEST_COINS; i++) {
       if (this.loot.activeCount >= this.loot.capacity) break;

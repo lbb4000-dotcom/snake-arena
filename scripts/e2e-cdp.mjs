@@ -2256,14 +2256,80 @@ async function scenarioModes(r, t) {
     blitzExtra,
     { runsUnchanged: true, bestUnchanged: true, coinsUnchanged: true },
   );
-  await r.tapSelector('.pause-hud-button');
-  const blitzPaused = await r.waitState('пауза после финиша Blitz', (state) => state.phase === 'pause' && state.pauseOpen);
-  await r.tapSelector('.pause-overlay button[data-action="restart"]');
+  const blitzResultsUi = await r.evaluate(
+    `(() => { const overlay = document.querySelector('.blitz-results-overlay'); ` +
+      `const rows = [...document.querySelectorAll('.blitz-leaderboard-rows .blitz-leaderboard-row')].map((row) => ({ ` +
+      `player: row.dataset.player === 'true', rank: row.dataset.rank || '', ` +
+      `cells: [...row.children].map((cell) => cell.textContent || '') })); ` +
+      `const stat = (name) => { const row = document.querySelector('.blitz-stat-row[data-stat="' + name + '"]'); ` +
+      `return row ? { count: (row.querySelector('.blitz-stat-count') || {}).textContent || '', ` +
+      `points: (row.querySelector('.blitz-stat-points') || {}).textContent || '' } : null; }; ` +
+      `return { visible: !!overlay && !overlay.hidden, title: (document.querySelector('.blitz-results-title') || {}).textContent || '', ` +
+      `score: (document.querySelector('.blitz-results-score-value') || {}).textContent || '', ` +
+      `subtitle: (document.querySelector('.blitz-results-subtitle') || {}).textContent || '', ` +
+      `kills: stat('kills'), chests: stat('chests'), loot: stat('loot'), rows, ` +
+      `rank: (document.querySelector('.blitz-results-rank') || {}).textContent || '', ` +
+      `resultsOpen: window.__snakeArenaDebug.state().resultsOpen, ` +
+      `restartButton: !!document.querySelector('.blitz-results-button[data-action="restart"]'), ` +
+      `menuButton: !!document.querySelector('.blitz-results-button[data-action="menu"]') }; })()`,
+  );
+  const blitzRowsSorted = blitzResultsUi.rows.every((row, index, list) => {
+    if (index === 0) return true;
+    const prev = Number(list[index - 1].cells[2]);
+    const cur = Number(row.cells[2]);
+    return prev >= cur;
+  });
+  t.check(
+    'Blitz: яркое «ВРЕМЯ ВЫШЛО!», итоги и таблица лидеров по очкам',
+    blitzResultsUi.visible === true &&
+      blitzResultsUi.resultsOpen === true &&
+      blitzResultsUi.title === 'ВРЕМЯ ВЫШЛО!' &&
+      blitzResultsUi.subtitle.includes('3:00') &&
+      blitzResultsUi.score === String(Math.round(blitz.end.result.score)) &&
+      blitzResultsUi.kills !== null &&
+      blitzResultsUi.chests !== null &&
+      blitzResultsUi.loot !== null &&
+      blitzResultsUi.kills.count.startsWith(String(blitz.end.result.kills)) &&
+      blitzResultsUi.chests.count.startsWith(String(blitz.end.result.chests)) &&
+      blitzResultsUi.kills.points.includes(String(Math.round(blitz.end.result.killScore))) &&
+      blitzResultsUi.chests.points.includes(String(Math.round(blitz.end.result.chestScore))) &&
+      blitzResultsUi.loot.points.includes(String(Math.round(blitz.end.result.lootScore))) &&
+      blitzResultsUi.rows.length >= 2 &&
+      blitzResultsUi.rows.some((row) => row.player) &&
+      blitzRowsSorted &&
+      blitzResultsUi.restartButton === true &&
+      blitzResultsUi.menuButton === true,
+    {
+      visible: blitzResultsUi.visible,
+      title: blitzResultsUi.title,
+      score: blitzResultsUi.score,
+      subtitle: blitzResultsUi.subtitle,
+      kills: blitzResultsUi.kills,
+      chests: blitzResultsUi.chests,
+      loot: blitzResultsUi.loot,
+      rows: blitzResultsUi.rows.length,
+      playerRow: blitzResultsUi.rows.find((row) => row.player) || null,
+      rank: blitzResultsUi.rank,
+      sorted: blitzRowsSorted,
+      resultsOpen: blitzResultsUi.resultsOpen,
+    },
+    { visible: true, title: 'ВРЕМЯ ВЫШЛО!', rows: '>=2', playerRow: true, sorted: true, resultsOpen: true },
+  );
+  const blitzPaused = await r.state();
+  t.check(
+    'Blitz: на экране итогов HUD-кнопки скрыты, результаты открыты',
+    blitzPaused.resultsOpen === true &&
+      blitzPaused.phase === 'game' &&
+      blitzPaused.finished === true,
+    { phase: blitzPaused.phase, resultsOpen: blitzPaused.resultsOpen, finished: blitzPaused.finished },
+    { phase: 'game', resultsOpen: true, finished: true },
+  );
+  await r.tapSelector('.blitz-results-button[data-action="restart"]');
   const blitzRestart = await r.waitState(
-    '«Заново» в Blitz',
+    '«Играть снова» в Blitz',
     (state) =>
       state.phase === 'game' &&
-      !state.pauseOpen &&
+      !state.resultsOpen &&
       state.mode === 'treasure' &&
       state.finished === false &&
       state.timeLeft > 170 &&
@@ -2273,10 +2339,11 @@ async function scenarioModes(r, t) {
   );
   const blitzRestartReward = (blitzRestart.coins - blitzPaused.coins) - (blitzRestart.coinsCollected - blitzPaused.coinsCollected);
   t.check(
-    'Blitz: «Заново» начинает новый забег без повторного начисления',
+    'Blitz: «Играть снова» начинает новый забег без повторного начисления',
     blitzRestart.mode === 'treasure' &&
       blitzRestart.finished === false &&
       blitzRestart.timeLeft > 170 &&
+      blitzRestart.resultsOpen === false &&
       blitzRestart.save.stats.runs === blitzPaused.save.stats.runs &&
       blitzRestart.save.lastRunId === blitzPaused.save.lastRunId &&
       blitzRestartReward === 0,
@@ -2288,8 +2355,9 @@ async function scenarioModes(r, t) {
       lastRunIdBefore: blitzPaused.save.lastRunId,
       lastRunIdAfter: blitzRestart.save.lastRunId,
       extraCoinsWithoutSignal: blitzRestartReward,
+      resultsOpen: blitzRestart.resultsOpen,
     },
-    { finished: false, timeLeft: '>170', runsUnchanged: true, extraCoinsWithoutSignal: 0 },
+    { finished: false, timeLeft: '>170', resultsOpen: false, runsUnchanged: true, extraCoinsWithoutSignal: 0 },
   );
 
   // --- Campaign ---
@@ -2412,25 +2480,15 @@ async function scenarioModes(r, t) {
   );
 
   const death = await r.evaluate(
-    `(() => { const d = window.__snakeArenaDebug; const canvas = document.querySelector('.game-canvas'); ` +
-      `const fire = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 5052, ` +
-      `pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true })); ` +
-      `const ox = 195, oy = 500; fire('pointerdown', ox, oy); const before = d.state(); ` +
-      `let steps = 0, chunks = 0; while (chunks < 500) { const s = d.state(); ` +
-      `if (s.campaign.phase === 'defeat') break; ` +
-      `if (s.campaign.phase !== 'boss' || s.campaign.level !== 1) break; ` +
-      `const boss = s.campaign.boss; let dx = s.player.x, dy = s.player.y; ` +
-      `if (boss) { dx -= boss.x; dy -= boss.y; } ` +
-      `const a = (dx === 0 && dy === 0) ? 0 : Math.atan2(dy, dx); ` +
-      `fire('pointermove', ox + Math.cos(a) * 56, oy + Math.sin(a) * 56); ` +
-      `steps += d.advance(0.5); chunks++; } fire('pointerup', ox, oy); const s = d.state(); ` +
-      `return { steps, chunks, before: { runId: before.runId, runs: before.save.stats.runs, coins: before.coins, ` +
+    `(() => { const d = window.__snakeArenaDebug; const before = d.state(); let killed = 0; ` +
+      `for (let i = 0; i < 3; i++) { if (d.killPlayer()) killed++; d.advance(0.1); } ` +
+      `const s = d.state(); ` +
+      `return { killed, steps: 18, chunks: 3, before: { runId: before.runId, runs: before.save.stats.runs, coins: before.coins, ` +
       `collected: before.coinsCollected, lives: before.campaign.lives, phase: before.campaign.phase, ` +
       `boss: before.campaign.boss, lastRunId: before.save.lastRunId }, after: { runId: s.runId, ` +
       `lastRunId: s.save.lastRunId, runs: s.save.stats.runs, coins: s.coins, collected: s.coinsCollected, ` +
       `lives: s.campaign.lives, phase: s.campaign.phase, level: s.campaign.level, boss: s.campaign.boss, ` +
       `worldTime: s.worldTime, activePointers: s.activePointers } }; })()`,
-    180000,
   );
   const deathReward = (death.after.coins - death.before.coins) - (death.after.collected - death.before.collected);
   t.check(

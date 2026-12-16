@@ -9,6 +9,8 @@ import {
   formatMode,
   formatScore,
   formatTimer,
+  strengthRelation,
+  strengthValue,
 } from '../../src/render/hud-format';
 
 describe('HUD: форматирование', () => {
@@ -45,6 +47,17 @@ describe('HUD: форматирование', () => {
     expect(formatMassProgress(Number.NaN)).toBe('Масса 0%');
     expect(formatScore(1234.7)).toBe('Очки 1235');
     expect(formatScore(Number.NaN)).toBe('Очки 0');
+  });
+
+
+  it('число силы у головы и сравнение с игроком', () => {
+    expect(strengthValue(339.6)).toBe(340);
+    expect(strengthValue(-5)).toBe(0);
+    expect(strengthValue(Number.NaN)).toBe(0);
+    expect(strengthRelation(400, 300, false)).toBe('stronger');
+    expect(strengthRelation(200, 300, false)).toBe('weaker');
+    expect(strengthRelation(300, 300, false)).toBe('equal');
+    expect(strengthRelation(400, 300, true)).toBe('player');
   });
 
   it('режимы, фазы кампании и фаза босса', () => {

@@ -76,6 +76,21 @@ describe('Leaderboard: топ-5, корона и ранги', () => {
     expect(board.playerRank).toBe(4);
   });
 
+
+  it('в режиме по очкам (Blitz) сортирует по очкам, затем по массе, затем по id', () => {
+    const actors = [
+      makeActor(1, 900, 10),
+      makeActor(2, 200, 500),
+      makeActor(3, 400, 500),
+      makeActor(4, 100, 700),
+    ];
+    const board = new Leaderboard();
+    board.update(actors, actors[0] as Actor, true);
+    expect([board.getId(0), board.getId(1), board.getId(2), board.getId(3)]).toEqual([4, 3, 2, 1]);
+    expect(board.getScore(0)).toBe(700);
+    expect(board.playerRank).toBe(4);
+  });
+
   it('get-методы проверяют диапазон', () => {
     const actors = [makeActor(1, 300, 0)];
     const board = new Leaderboard();
