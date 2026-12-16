@@ -25,6 +25,15 @@ function stopActor(actor: Actor): void {
   actor.baseSpeed = 0;
 }
 
+/** 7Б: гасит детерминированные предложения перков (выбор слота 0) до шага. */
+function resolvePerks(world: World): void {
+  for (let i = 0; i < 4; i++) {
+    if (!world.perks.awaitingChoice) world.pollPerkOffer();
+    if (!world.perks.awaitingChoice) break;
+    world.choosePerk(0);
+  }
+}
+
 /** Раскладывает историю тела змеи по прямой и останавливает её. */
 function placeBody(actor: Actor, x: number, y: number, angle: number, length: number): void {
   actor.brain = null;
@@ -91,6 +100,7 @@ describe('Пищевая цепочка: большой ест маленько�
 
     expect(player.level).toBe(3);
     expect(bot.level).toBe(1);
+    resolvePerks(world);
     world.step(DT);
 
     expect(player.alive).toBe(true);
@@ -125,6 +135,7 @@ describe('Пищевая цепочка: большой ест маленько�
     expect(player.level).toBe(3);
     expect(bot.level).toBe(1);
 
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.snake.length).toBe(430);
@@ -154,6 +165,7 @@ describe('Пищевая цепочка: большой ест маленько�
     expect(player.level).toBe(3);
     expect(bot.level).toBe(1);
 
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.kills).toBe(1);
@@ -182,6 +194,7 @@ describe('Пищевая цепочка: большой ест маленько�
     expect(player.level).toBe(3);
     expect(bot.level).toBe(2);
 
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(bot.alive).toBe(true);
@@ -215,6 +228,7 @@ describe('Пищевая цепочка: большой ест маленько�
     });
     player.invulnUntil = 0;
     bot.invulnUntil = 0;
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(bot.alive).toBe(false);
@@ -256,6 +270,7 @@ describe('Пищевая цепочка: опасный хищник (бот н�
     const { world, player, bot } = setupHeadOn();
     expect(player.level).toBe(1);
     expect(bot.level).toBe(4);
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(false);
     expect(player.respawnIn).toBeGreaterThan(RESPAWN_DELAY - 0.1);
@@ -267,6 +282,7 @@ describe('Пищевая цепочка: опасный хищник (бот н�
   it('щит спасает игрока от хищника: расход щита, отскок и неуязвимость', () => {
     const { world, player, bot } = setupHeadOn();
     player.shieldCharges = 1;
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.shieldCharges).toBe(0);
@@ -277,6 +293,7 @@ describe('Пищевая цепочка: опасный хищник (бот н�
   it('неуязвимость защищает игрока от хищника', () => {
     const { world, player, bot } = setupHeadOn();
     player.invulnUntil = world.time + 5;
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(bot.kills).toBe(0);
@@ -300,6 +317,7 @@ describe('Пищевая цепочка: опасный хищник (бот н�
     });
     player.invulnUntil = 0;
     bot.invulnUntil = 0;
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(false);
     expect(bot.kills).toBe(1);

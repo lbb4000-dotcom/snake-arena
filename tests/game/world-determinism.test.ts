@@ -12,6 +12,7 @@ function runWorld(seed: number): World {
     const t = step * STEP_DT;
     world.setPlayerSteer(Math.sin(t * 1.7) * 1.1 + Math.sin(t * 0.37) * 0.4);
     world.setPlayerBoost(step % 240 < 50);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(STEP_DT);
   }
   return world;
@@ -39,7 +40,9 @@ describe('World: детерминизм симуляции', () => {
       const steer = Math.sin(step * 0.05) * 0.8;
       a.setPlayerSteer(steer);
       b.setPlayerSteer(steer);
+      if (a.perks.awaitingChoice) a.choosePerk(0);
       a.step(STEP_DT);
+      if (b.perks.awaitingChoice) b.choosePerk(0);
       b.step(STEP_DT);
       if (step % 30 === 0) expect(a.stateHash()).toBe(b.stateHash());
     }

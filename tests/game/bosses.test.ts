@@ -224,12 +224,15 @@ describe('Атаки боссов', () => {
     world.spawnBoss(1, -2200, 0, 0);
     expect(world.bossEffects.spawnPuddle(player.snake.x, player.snake.y, world.time)).toBe(true);
 
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.player.terrainSlow).toBeCloseTo(PUDDLE_SLOW_FACTOR, 6);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.player.snake.speed).toBeCloseTo(160 * PUDDLE_SLOW_FACTOR, 5);
 
     player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.player.terrainSlow).toBe(1);
   });
@@ -471,6 +474,7 @@ describe('Мир: API босса и мин', () => {
     let steps = 0;
     const limit = Math.round(MINE_INTERVAL / DT) + 60;
     while (world.minesState.count === 0 && steps < limit) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       steps++;
     }
@@ -488,6 +492,7 @@ describe('Мир: API босса и мин', () => {
     );
     expect(Math.min(dPlayer, dBoss, dMid)).toBeLessThanOrEqual(MINE_PAIR_RADIUS_MAX + 1e-6);
     mine.life = 0.01;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.minesState.count).toBe(0);
 
@@ -518,6 +523,7 @@ describe('Мир: детерминизм и устойчивость с босс
       const t = step * DT;
       world.setPlayerSteer(Math.sin(t * 1.7) * 1.1 + Math.sin(t * 0.37) * 0.4);
       world.setPlayerBoost(step % 240 < 50);
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
     }
     return world;
@@ -577,6 +583,7 @@ describe('Мир: детерминизм и устойчивость с босс
       const t = step * DT;
       world.setPlayerSteer(Math.sin(t * 1.3) * 1.1 + Math.cos(t * 0.2) * 0.4);
       world.setPlayerBoost(step % 300 < 60);
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
     }
 

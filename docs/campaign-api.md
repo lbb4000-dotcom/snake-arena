@@ -260,3 +260,31 @@ world.restartLevel();   // полный сброс текущего уровня
   поражения ведёт в меню (как с результатов: `hasRunResults` для
   `campaignPhase === 'defeat'` → `results` → `showMenu`,
   `tests/native/back-button.test.ts`).
+
+## Этап 7Б — 3 звезды, время уровня и открытие уровней
+
+- `World.campaignLevelTime` — время текущего уровня от `applyCampaignLevel`/
+  `restartLevel` до победы (растёт только в `collect`/`siren`/`boss`,
+  сбрасывается на новом уровне). Входит в `stateHash`.
+- На победе (`updateCampaignVictory`) `World.campaignStars =
+  starsForCampaignResult(true, campaign.lives, campaignLevelTime)`:
+  3★ — 3 жизни или время уровня ≤ `FAST_WIN_SECONDS = 90` с; 2★ — осталось
+  ≥2 жизней; 1★ — пройден. Поражение звёзд не даёт.
+- В `app.ts` победа уровня завершает забег (`finishRun`) с
+  `campaignLevelIndex = world.campaignLevel`, `livesLeft = world.lives`,
+  `levelTime = world.campaignLevelTime`, `stageStars = world.campaignStars`,
+  `campaignLevel = reached` (L+1 или 6) — см. `docs/save-api.md` и
+  `docs/progression-api.md`. `recordRun` хранит максимум звёзд по уровню
+  (`stageStars[6]`), открывает следующий уровень (`campaign.level`,
+  на чистом сохранении открыт только Ур. 1) и спутника за босса уровня.
+- `isCampaignLevelUnlocked(campaign.level, level)` — проверка доступности
+  уровня для окна «Звёзды и награды» (`ProgressionOverlay`, вкладка
+  «Звёзды и награды», кнопка «Играть» для открытых уровней; закрытые —
+  disabled «Закрыто»). `startMode('campaign', level)` в `app.ts` позволяет
+  запустить любой открытый уровень; `campaign.level` при этом не
+  уменьшается.
+- Старые сохранения v0/v1/v2 мигрируют в v3 с сохранением `campaign.level`
+  и `best.campaignLevel` (открытые уровни не теряются).
+- Тесты звёзд/уровней: `tests/game/progression.test.ts`,
+  `tests/save/progression-save.test.ts`, `tests/save/storage.test.ts`,
+  `tests/save/save-v3-migration.test.ts`.

@@ -135,6 +135,7 @@ describe('Смерть и дроп тела', () => {
 
     let guard = 0;
     while (!player.alive && guard < 100) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(0.05);
       guard++;
     }
@@ -147,6 +148,7 @@ describe('Смерть и дроп тела', () => {
       angle: 0,
       startLength: 300,
     });
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(0.02);
     expect(player.alive).toBe(true);
   });

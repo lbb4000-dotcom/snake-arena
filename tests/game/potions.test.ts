@@ -77,6 +77,7 @@ describe('Зелья: длительности, таймеры и эффекты
     const player = world.player;
     player.effects.apply('turbo');
     world.setPlayerBoost(true);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(1 / 60);
     expect(player.energy).toBe(100);
     expect(player.boostActive).toBe(false);

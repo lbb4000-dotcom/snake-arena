@@ -11,6 +11,7 @@ describe('World: стабильность длинной симуляции', ()
 
     for (let i = 0; i < 120; i++) {
       world.setPlayerSteer(Math.sin(i * 0.04) * 0.9);
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
     }
 
@@ -18,6 +19,7 @@ describe('World: стабильность длинной симуляции', ()
       const t = i * DT;
       world.setPlayerSteer(Math.sin(t * 1.3) * 1.1 + Math.cos(t * 0.2) * 0.4);
       world.setPlayerBoost(i % 300 < 60);
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
     }
 

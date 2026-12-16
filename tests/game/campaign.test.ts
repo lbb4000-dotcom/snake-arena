@@ -31,10 +31,19 @@ function makeCampaign(seed = SEED, level = 1): World {
   return new World({ seed, mode: 'campaign', campaignLevel: level });
 }
 
+function resolvePerks(world: World): void {
+  for (let i = 0; i < 4; i++) {
+    if (!world.perks.awaitingChoice) world.pollPerkOffer();
+    if (!world.perks.awaitingChoice) break;
+    world.choosePerk(0);
+  }
+}
+
 function growToTarget(world: World): void {
   const target = world.campaignState.targetMass;
   const missing = target - world.player.snake.length;
   if (missing > 0) world.player.snake.grow(missing + 20);
+  resolvePerks(world);
 }
 
 function advanceUntil(
@@ -44,6 +53,10 @@ function advanceUntil(
 ): number {
   let steps = 0;
   while (!predicate() && steps < maxSteps) {
+    if (world.perks.awaitingChoice) {
+      world.choosePerk(0);
+      continue;
+    }
     world.step(DT);
     steps++;
   }
@@ -413,6 +426,7 @@ describe('Кампания: детерминизм и стабильность',
   it('1800 шагов кампании без NaN и переполнений, вплоть до complete', () => {
     const world = makeCampaign(801, 1);
     for (let step = 0; step < 1800; step++) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       if (world.campaignPhase === 'collect') growToTarget(world);
       if (world.campaignPhase === 'boss' && world.boss !== null) {
         const boss = world.boss;

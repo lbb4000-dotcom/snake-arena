@@ -147,6 +147,7 @@ describe('World.eventVisualState', () => {
     const chestY = initial.chestY;
     for (let i = 0; i < 60; i++) {
       placePlayer(world, chestX - 20, chestY, 0);
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(1 / 60);
     }
     const visual = world.eventVisualState;

@@ -40,6 +40,7 @@ function ofKind(records: readonly SignalRecord[], kind: SignalKind): SignalRecor
 function advanceUntil(world: World, predicate: () => boolean, maxSteps: number): number {
   let steps = 0;
   while (!predicate() && steps < maxSteps) {
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     steps++;
   }
@@ -129,6 +130,7 @@ describe('World: сигналы поедания игроком', () => {
     world.loot.spawnShield(x, y, world.time);
     world.loot.spawnCryo(x, y, world.time);
 
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     const records = collect(world.signals);
     expect(ofKind(records, 'crystal')).toEqual([
@@ -146,6 +148,7 @@ describe('World: сигналы поедания игроком', () => {
     const bot = world.actors[1] as Actor;
     bot.snake.reset({ x: 500, y: 500, angle: 0, startLength: 240 });
     world.loot.spawnCrystal(bot.snake.x, bot.snake.y, 1, 10, world.time);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(collect(world.signals)).toEqual([]);
   });
@@ -192,6 +195,7 @@ describe('World: босс и сундук', () => {
     const world = new World({ seed: 51, botCount: 0, lootTarget: 0 });
     world.player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
     world.spawnBoss(0, -100, 0, 0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     const records = collect(world.signals);
@@ -205,6 +209,7 @@ describe('World: босс и сундук', () => {
     world.player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
     const boss = world.spawnBoss(0, -100, 0, 0);
     boss.armor = 1;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     const records = collect(world.signals);
@@ -230,6 +235,7 @@ describe('World: босс и сундук', () => {
         angle: 0,
         startLength: 240,
       });
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       steps++;
     }
@@ -260,11 +266,13 @@ describe('World: кампания и блиц', () => {
     boss.invulnUntil = 0;
     boss.contactCooldown = 0;
     expect(boss.hitArmor(world.time, 'contact')).toBe(true);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     // Этап 7А: victory приходит после 1.2-сек серии взрывов вдоль тела босса.
     expect(world.campaignPhase).toBe('boss');
     let guard = 0;
     while (world.campaignPhase !== 'victory' && guard < 120) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       guard++;
     }
@@ -285,6 +293,7 @@ describe('World: кампания и блиц', () => {
     const world = new World({ seed: 62, mode: 'campaign', campaignLevel: 1 });
     const target = world.campaignState.targetMass;
     world.player.snake.grow(target - world.player.snake.length + 20);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.campaignPhase).toBe('siren');
     expect(ofKind(collect(world.signals), 'siren')).toHaveLength(1);
@@ -309,6 +318,7 @@ describe('World: кампания и блиц', () => {
     const world = new World({ seed: 64, mode: 'treasure', botCount: 0, lootTarget: 0 });
     let steps = 0;
     while (!world.finished && steps < 4000) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(0.05);
       steps++;
     }
@@ -325,7 +335,9 @@ describe('Сигналы не влияют на детерминизм', () => {
     const withDrain = new World(options);
     const withoutDrain = new World(options);
     for (let i = 0; i < 180; i++) {
+      if (withDrain.perks.awaitingChoice) withDrain.choosePerk(0);
       withDrain.step(DT);
+      if (withoutDrain.perks.awaitingChoice) withoutDrain.choosePerk(0);
       withoutDrain.step(DT);
       withoutDrain.signals.clear();
     }

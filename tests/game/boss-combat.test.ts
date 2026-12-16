@@ -70,6 +70,7 @@ describe('Урон по броне босса', () => {
   it('касание головы босса по телу игрока: −1 броня, отскок ~60 px и дроп 12+8', () => {
     const world = makeCombatWorld(1);
     const boss = world.spawnBoss(0, -100, 0, 0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     expect(boss.armor).toBe(2);
@@ -85,12 +86,14 @@ describe('Урон по броне босса', () => {
   it('два касания в окне 2 с снимают только одну броню; после кулдауна — вторую', () => {
     const world = makeCombatWorld(2);
     const boss = world.spawnBoss(0, -100, 0, 0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(boss.armor).toBe(2);
     const firstLoot = countLoot(world);
     expect(firstLoot.crystals).toBe(BOSS_CONTACT_CRYSTALS);
 
     placeContact(world, boss);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(boss.armor).toBe(2);
     expect(countLoot(world)).toEqual(firstLoot);
@@ -98,11 +101,13 @@ describe('Урон по броне босса', () => {
     for (let i = 0; i < 130; i++) {
       world.player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
       parkBoss(boss);
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
     }
     expect(boss.contactCooldown).toBe(0);
 
     placeContact(world, boss);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(boss.armor).toBe(1);
     const secondLoot = countLoot(world);
@@ -139,6 +144,7 @@ describe('Урон по броне босса', () => {
     const world = makeCombatWorld(4);
     const boss = world.spawnBoss(0, -100, 0, 0);
     boss.armor = 1;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     expect(boss.armor).toBe(0);
@@ -165,6 +171,7 @@ describe('Урон по броне босса', () => {
     const world = makeCombatWorld(5);
     const boss = world.spawnBoss(0, -100, 0, 0);
     boss.armor = 1;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.bossDefeated).toBe(true);
     expect(world.bossEffects.spawnPuddle(0, 0, world.time)).toBe(true);
@@ -192,6 +199,7 @@ describe('Энерго-мины против босса', () => {
     expect(boss.contactCooldown).toBe(0);
 
     expect(world.mines.spawnAt(boss.snake.x, boss.snake.y, world.time)).toBe(true);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(boss.armor).toBe(2);
     expect(world.mines.count).toBe(0);
@@ -199,6 +207,7 @@ describe('Энерго-мины против босса', () => {
     expect(boss.contactCooldown).toBe(0);
 
     expect(world.mines.spawnAt(boss.snake.x, boss.snake.y, world.time)).toBe(true);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(boss.armor).toBe(2);
     expect(world.mines.count).toBe(1);
@@ -217,6 +226,7 @@ describe('Энерго-мины против босса', () => {
         thickness: boss.snake.thickness,
         startLength: boss.snake.length,
       });
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       wait++;
     }
@@ -232,6 +242,7 @@ describe('Энерго-мины против босса', () => {
     world.spawnBoss(0, -1800, -1800, 0);
     expect(world.mines.spawnAt(600, 0, world.time)).toBe(true);
 
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.player.alive).toBe(true);
     expect(world.minesState.playerInside).toBe(1);
@@ -248,12 +259,14 @@ describe('Тело босса смертельно для игрока', () => {
     world.player.snake.reset({ x: 300, y: 0, angle: 0, startLength: 240 });
     world.spawnBoss(0, 100, 0, Math.PI);
 
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(world.player.alive).toBe(false);
     expect(world.player.respawnIn).toBeGreaterThan(0);
 
     const deadAt = world.time;
     for (let i = 0; i < 220 && !world.player.alive; i++) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
     }
     expect(world.player.alive).toBe(true);

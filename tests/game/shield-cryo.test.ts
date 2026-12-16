@@ -12,6 +12,7 @@ describe('Щит и крио-волна', () => {
     player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
     player.shieldCharges = 1;
     world.setPlayerSteer(0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     expect(player.alive).toBe(true);
@@ -28,6 +29,7 @@ describe('Щит и крио-волна', () => {
     player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
     player.shieldCharges = 1;
     world.setPlayerSteer(0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.shieldCharges).toBe(0);
@@ -35,12 +37,14 @@ describe('Щит и крио-волна', () => {
     expect(afterShieldLength).toBe(240);
 
     player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(player.alive).toBe(true);
 
     player.invulnUntil = 0;
     player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
     world.setPlayerSteer(0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.snake.length).toBeLessThan(240);
@@ -65,6 +69,7 @@ describe('Щит и крио-волна', () => {
     expect(far.slowUntil).toBe(0);
     expect(player.slowUntil).toBe(0);
 
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(1 / 60);
     expect(near.snake.speed).toBeCloseTo(80, 5);
     expect(player.snake.speed).toBeCloseTo(160, 5);
@@ -120,6 +125,7 @@ describe('Щит и крио-волна', () => {
     player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
     player.shieldCharges = 1;
     world.setPlayerSteer(0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     expect(player.alive).toBe(true);

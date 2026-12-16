@@ -3,6 +3,14 @@ import type { Actor } from '../../src/game/actor';
 import { World } from '../../src/game/world';
 
 const DT = 1 / 60;
+
+function resolvePerks(world: World): void {
+  for (let i = 0; i < 4; i++) {
+    if (!world.perks.awaitingChoice) world.pollPerkOffer();
+    if (!world.perks.awaitingChoice) break;
+    world.choosePerk(0);
+  }
+}
 const POINT = { x: 0, y: 0 };
 
 function makeWorld(botCount = 1): World {
@@ -59,6 +67,7 @@ describe('Столкновения змей: сила решает исход', 
     player.invulnUntil = 0;
     bot.invulnUntil = 0;
 
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(bot.alive).toBe(true);
@@ -87,6 +96,7 @@ describe('Столкновения змей: сила решает исход', 
     player.invulnUntil = 0;
     bot.invulnUntil = 0;
 
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(bot.alive).toBe(true);
@@ -121,6 +131,7 @@ describe('Столкновения змей: сила решает исход', 
     player.invulnUntil = 0;
     bot.invulnUntil = 0;
 
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.snake.length).toBe(300);
@@ -157,6 +168,7 @@ describe('Столкновения змей: сила решает исход', 
     player.invulnUntil = 0;
     bot.invulnUntil = 0;
 
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(false);
     expect(bot.alive).toBe(false);
@@ -175,6 +187,7 @@ describe('Столкновения змей: сила решает исход', 
       startLength: 300,
     });
     player.invulnUntil = 0;
+    resolvePerks(world);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(player.snake.length).toBeLessThan(300);

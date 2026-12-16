@@ -20,6 +20,7 @@ import { BotBrain } from './bot';
 import type { BotContext } from './bot';
 import { POTION_COUNT, potionKindAt } from './potions';
 import {
+  BOOST_MAX_ENERGY,
   BOOST_MIN_LENGTH,
   BOOST_OVERLOAD_LENGTH_COST,
   BOOST_START_ENERGY,
@@ -78,6 +79,50 @@ import type {
 } from './visual';
 import { EVOLUTION_BASE_THICKNESS, lengthAfterLevelLoss } from './evolution';
 import { ImpactPopupPool, LEVEL_LOSS_FLASH_DURATION } from './impact';
+import {
+  ARMOR_TAIL_COIN_MULTIPLIER,
+  ARMOR_TAIL_ENERGY_BONUS,
+  FIRE_TRAIL_INTERVAL,
+  FIRE_TRAIL_POOL,
+  FIRE_TRAIL_RADIUS,
+  FIRE_TRAIL_SLOW_DURATION,
+  ORBITAL_SHIELD_HIT_RADIUS,
+  ORBITAL_SHIELD_ORBIT_BONUS,
+  ORBITAL_SHIELD_SPEED,
+  PERK_OFFER_LEVELS,
+  PerkState,
+  QUANTUM_VACUUM_RADIUS_BONUS,
+  QUANTUM_VACUUM_SPEED,
+  SHOCK_AURA_FLASH,
+  SHOCK_AURA_INTERVAL,
+  SHOCK_AURA_RADIUS,
+  createPerkVisualState,
+} from './perks';
+import type { PerkVisualState } from './perks';
+import { ContractTracker } from './contracts';
+import type { ContractState } from './contracts';
+import {
+  COLLECTOR_INTERVAL,
+  COLLECTOR_MAX_ITEMS,
+  COLLECTOR_RADIUS,
+  COMPANION_FOLLOW_BACK,
+  COMPANION_FOLLOW_LERP,
+  COMPANION_FOLLOW_SIDE,
+  DEFENDER_INTERVAL,
+  DEFENDER_RADIUS,
+  DEFENDER_SHIELD_TIME,
+  HUNTER_INTERVAL,
+  HUNTER_RADIUS,
+  companionById,
+  companionIndexById,
+  createCompanionVisualState,
+} from './companions';
+import type { CompanionDefinition, CompanionVisualState } from './companions';
+import {
+  TROPHY_MIN_TIME,
+  TROPHY_TOP5_MAX_RANK,
+  starsForCampaignResult,
+} from './progression';
 
 export type GameMode = 'classic' | 'treasure' | 'campaign';
 
@@ -98,6 +143,25 @@ export interface WorldOptions {
   magnetScale?: number;
   /** Множитель длительности зелий/щита (апгрейд `effects`); по умолчанию 1. */
   effectScale?: number;
+  /** Активный спутник (id из `COMPANION_DEFINITIONS`); по умолчанию без спутника. */
+  companion?: string;
+}
+
+/** Счётчики текущего забега для прогрессии 7Б (объект переиспользуется). */
+export interface RunStats {
+  crystals: number;
+  coins: number;
+  potions: number;
+  chests: number;
+  kills: number;
+  bosses: number;
+  bossArmorHits: number;
+  distance: number;
+  boostTime: number;
+  aliveTime: number;
+  maxLevel: number;
+  top5Reached: boolean;
+  kingReached: boolean;
 }
 
 /** Применяемые к миру эффекты гаража (см. `src/game/upgrades.ts`). */
@@ -261,6 +325,37 @@ export class World {
   private readonly hudValue: HudState;
   private readonly bossDropPoint: { x: number; y: number };
 
+  /** Этап 7Б: перки игрока, контракты, спутник и счётчики забега. */
+  readonly perks = new PerkState();
+  readonly contracts = new ContractTracker();
+  private readonly runStatsValue: RunStats = {
+    crystals: 0,
+    coins: 0,
+    potions: 0,
+    chests: 0,
+    kills: 0,
+    bosses: 0,
+    bossArmorHits: 0,
+    distance: 0,
+    boostTime: 0,
+    aliveTime: 0,
+    maxLevel: 1,
+    top5Reached: false,
+    kingReached: false,
+  };
+  private readonly perkVisualValue: PerkVisualState = createPerkVisualState();
+  private companionDef: CompanionDefinition | null = null;
+  private companionX = 0;
+  private companionY = 0;
+  private companionTimer = 0;
+  private companionShieldFlash = 0;
+  private readonly companionVisualValue: CompanionVisualState = createCompanionVisualState();
+  private prevHeadX = 0;
+  private prevHeadY = 0;
+  private lastPlayerChests = 0;
+  private campaignLevelTimeValue = 0;
+  private campaignStarsValue = 0;
+
   /** Пул всплывающих боевых текстов (этап 7А, zero-GC). */
   private readonly impactPopups = new ImpactPopupPool();
   private readonly impactVisualValue: ImpactVisualState;
@@ -362,6 +457,9 @@ export class World {
     const player = allActors[0] as Actor;
     this.player = player;
     this.playerSteer = player.snake.angle;
+    this.prevHeadX = player.snake.x;
+    this.prevHeadY = player.snake.y;
+    this.setCompanion(options.companion ?? '');
 
     this.dropSystem = new DropSystem();
     this.magnetSystem = new MagnetSystem();
@@ -683,6 +781,124 @@ export class World {
     return value;
   }
 
+  /** Снимок перков и их визуала (объект переиспользуется, zero-GC). */
+  get perkVisualState(): PerkVisualState {
+    const value = this.perkVisualValue;
+    const perks = this.perks;
+    const player = this.player;
+    const snake = player.snake;
+    value.ownedMask = perks.ownedMask;
+    value.levelMask = perks.levelMask;
+    let count = 0;
+    for (let i = 0; i < FIRE_TRAIL_POOL; i++) {
+      if (!perks.isSparkActive(i)) continue;
+      const out = value.sparks[count];
+      if (out === undefined) break;
+      out.x = perks.sparkXAt(i);
+      out.y = perks.sparkYAt(i);
+      out.age = perks.sparkAgeAt(i);
+      count++;
+    }
+    value.sparkCount = count;
+    const hasShield = perks.hasId('orbital-shield') && player.alive;
+    value.shieldActive = hasShield;
+    if (hasShield) {
+      const orbit = snake.headRadius + ORBITAL_SHIELD_ORBIT_BONUS;
+      value.shieldX = snake.x + Math.cos(perks.shieldAngle) * orbit;
+      value.shieldY = snake.y + Math.sin(perks.shieldAngle) * orbit;
+      value.shieldRadius = ORBITAL_SHIELD_HIT_RADIUS;
+    } else {
+      value.shieldX = 0;
+      value.shieldY = 0;
+      value.shieldRadius = 0;
+    }
+    value.shockFlash = perks.shockFlash;
+    value.shockX = perks.shockX;
+    value.shockY = perks.shockY;
+    value.shockSerial = perks.shockSerial;
+    value.shockTimerRatio = Math.min(1, perks.shockTimer / SHOCK_AURA_INTERVAL);
+    value.awaitingChoice = perks.awaitingChoice;
+    return value;
+  }
+
+  /** Снимок активного контракта для HUD (объект переиспользуется). */
+  get contractState(): ContractState {
+    return this.contracts.state;
+  }
+
+  /** Снимок спутника для рендера (объект переиспользуется). */
+  get companionVisualState(): CompanionVisualState {
+    const value = this.companionVisualValue;
+    const def = this.companionDef;
+    if (def === null) {
+      value.active = false;
+      value.id = '';
+      value.index = -1;
+      value.role = '';
+      value.x = 0;
+      value.y = 0;
+      value.shieldFlash = 0;
+      value.pulse = 0;
+      return value;
+    }
+    value.active = this.player.alive;
+    value.id = def.id;
+    value.index = def.index;
+    value.role = def.role;
+    value.x = this.companionX;
+    value.y = this.companionY;
+    value.shieldFlash = this.companionShieldFlash;
+    value.pulse = this.companionTimer;
+    return value;
+  }
+
+  /** Счётчики текущего забега (объект живой, только чтение для приложения). */
+  get runStats(): RunStats {
+    return this.runStatsValue;
+  }
+
+  /** Звёзды за пройденный уровень Кампании (0, пока победы нет). */
+  get campaignStars(): number {
+    return this.campaignStarsValue;
+  }
+
+  /** Время текущего уровня Кампании от старта, секунды. */
+  get campaignLevelTime(): number {
+    return this.campaignLevelTimeValue;
+  }
+
+  /** id активного спутника или '' (без спутника). */
+  get companionId(): string {
+    return this.companionDef === null ? '' : this.companionDef.id;
+  }
+
+  /** Выбор перка в слоте 0..2 предложения; возвращает индекс выданного перка или -1. */
+  choosePerk(slot: number): number {
+    return this.perks.choose(slot);
+  }
+
+  /**
+   * Проверка порогов перков вне шага (тесты/отладка): при первом достижении
+   * Ур. 3/5/7 создаёт предложение 1 из 3 и возвращает true; время не двигает.
+   */
+  pollPerkOffer(): boolean {
+    return this.maybeOfferPerk();
+  }
+
+  /** Установка активного спутника ('' — без спутника; неизвестный id игнорируется). */
+  setCompanion(id: string): void {
+    const def = companionById(id);
+    this.companionDef = def;
+    this.companionTimer = 0;
+    this.companionShieldFlash = 0;
+    if (def === null) return;
+    const snake = this.player.snake;
+    const cos = Math.cos(snake.angle);
+    const sin = Math.sin(snake.angle);
+    this.companionX = snake.x - cos * COMPANION_FOLLOW_BACK - sin * COMPANION_FOLLOW_SIDE;
+    this.companionY = snake.y - sin * COMPANION_FOLLOW_BACK + cos * COMPANION_FOLLOW_SIDE;
+  }
+
   /** Снимок боевого импакта и вспышки потери уровня (объект переиспользуется). */
   get impactVisualState(): ImpactVisualState {
     const value = this.impactVisualValue;
@@ -908,6 +1124,12 @@ export class World {
     campaign.updateMass(this.player.snake.length);
     this.levelStartScore = this.player.score;
     this.levelStartKills = this.player.kills;
+    this.campaignLevelTimeValue = 0;
+    this.campaignStarsValue = 0;
+    this.perks.clearTransient();
+    this.lastPlayerChests = this.player.chests;
+    this.prevHeadX = this.player.snake.x;
+    this.prevHeadY = this.player.snake.y;
   }
 
   /** Игрок на старте уровня: центр, стартовая длина, 1.5 с неуязвимости. */
@@ -940,6 +1162,9 @@ export class World {
     player.chestScore = 0;
     player.energy = BOOST_START_ENERGY;
     player.effects.clear();
+    this.lastPlayerChests = 0;
+    this.prevHeadX = player.snake.x;
+    this.prevHeadY = player.snake.y;
   }
 
   /** Бот на старте уровня: без аллокаций, очки и эффекты сброшены. */
@@ -1079,6 +1304,11 @@ export class World {
     // 1.2-сек серия взрывов вдоль тела босса до перехода к победе.
     if (boss !== null && boss.defeatTimer > 0) return;
     this.player.score += CAMPAIGN_SCORE_REWARD;
+    this.campaignStarsValue = starsForCampaignResult(
+      true,
+      campaign.lives,
+      this.campaignLevelTimeValue,
+    );
     campaign.beginVictory();
     this.signals.push('victory', this.player.snake.x, this.player.snake.y, campaign.level);
   }
@@ -1162,6 +1392,8 @@ export class World {
     player.energy = BOOST_START_ENERGY;
     player.effects.clear();
     this.playerSteer = config.angle;
+    this.prevHeadX = player.snake.x;
+    this.prevHeadY = player.snake.y;
   }
 
   /**
@@ -1218,6 +1450,10 @@ export class World {
   step(dt: number): void {
     if (this.finishedValue) return;
     if (!Number.isFinite(dt) || dt <= 0) return;
+    // Мягкая пауза выбора перка: мир и время стоят до выбора карточки.
+    if (this.perks.awaitingChoice) return;
+    // Первое достижение Ур. 3/5/7 за забег: предложение 1 из 3 и стоп шага.
+    if (this.maybeOfferPerk()) return;
     const h = dt > MAX_STEP_DT ? MAX_STEP_DT : dt;
     this.timeValue += h;
     if (this.levelLossFlashTimerValue > 0) {
@@ -1233,6 +1469,7 @@ export class World {
       if (frozen || phase === 'victory' || phase === 'defeat' || phase === 'complete') {
         return;
       }
+      this.campaignLevelTimeValue += h;
     }
 
     // 2. Таймер режима treasure: по нулю мир замирает и доступен result.
@@ -1276,6 +1513,11 @@ export class World {
     // 7. Босс: атаки, пулы эффектов, мины и замедление игрока лужей.
     this.updateBoss(h);
 
+    // 7.5. Перки игрока, спутник и счётчики забега (zero-GC).
+    this.updatePlayerPerks(h);
+    this.updateCompanion(h);
+    this.updateRunStats(h);
+
     // 8. Тела: сетка точек для коллизий (акторы и живой босс).
     this.bodies.begin();
     for (let i = 0; i < this.actors.length; i++) {
@@ -1307,9 +1549,24 @@ export class World {
       const actor = this.actors[i] as Actor;
       if (actor.alive) this.magnetSystem.apply(actor, this.loot, h);
     }
+    if (this.player.alive && this.perks.hasId('quantum-vacuum')) {
+      this.magnetSystem.applyPassive(
+        this.player,
+        this.loot,
+        h,
+        QUANTUM_VACUUM_RADIUS_BONUS,
+        QUANTUM_VACUUM_SPEED,
+      );
+    }
 
     // 10. Сундуки: удержание и награда после магнита (в кампании — только collect).
     if (campaignCollect) this.eventDirector.updateChest(h, this.timeValue);
+    if (this.player.chests > this.lastPlayerChests) {
+      const opened = this.player.chests - this.lastPlayerChests;
+      this.lastPlayerChests = this.player.chests;
+      this.runStatsValue.chests += opened;
+      this.contracts.onChest(opened);
+    }
 
     // 11. Коллизии игроков и ботов с телами (включая тело босса).
     this.deadCount = 0;
@@ -1357,6 +1614,7 @@ export class World {
     if (this.leaderboardTimer >= LEADERBOARD_INTERVAL) {
       this.leaderboardTimer %= LEADERBOARD_INTERVAL;
       this.leaderboard.update(this.actors, this.player, this.mode === 'treasure');
+      this.updateRankProgress();
     }
 
     // 16. Пополнение лута (×2 в treasure и во время лихорадки).
@@ -1607,6 +1865,55 @@ export class World {
       hash = this.mix(hash, this.impactPopups.getY(i));
       hash = this.mix(hash, this.impactPopups.getAge(i));
     }
+
+    // Этап 7Б: перки, маска выдачи, пул искр, контракты, спутник и счётчики.
+    const perks = this.perks;
+    hash = this.mix(hash, perks.levelMask);
+    hash = this.mix(hash, perks.ownedMask);
+    hash = this.mix(hash, perks.offerA + 1);
+    hash = this.mix(hash, perks.offerB + 1);
+    hash = this.mix(hash, perks.offerC + 1);
+    hash = this.mix(hash, perks.offerThreshold);
+    hash = this.mix(hash, perks.fireTrailTimer);
+    hash = this.mix(hash, perks.shockTimer);
+    hash = this.mix(hash, perks.shieldAngle);
+    hash = this.mix(hash, perks.shockSerial);
+    hash = this.mix(hash, perks.shockFlash);
+    for (let i = 0; i < FIRE_TRAIL_POOL; i++) {
+      if (!perks.isSparkActive(i)) continue;
+      hash = this.mix(hash, 1);
+      hash = this.mix(hash, perks.sparkXAt(i));
+      hash = this.mix(hash, perks.sparkYAt(i));
+      hash = this.mix(hash, perks.sparkAgeAt(i));
+    }
+    hash = this.mix(hash, this.contracts.index);
+    hash = this.mix(hash, this.contracts.progress);
+    hash = this.mix(hash, this.contracts.completedCount);
+    hash = this.mix(hash, this.contracts.completedSerial);
+    hash = this.mix(hash, this.contracts.awardedCoins);
+    hash = this.mix(hash, this.contracts.awardedTrophies);
+    hash = this.mix(hash, this.contracts.awardedXp);
+    hash = this.mix(hash, companionIndexById(this.companionId));
+    hash = this.mix(hash, this.companionX);
+    hash = this.mix(hash, this.companionY);
+    hash = this.mix(hash, this.companionTimer);
+    hash = this.mix(hash, this.companionShieldFlash);
+    const runStats = this.runStatsValue;
+    hash = this.mix(hash, runStats.crystals);
+    hash = this.mix(hash, runStats.coins);
+    hash = this.mix(hash, runStats.potions);
+    hash = this.mix(hash, runStats.chests);
+    hash = this.mix(hash, runStats.kills);
+    hash = this.mix(hash, runStats.bosses);
+    hash = this.mix(hash, runStats.bossArmorHits);
+    hash = this.mix(hash, runStats.distance);
+    hash = this.mix(hash, runStats.boostTime);
+    hash = this.mix(hash, runStats.aliveTime);
+    hash = this.mix(hash, runStats.maxLevel);
+    hash = this.mix(hash, runStats.top5Reached ? 1 : 0);
+    hash = this.mix(hash, runStats.kingReached ? 1 : 0);
+    hash = this.mix(hash, this.campaignLevelTimeValue);
+    hash = this.mix(hash, this.campaignStarsValue);
     return hash >>> 0;
   }
 
@@ -1630,10 +1937,16 @@ export class World {
     if (actor.isPlayer) {
       if (item.kind === 'crystal') {
         this.signals.push('crystal', item.x, item.y, item.mass);
+        this.runStatsValue.crystals++;
+        this.contracts.onCrystal(1);
       } else if (item.kind === 'coin') {
         this.signals.push('coin', item.x, item.y, item.score);
+        this.runStatsValue.coins++;
+        this.contracts.onCoin(1);
       } else if (item.kind === 'potion') {
         this.signals.push('potion', item.x, item.y, item.variant);
+        this.runStatsValue.potions++;
+        this.contracts.onPotion(1);
       } else if (item.kind === 'shield') {
         this.signals.push('shield', item.x, item.y, 1);
       } else {
@@ -1668,7 +1981,10 @@ export class World {
     actor.pendingOverload = 0;
     actor.overloadTimer = 0;
     actor.dropDone = false;
-    this.dropSystem.drop(actor, this.loot, this.arena, this.rng, this.timeValue);
+    const playerKiller = killer !== undefined && killer !== actor && killer.alive && killer.isPlayer;
+    const coinMultiplier =
+      playerKiller && this.perks.hasId('armor-tail') ? ARMOR_TAIL_COIN_MULTIPLIER : 1;
+    this.dropSystem.drop(actor, this.loot, this.arena, this.rng, this.timeValue, coinMultiplier);
     if (actor.isPlayer) this.signals.push('death', deathX, deathY, mass);
     if (killer !== undefined && killer !== actor && killer.alive) {
       const multiplier = bountyTarget && killer.isPlayer ? BOUNTY_MULTIPLIER : 1;
@@ -1676,7 +1992,15 @@ export class World {
       killer.score += points;
       killer.kills++;
       killer.killScore += points;
-      if (killer.isPlayer) this.signals.push('kill', deathX, deathY, mass);
+      if (killer.isPlayer) {
+        this.signals.push('kill', deathX, deathY, mass);
+        this.runStatsValue.kills++;
+        this.contracts.onKill(1);
+        if (this.perks.hasId('energy-vampire')) killer.energy = BOOST_MAX_ENERGY;
+        if (this.perks.hasId('armor-tail')) {
+          killer.energy = Math.min(BOOST_MAX_ENERGY, killer.energy + ARMOR_TAIL_ENERGY_BONUS);
+        }
+      }
     }
     if (bountyTarget) this.eventDirector.cancelBounty();
     if (this.mode === 'campaign' && actor.isPlayer) this.handleCampaignPlayerDeath();
@@ -2003,6 +2327,313 @@ export class World {
     this.bounce(actor);
   }
 
+  /** Первое достижение Ур. 3/5/7 за забег: детерминированное предложение 1 из 3. */
+  private maybeOfferPerk(): boolean {
+    const player = this.player;
+    if (!player.alive) return false;
+    const level = player.level;
+    if (level < (PERK_OFFER_LEVELS[0] as number)) return false;
+    for (let i = 0; i < PERK_OFFER_LEVELS.length; i++) {
+      const threshold = PERK_OFFER_LEVELS[i] as number;
+      if (level < threshold) break;
+      if ((this.perks.levelMask & (1 << i)) !== 0) continue;
+      if (this.perks.rollOffer(this.rng, threshold)) return true;
+    }
+    return false;
+  }
+
+  /** Эффекты шести перков игрока: искры, шоковая аура, орбитальный щит. */
+  private updatePlayerPerks(dt: number): void {
+    const perks = this.perks;
+    const player = this.player;
+    if (perks.shockFlash > 0) {
+      perks.shockFlash = perks.shockFlash > dt ? perks.shockFlash - dt : 0;
+    }
+    perks.updateSparks(dt);
+    if (!player.alive) return;
+    const snake = player.snake;
+    const time = this.timeValue;
+
+    // 1. Огненный след: искры за хвостом каждые 0.3 с.
+    if (perks.hasId('fire-trail')) {
+      perks.fireTrailTimer += dt;
+      while (perks.fireTrailTimer >= FIRE_TRAIL_INTERVAL) {
+        perks.fireTrailTimer -= FIRE_TRAIL_INTERVAL;
+        if (snake.getBodyPointAtDistance(snake.length, this.tailPoint)) {
+          perks.spawnSpark(this.tailPoint.x, this.tailPoint.y);
+        } else {
+          const back = snake.headRadius + 8;
+          perks.spawnSpark(
+            snake.x - Math.cos(snake.angle) * back,
+            snake.y - Math.sin(snake.angle) * back,
+          );
+        }
+      }
+      for (let i = 0; i < FIRE_TRAIL_POOL; i++) {
+        if (!perks.isSparkActive(i)) continue;
+        const sx = perks.sparkXAt(i);
+        const sy = perks.sparkYAt(i);
+        for (let a = 1; a < this.actors.length; a++) {
+          const bot = this.actors[a] as Actor;
+          if (!bot.alive) continue;
+          if (bot.level > player.level) continue;
+          const dx = bot.snake.x - sx;
+          const dy = bot.snake.y - sy;
+          const reach = FIRE_TRAIL_RADIUS + bot.snake.headRadius;
+          if (dx * dx + dy * dy > reach * reach) continue;
+          const until = time + FIRE_TRAIL_SLOW_DURATION;
+          if (until > bot.slowUntil) bot.slowUntil = until;
+        }
+        this.bossEffects.youngOnContact(
+          sx,
+          sy,
+          FIRE_TRAIL_RADIUS,
+          this.loot,
+          this.arena,
+          this.rng,
+          time,
+        );
+      }
+    }
+
+    // 2. Шоковая аура: раз в 3 с молния по ближайшему змеёнышу в радиусе 220.
+    if (perks.hasId('shock-aura')) {
+      if (perks.shockTimer < SHOCK_AURA_INTERVAL) {
+        perks.shockTimer = Math.min(SHOCK_AURA_INTERVAL, perks.shockTimer + dt);
+      }
+      if (perks.shockTimer >= SHOCK_AURA_INTERVAL) {
+        const index = this.bossEffects.nearestYoungIndex(
+          snake.x,
+          snake.y,
+          SHOCK_AURA_RADIUS,
+        );
+        if (index >= 0) {
+          const young = this.bossEffects.young.pool.getAt(index);
+          const tx = young.snake.x;
+          const ty = young.snake.y;
+          if (
+            this.bossEffects.killYoungAt(
+              index,
+              this.loot,
+              this.arena,
+              this.rng,
+              time,
+            )
+          ) {
+            // Заряд потрачен только при реальной цели.
+            perks.shockTimer = 0;
+            perks.shockSerial++;
+            perks.shockFlash = SHOCK_AURA_FLASH;
+            perks.shockX = tx;
+            perks.shockY = ty;
+          }
+        }
+      }
+    }
+
+    // 6. Орбитальный щит: шар на орбите headRadius + 30.
+    if (perks.hasId('orbital-shield')) {
+      perks.shieldAngle = wrapAngle(perks.shieldAngle + ORBITAL_SHIELD_SPEED * dt);
+      const orbit = snake.headRadius + ORBITAL_SHIELD_ORBIT_BONUS;
+      const bx = snake.x + Math.cos(perks.shieldAngle) * orbit;
+      const by = snake.y + Math.sin(perks.shieldAngle) * orbit;
+      this.bossEffects.projectilesOnContact(bx, by, ORBITAL_SHIELD_HIT_RADIUS);
+      this.bossEffects.youngOnContact(
+        bx,
+        by,
+        ORBITAL_SHIELD_HIT_RADIUS,
+        this.loot,
+        this.arena,
+        this.rng,
+        time,
+      );
+    }
+  }
+
+  /** Спутник: сглаженное следование за головой и роль (сборщик/защитник/охотник). */
+  private updateCompanion(dt: number): void {
+    if (this.companionShieldFlash > 0) {
+      this.companionShieldFlash =
+        this.companionShieldFlash > dt ? this.companionShieldFlash - dt : 0;
+    }
+    const def = this.companionDef;
+    const player = this.player;
+    if (def === null || !player.alive) return;
+    const snake = player.snake;
+    const cos = Math.cos(snake.angle);
+    const sin = Math.sin(snake.angle);
+    const targetX = snake.x - cos * COMPANION_FOLLOW_BACK - sin * COMPANION_FOLLOW_SIDE;
+    const targetY = snake.y - sin * COMPANION_FOLLOW_BACK + cos * COMPANION_FOLLOW_SIDE;
+    const k = Math.min(1, dt * COMPANION_FOLLOW_LERP);
+    this.companionX += (targetX - this.companionX) * k;
+    this.companionY += (targetY - this.companionY) * k;
+    this.companionTimer += dt;
+    if (def.role === 'collector') {
+      if (this.companionTimer >= COLLECTOR_INTERVAL) {
+        this.companionTimer = 0;
+        this.companionCollect();
+      }
+    } else if (def.role === 'defender') {
+      if (this.companionTimer >= DEFENDER_INTERVAL) {
+        this.companionTimer = 0;
+        this.companionDefend();
+      }
+    } else if (this.companionTimer >= HUNTER_INTERVAL) {
+      if (this.companionHunt()) this.companionTimer = 0;
+      else this.companionTimer = HUNTER_INTERVAL;
+    }
+  }
+
+  /** Сборщик: до 3 ближайших монет/кристаллов в радиусе 150 отдаёт игроку. */
+  private companionCollect(): void {
+    const player = this.player;
+    const loot = this.loot;
+    let collected = 0;
+    while (collected < COLLECTOR_MAX_ITEMS) {
+      let bestId = -1;
+      let bestSq = COLLECTOR_RADIUS * COLLECTOR_RADIUS;
+      for (let i = 0; i < loot.capacity; i++) {
+        const item = loot.getItem(i);
+        if (!item.active) continue;
+        if (item.kind !== 'coin' && item.kind !== 'crystal') continue;
+        const dx = item.x - this.companionX;
+        const dy = item.y - this.companionY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= bestSq && (bestId === -1 || distSq < bestSq)) {
+          bestId = item.id;
+          bestSq = distSq;
+        }
+      }
+      if (bestId < 0) break;
+      const item = loot.getItem(bestId);
+      if (!item.active) break;
+      this.consumeLoot(player, item);
+      collected++;
+    }
+  }
+
+  /** Защитник: ближайший снаряд/миньон в радиусе 220, иначе мини-щит 1.5 с. */
+  private companionDefend(): void {
+    const player = this.player;
+    const pIndex = this.bossEffects.nearestProjectileIndex(
+      this.companionX,
+      this.companionY,
+      DEFENDER_RADIUS,
+    );
+    const yIndex = this.bossEffects.nearestYoungIndex(
+      this.companionX,
+      this.companionY,
+      DEFENDER_RADIUS,
+    );
+    let pDist = Number.POSITIVE_INFINITY;
+    let yDist = Number.POSITIVE_INFINITY;
+    if (pIndex >= 0) {
+      const projectile = this.bossEffects.projectiles.pool.getAt(pIndex);
+      if (projectile.active) {
+        const dx = projectile.x - this.companionX;
+        const dy = projectile.y - this.companionY;
+        pDist = dx * dx + dy * dy;
+      }
+    }
+    if (yIndex >= 0) {
+      const young = this.bossEffects.young.pool.getAt(yIndex);
+      if (young.active) {
+        const dx = young.snake.x - this.companionX;
+        const dy = young.snake.y - this.companionY;
+        yDist = dx * dx + dy * dy;
+      }
+    }
+    if (pIndex >= 0 && pDist <= yDist) {
+      if (this.bossEffects.destroyProjectileAt(pIndex)) {
+        this.companionShieldFlash = 0.4;
+        return;
+      }
+    }
+    if (yIndex >= 0) {
+      if (
+        this.bossEffects.killYoungAt(
+          yIndex,
+          this.loot,
+          this.arena,
+          this.rng,
+          this.timeValue,
+        )
+      ) {
+        this.companionShieldFlash = 0.4;
+        return;
+      }
+    }
+    const until = this.timeValue + DEFENDER_SHIELD_TIME;
+    if (until > player.invulnUntil) player.invulnUntil = until;
+    this.companionShieldFlash = DEFENDER_SHIELD_TIME;
+  }
+
+  /** Охотник: ближайший змеёныш в радиусе 200; без цели заряд сохраняется. */
+  private companionHunt(): boolean {
+    const index = this.bossEffects.nearestYoungIndex(
+      this.companionX,
+      this.companionY,
+      HUNTER_RADIUS,
+    );
+    if (index < 0) return false;
+    return this.bossEffects.killYoungAt(
+      index,
+      this.loot,
+      this.arena,
+      this.rng,
+      this.timeValue,
+    );
+  }
+
+  /** Непрерывные счётчики забега и контракты (время, дистанция, буст, уровень). */
+  private updateRunStats(dt: number): void {
+    const player = this.player;
+    const stats = this.runStatsValue;
+    if (player.alive) {
+      stats.aliveTime += dt;
+      const dx = player.snake.x - this.prevHeadX;
+      const dy = player.snake.y - this.prevHeadY;
+      const moved = Math.sqrt(dx * dx + dy * dy);
+      if (moved > 0 && moved < 300) {
+        stats.distance += moved;
+        this.contracts.onDistance(moved);
+      }
+      this.contracts.onSurvive(dt);
+      if (player.boostActive || player.freeBoost) {
+        stats.boostTime += dt;
+        this.contracts.onBoost(dt);
+      }
+      const level = player.level;
+      if (level > stats.maxLevel) stats.maxLevel = level;
+      this.contracts.onLevel(level);
+    }
+    this.prevHeadX = player.snake.x;
+    this.prevHeadY = player.snake.y;
+  }
+
+  /** Флаги Топ-5/Короля Арены (после ≥30 с) и контракт «Войди в Топ-5». */
+  private updateRankProgress(): void {
+    const player = this.player;
+    if (!player.alive) return;
+    const rank = this.leaderboard.playerRank;
+    const inTop5 = rank >= 1 && rank <= TROPHY_TOP5_MAX_RANK;
+    if (inTop5 && this.runStatsValue.aliveTime >= TROPHY_MIN_TIME) {
+      this.runStatsValue.top5Reached = true;
+      if (rank === 1) this.runStatsValue.kingReached = true;
+    }
+    this.contracts.onTop5(inTop5);
+  }
+
+  /** Снятие брони босса: контракт, счётчик и +40 энергии «Бронебойного хвоста». */
+  private onBossArmorHit(): void {
+    this.runStatsValue.bossArmorHits++;
+    this.contracts.onBossArmor(1);
+    const player = this.player;
+    if (this.perks.hasId('armor-tail') && player.alive) {
+      player.energy = Math.min(BOOST_MAX_ENERGY, player.energy + ARMOR_TAIL_ENERGY_BONUS);
+    }
+  }
+
   /** Шаг босса: таймеры, автомат атаки, эффекты, мины и замедление лужей. */
   private updateBoss(dt: number): void {
     const boss = this.bossValue;
@@ -2029,6 +2660,8 @@ export class World {
     this.bossDefeatedValue = true;
     const boss = this.bossValue;
     this.signals.push('boss-defeated', x, y, boss === null ? 0 : boss.maxArmor);
+    this.runStatsValue.bosses++;
+    this.contracts.onBossDefeated(1);
   }
 
   /**
@@ -2056,6 +2689,7 @@ export class World {
       if (!boss.hitArmor(this.timeValue, 'contact')) break;
       this.signals.push('boss-hit', hitX, hitY, boss.armor);
       this.registerBossImpact('boss-armor-contact', hitX, hitY);
+      this.onBossArmorHit();
       this.dropBossArmorReward(hitX, hitY);
       if (boss.defeated) {
         this.markBossDefeated(hitX, hitY);
@@ -2076,6 +2710,7 @@ export class World {
     const hitY = this.mines.hitY;
     this.signals.push('boss-hit', hitX, hitY, boss.armor);
     this.registerBossImpact('boss-armor-mine', hitX, hitY);
+    this.onBossArmorHit();
     this.dropBossArmorReward(hitX, hitY);
     if (boss.defeated) {
       this.markBossDefeated(hitX, hitY);
@@ -2205,7 +2840,39 @@ export class World {
     } else {
       actor.respawnAt(this.spawnPoint.x, this.spawnPoint.y, angle, this.timeValue);
     }
-    if (actor.isPlayer) this.playerSteer = angle;
+    if (actor.isPlayer) {
+      this.playerSteer = angle;
+      if (this.mode !== 'campaign') {
+        this.resetRunState();
+      } else {
+        this.prevHeadX = actor.snake.x;
+        this.prevHeadY = actor.snake.y;
+        this.lastPlayerChests = actor.chests;
+      }
+    }
+  }
+
+  /** Новый забег вне кампании (респавн classic/treasure): сброс перков/контрактов/счётчиков. */
+  private resetRunState(): void {
+    this.perks.reset();
+    this.contracts.reset();
+    const stats = this.runStatsValue;
+    stats.crystals = 0;
+    stats.coins = 0;
+    stats.potions = 0;
+    stats.chests = 0;
+    stats.kills = 0;
+    stats.bosses = 0;
+    stats.bossArmorHits = 0;
+    stats.distance = 0;
+    stats.boostTime = 0;
+    stats.aliveTime = 0;
+    stats.maxLevel = 1;
+    stats.top5Reached = false;
+    stats.kingReached = false;
+    this.prevHeadX = this.player.snake.x;
+    this.prevHeadY = this.player.snake.y;
+    this.lastPlayerChests = this.player.chests;
   }
 
   private refillLoot(dt: number): void {

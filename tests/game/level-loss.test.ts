@@ -12,9 +12,21 @@ import type { Boss } from '../../src/game/boss';
 
 const DT = 1 / 60;
 
+function resolvePerks(world: World): void {
+  for (let i = 0; i < 4; i++) {
+    if (!world.perks.awaitingChoice) world.pollPerkOffer();
+    if (!world.perks.awaitingChoice) break;
+    world.choosePerk(0);
+  }
+}
+
 function advanceUntil(world: World, predicate: () => boolean, maxSteps = 600): number {
   let steps = 0;
   while (!predicate() && steps < maxSteps) {
+    if (world.perks.awaitingChoice) {
+      world.choosePerk(0);
+      continue;
+    }
     world.step(DT);
     steps++;
   }
@@ -30,6 +42,7 @@ function reachBossWithLength(length: number): { world: World; boss: Boss } {
   player.baseSpeed = 0;
   player.snake.speed = 0;
   player.syncEvolution();
+  resolvePerks(world);
   advanceUntil(world, () => world.campaignPhase === 'siren', 10);
   expect(world.campaignPhase).toBe('siren');
   advanceUntil(world, () => world.campaignPhase === 'boss', 400);

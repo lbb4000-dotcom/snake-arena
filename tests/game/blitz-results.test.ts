@@ -48,6 +48,7 @@ describe('Blitz: итоги, разбивка очков и таблица ли�
 
     let steps = 0;
     while (!world.finished && steps < 4000) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(0.05);
       steps++;
     }

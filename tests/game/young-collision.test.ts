@@ -20,6 +20,7 @@ describe('YoungSnakePool: коллизия по актуальной сетке 
     player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
     world.setPlayerSteer(0);
     world.spawnBoss(0, 2200, 0, Math.PI);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     // Прошлая сетка осталась около (0, 0), затем тело игрока резко перенесено сюда.
@@ -33,6 +34,7 @@ describe('YoungSnakePool: коллизия по актуальной сетке 
     if (young === null) return;
     expect(young.active).toBe(true);
 
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     // Старая сетка (у 0,0) не содержала тело игрока у x≈1000; новая — содержит.
@@ -46,6 +48,7 @@ describe('YoungSnakePool: коллизия по актуальной сетке 
     const player = world.player;
     player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
     world.spawnBoss(0, 2200, 0, Math.PI);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     player.snake.reset({ x: 1000, y: 1000, angle: 0, startLength: 240 });
     world.setPlayerSteer(0);
@@ -53,6 +56,7 @@ describe('YoungSnakePool: коллизия по актуальной сетке 
     const young = findYoung(world);
     expect(young).not.toBeNull();
     if (young === null) return;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(young.active).toBe(true);
     expect(world.bossEffects.young.count).toBe(1);

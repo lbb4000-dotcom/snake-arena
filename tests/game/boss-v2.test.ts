@@ -80,6 +80,7 @@ describe('Boss 2.0: оглушение после снятия брони', () =
     placePlayerAt(world, 0, 0);
     player.baseSpeed = 0;
     const boss = world.spawnBoss(0, -100, 0, 0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(boss.armor).toBe(2);
     expect(boss.stun).toBeGreaterThan(0);
@@ -90,6 +91,7 @@ describe('Boss 2.0: оглушение после снятия брони', () =
     parkBossAt(boss, -100, 0);
     boss.contactCooldown = 0;
     boss.invulnUntil = 0;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(boss.armor).toBe(2);
     expect(boss.stun).toBeGreaterThan(0);
@@ -101,6 +103,7 @@ describe('Boss 2.0: оглушение после снятия брони', () =
       parkBossAt(boss, -100, 0);
       boss.contactCooldown = 0;
       boss.invulnUntil = 0;
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       steps++;
     }
@@ -118,6 +121,7 @@ describe('Boss 2.0: оглушение после снятия брони', () =
     const boss = world.spawnBoss(0, 100, 0, 0);
     boss.stun = 1;
     player.invulnUntil = 0;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(player.alive).toBe(true);
     expect(boss.armor).toBe(boss.maxArmor);
@@ -127,6 +131,7 @@ describe('Boss 2.0: оглушение после снятия брони', () =
     player.invulnUntil = 0;
     parkBossAt(boss, 100, 0);
     player.baseSpeed = 0;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
     expect(player.alive).toBe(false);
   });
@@ -190,6 +195,7 @@ describe('Boss 2.0: импакт снятия брони (попапы и сер
     world.player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
     world.setPlayerSteer(0);
     world.spawnBoss(0, -100, 0, 0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     const impact = world.impactVisualState;
@@ -217,6 +223,7 @@ describe('Boss 2.0: импакт снятия брони (попапы и сер
     placePlayerAt(world, 0, 0);
     const boss = world.spawnBoss(0, 1500, 1500, 0);
     expect(world.mines.spawnAt(boss.snake.x, boss.snake.y, world.time)).toBe(true);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     const impact = world.impactVisualState;
@@ -256,11 +263,13 @@ describe('Boss 2.0: финал — 1.2-сек серия взрывов вдол
     if (missing > 0) world.player.snake.grow(missing + 20);
     let steps = 0;
     while (world.campaignPhase !== 'siren' && steps < 20) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       steps++;
     }
     steps = 0;
     while (world.campaignPhase !== 'boss' && steps < 400) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       steps++;
     }
@@ -277,6 +286,7 @@ describe('Boss 2.0: финал — 1.2-сек серия взрывов вдол
     boss.mineCooldown = 0;
     boss.invulnUntil = 0;
     expect(world.mines.spawnAt(boss.snake.x, boss.snake.y, world.time)).toBe(true);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(DT);
 
     expect(boss.defeated).toBe(true);
@@ -306,6 +316,7 @@ describe('Boss 2.0: финал — 1.2-сек серия взрывов вдол
     let burstsAtHalf = 0;
     let previousBursts = boss.defeatBursts;
     for (let step = 1; step <= 90; step++) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       expect(boss.defeatBursts).toBeGreaterThanOrEqual(previousBursts);
       previousBursts = boss.defeatBursts;

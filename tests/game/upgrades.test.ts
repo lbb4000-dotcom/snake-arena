@@ -132,7 +132,9 @@ describe('Применение апгрейдов к миру', () => {
       effectScale: 1,
     });
     for (let i = 0; i < 120; i++) {
+      if (base.perks.awaitingChoice) base.choosePerk(0);
       base.step(1 / 60);
+      if (explicit.perks.awaitingChoice) explicit.choosePerk(0);
       explicit.step(1 / 60);
     }
     expect(explicit.stateHash()).toBe(base.stateHash());
@@ -159,6 +161,7 @@ describe('Применение апгрейдов к миру', () => {
     player.effects.apply('magnet');
     expect(player.effects.timers[potionIndex('magnet')]).toBeCloseTo(8 * 1.24, 6);
 
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(1 / 60);
     expect(player.snake.speed).toBeCloseTo(ACTOR_DEFAULT_SPEED * 1.2, 6);
   });
@@ -187,7 +190,9 @@ describe('Применение апгрейдов к миру', () => {
     expect(baseDistance).toBeCloseTo(MAGNET_RADIUS + 120, 5);
 
     for (let i = 0; i < 3; i++) {
+      if (base.perks.awaitingChoice) base.choosePerk(0);
       base.step(1 / 60);
+      if (upgraded.perks.awaitingChoice) upgraded.choosePerk(0);
       upgraded.step(1 / 60);
     }
     expect(Math.hypot(item.x, item.y)).toBeCloseTo(baseDistance, 3);
@@ -233,6 +238,7 @@ describe('Применение апгрейдов к миру', () => {
     player.snake.reset({ x: radius - 15, y: 0, angle: 0, startLength: 240 });
     player.shieldCharges = 1;
     world.setPlayerSteer(0);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(0.05);
     expect(player.alive).toBe(true);
     expect(player.shieldCharges).toBe(0);

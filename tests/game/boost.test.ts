@@ -165,6 +165,7 @@ describe('Буст: энергия, гистерезис и перегрузка
     const startScore = player.score;
     player.energy = 0;
     player.pendingOverload = 1;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(0.05);
 
     expect(player.pendingOverload).toBe(0);

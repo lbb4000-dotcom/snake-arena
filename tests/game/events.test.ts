@@ -407,6 +407,7 @@ describe('Безумная лихорадка', () => {
     });
     world.startEvent('frenzy');
     const energy = world.player.energy;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(0.05);
     expect(world.isFrenzyActive).toBe(true);
     expect(world.eventState.activeKind).toBe('frenzy');
@@ -416,6 +417,7 @@ describe('Безумная лихорадка', () => {
 
     for (let i = 0; i < 200; i++) world.step(0.05);
     expect(world.isFrenzyActive).toBe(false);
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(0.05);
     expect(world.player.snake.speed).toBeCloseTo(160, 5);
     expect(world.player.boostActive).toBe(false);
@@ -431,6 +433,7 @@ describe('Безумная лихорадка', () => {
       });
       world.loot.clear();
       if (frenzy) world.startEvent('frenzy');
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(0.05);
       return world.loot.activeCount;
     }
@@ -516,6 +519,7 @@ describe('Режимы: treasure и classic', () => {
     expect(world.timeLeft).toBe(TREASURE_DURATION);
     let steps = 0;
     while (!world.finished && steps < 12000) {
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(DT);
       steps++;
     }
@@ -533,6 +537,7 @@ describe('Режимы: treasure и classic', () => {
     const hash = world.stateHash();
     const time = world.time;
     const x = world.player.snake.x;
+    if (world.perks.awaitingChoice) world.choosePerk(0);
     world.step(1);
     expect(world.time).toBe(time);
     expect(world.player.snake.x).toBe(x);
@@ -561,7 +566,9 @@ describe('Режимы: treasure и classic', () => {
 
     classic.loot.clear();
     treasure.loot.clear();
+    if (classic.perks.awaitingChoice) classic.choosePerk(0);
     classic.step(0.05);
+    if (treasure.perks.awaitingChoice) treasure.choosePerk(0);
     treasure.step(0.05);
     expect(classic.loot.activeCount).toBe(2);
     expect(treasure.loot.activeCount).toBe(4);
@@ -612,7 +619,9 @@ describe('Детерминизм и стабильность событий', ()
         a.startEvent('chest');
         b.startEvent('chest');
       }
+      if (a.perks.awaitingChoice) a.choosePerk(0);
       a.step(DT);
+      if (b.perks.awaitingChoice) b.choosePerk(0);
       b.step(DT);
       expect(a.stateHash()).toBe(b.stateHash());
     }
@@ -647,6 +656,7 @@ describe('Детерминизм и стабильность событий', ()
       if (i === 200) world.startEvent('frenzy');
       if (i === 500) world.startEvent('compression');
       world.setPlayerSteer(Math.sin(i * 0.03));
+      if (world.perks.awaitingChoice) world.choosePerk(0);
       world.step(0.05);
     }
     for (let i = 0; i < world.actors.length; i++) {
