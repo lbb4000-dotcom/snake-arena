@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CAMPAIGN_DEFEAT_GARAGE_LABEL,
@@ -161,5 +163,19 @@ describe('CampaignDefeatOverlay: «Ещё раз» и «В Гараж» на э�
     expect(overlayEl.hidden).toBe(true);
     overlay.destroy();
     expect(overlayEl.removed).toBe(true);
+  });
+
+  it('CSS ≤420 px: «Ещё раз» и «В Гараж» в двух колонках, «В меню» — второй строкой', () => {
+    const css = readFileSync(
+      fileURLToPath(new URL('../../src/style.css', import.meta.url)),
+      'utf8',
+    );
+    const mediaStart = css.indexOf('@media (max-width: 420px) {\n  .campaign-defeat-actions');
+    expect(mediaStart).toBeGreaterThan(-1);
+    const mediaBlock = css.slice(mediaStart, mediaStart + 320);
+    expect(mediaBlock).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
+    expect(mediaBlock).toContain('.campaign-defeat-button[data-action="menu"]');
+    expect(mediaBlock).toContain('grid-column: 1 / -1;');
+    expect(css).toContain('min-height: 46px;');
   });
 });

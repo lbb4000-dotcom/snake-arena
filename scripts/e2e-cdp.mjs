@@ -2517,46 +2517,328 @@ async function scenarioModes(r, t) {
     { phase: 'defeat', lives: 0, runId: null, runsDelta: 1, extraCoinsWithoutSignal: 0 },
   );
 
-  await r.tapSelector('.pause-hud-button');
-  const pausedDefeat = await r.waitState('пауза после поражения', (state) => state.phase === 'pause' && state.pauseOpen);
-  const deathLastRunId = pausedDefeat.save.lastRunId;
-  const deathRuns = pausedDefeat.save.stats.runs;
-  await r.tapSelector('.pause-overlay button[data-action="restart"]');
+  const defeatState = await r.waitState(
+    'экран поражения Кампании',
+    (state) =>
+      state.phase === 'game' &&
+      state.campaign.phase === 'defeat' &&
+      state.campaign.lives === 0 &&
+      state.defeatOpen === true &&
+      state.resultsOpen === true &&
+      state.pauseOpen === false,
+    5000,
+  );
+  const defeatLastRunId = death.after.lastRunId;
+  const deathRuns = death.after.runs;
+  const defeatUi = await r.evaluate(
+    `(() => { const overlay = document.querySelector('.campaign-defeat-overlay'); ` +
+      `const visible = (el) => !!el && !el.hidden && el.getClientRects().length > 0; ` +
+      `const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); ` +
+      `return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom, ` +
+      `text: (el.textContent || '').trim() }; }; ` +
+      `const title = document.querySelector('.campaign-defeat-title'); ` +
+      `const summary = document.querySelector('.campaign-defeat-summary'); ` +
+      `const pauseBtn = document.querySelector('.pause-hud-button'); ` +
+      `const boostBtn = document.querySelector('.boost-button'); ` +
+      `const restart = document.querySelector('.campaign-defeat-button[data-action="restart"]'); ` +
+      `const garage = document.querySelector('.campaign-defeat-button[data-action="garage"]'); ` +
+      `const menu = document.querySelector('.campaign-defeat-button[data-action="menu"]'); ` +
+      `const actions = document.querySelector('.campaign-defeat-actions'); ` +
+      `const gridColumns = actions ? getComputedStyle(actions).gridTemplateColumns : ''; ` +
+      `const root = document.getElementById('app'); ` +
+      `const st = window.__snakeArenaDebug.state(); ` +
+      `return { overlayVisible: visible(overlay), title: title ? (title.textContent || '').trim() : '', ` +
+      `summary: summary ? (summary.textContent || '').trim() : '', ` +
+      `pauseVisible: visible(pauseBtn), boostVisible: visible(boostBtn), ` +
+      `rootResults: root ? root.dataset.results : '', ` +
+      `defeatOpen: st.defeatOpen, resultsOpen: st.resultsOpen, pauseOpen: st.pauseOpen, phase: st.phase, ` +
+      `campaignPhase: st.campaign.phase, lives: st.campaign.lives, ` +
+      `restart: box(restart), garage: box(garage), menu: box(menu), ` +
+      `buttonCount: document.querySelectorAll('.campaign-defeat-button').length, ` +
+      `gridColumns, gridColumnCount: gridColumns ? gridColumns.trim().split(/\\s+/).length : 0, ` +
+      `viewport: { width: window.innerWidth, height: window.innerHeight } }; })()`,
+  );
+  const defeatButtonsOk =
+    defeatUi.buttonCount === 3 &&
+    defeatUi.restart !== null &&
+    defeatUi.garage !== null &&
+    defeatUi.menu !== null &&
+    defeatUi.restart.text === 'Ещё раз' &&
+    defeatUi.garage.text === 'В Гараж' &&
+    defeatUi.menu.text === 'В меню' &&
+    Math.abs(defeatUi.restart.y - defeatUi.garage.y) <= 1 &&
+    defeatUi.restart.right <= defeatUi.garage.x + 0.5 &&
+    defeatUi.restart.height >= 44 &&
+    defeatUi.garage.height >= 44 &&
+    defeatUi.restart.width >= 120 &&
+    defeatUi.garage.width >= 120 &&
+    Math.abs(defeatUi.restart.width - defeatUi.garage.width) <= 1 &&
+    defeatUi.restart.x >= 0 &&
+    defeatUi.garage.right <= defeatUi.viewport.width &&
+    defeatUi.menu.y >= defeatUi.restart.bottom - 0.5 &&
+    defeatUi.menu.height >= 44 &&
+    defeatUi.menu.width >= defeatUi.restart.width * 1.8 &&
+    defeatUi.menu.x >= 0 &&
+    defeatUi.menu.right <= defeatUi.viewport.width &&
+    defeatUi.menu.bottom <= defeatUi.viewport.height &&
+    defeatUi.gridColumnCount === 2;
+  t.check(
+    'Campaign: после поражения — экран «ПОРАЖЕНИЕ», HUD скрыт, 3 кнопки',
+    defeatState.defeatOpen === true &&
+      defeatState.resultsOpen === true &&
+      defeatUi.overlayVisible === true &&
+      defeatUi.title === 'ПОРАЖЕНИЕ' &&
+      defeatUi.summary.includes('Уровень 1') &&
+      defeatUi.summary.includes('Очки') &&
+      defeatUi.summary.includes('Убийства') &&
+      defeatUi.pauseVisible === false &&
+      defeatUi.boostVisible === false &&
+      defeatUi.pauseOpen === false &&
+      defeatUi.phase === 'game' &&
+      defeatUi.campaignPhase === 'defeat' &&
+      defeatUi.lives === 0 &&
+      defeatUi.rootResults === '1' &&
+      defeatUi.defeatOpen === true &&
+      defeatUi.resultsOpen === true &&
+      defeatButtonsOk,
+    {
+      state: { phase: defeatUi.phase, campaignPhase: defeatUi.campaignPhase, lives: defeatUi.lives, defeatOpen: defeatUi.defeatOpen, resultsOpen: defeatUi.resultsOpen, pauseOpen: defeatUi.pauseOpen },
+      overlayVisible: defeatUi.overlayVisible,
+      title: defeatUi.title,
+      summary: defeatUi.summary,
+      pauseVisible: defeatUi.pauseVisible,
+      boostVisible: defeatUi.boostVisible,
+      rootResults: defeatUi.rootResults,
+      buttons: { count: defeatUi.buttonCount, restart: defeatUi.restart, garage: defeatUi.garage, menu: defeatUi.menu },
+      gridColumns: defeatUi.gridColumns,
+      viewport: defeatUi.viewport,
+    },
+    { title: 'ПОРАЖЕНИЕ', overlayVisible: true, pauseVisible: false, rootResults: '1', buttons: 'Ещё раз + В Гараж в одной строке, В меню ниже, 2 колонки на 390' },
+  );
+
+  const defeatModalGuard = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; ` +
+      `const fireKey = (code) => { const ev = new KeyboardEvent('keydown', { code, key: code === 'Escape' ? 'Escape' : 'p', bubbles: true, cancelable: true }); ` +
+      `window.dispatchEvent(ev); return ev.defaultPrevented; }; ` +
+      `const escPrevented = fireKey('Escape'); const pPrevented = fireKey('KeyP'); ` +
+      `const afterKeys = d.state(); ` +
+      `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); ` +
+      `document.dispatchEvent(new Event('visibilitychange')); const during = d.state(); ` +
+      `delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); ` +
+      `const afterVisible = d.state(); ` +
+      `const pauseOverlay = document.querySelector('.pause-overlay'); ` +
+      `const defeatOverlay = document.querySelector('.campaign-defeat-overlay'); ` +
+      `return { escPrevented, pPrevented, afterKeys: { phase: afterKeys.phase, pauseOpen: afterKeys.pauseOpen, defeatOpen: afterKeys.defeatOpen, resultsOpen: afterKeys.resultsOpen }, ` +
+      `during: { phase: during.phase, pauseOpen: during.pauseOpen, defeatOpen: during.defeatOpen, resultsOpen: during.resultsOpen }, ` +
+      `afterVisible: { phase: afterVisible.phase, pauseOpen: afterVisible.pauseOpen, defeatOpen: afterVisible.defeatOpen, resultsOpen: afterVisible.resultsOpen }, ` +
+      `pauseOverlayVisible: !!pauseOverlay && !pauseOverlay.hidden, defeatOverlayVisible: !!defeatOverlay && !defeatOverlay.hidden, ` +
+      `visibilityAfter: document.visibilityState }; })()`,
+  );
+  t.check(
+    'Campaign: Esc/P/visibility не открывают паузу поверх экрана поражения',
+    defeatModalGuard.afterKeys.phase === 'game' &&
+      defeatModalGuard.afterKeys.pauseOpen === false &&
+      defeatModalGuard.afterKeys.defeatOpen === true &&
+      defeatModalGuard.during.phase === 'game' &&
+      defeatModalGuard.during.pauseOpen === false &&
+      defeatModalGuard.during.defeatOpen === true &&
+      defeatModalGuard.afterVisible.phase === 'game' &&
+      defeatModalGuard.afterVisible.pauseOpen === false &&
+      defeatModalGuard.afterVisible.defeatOpen === true &&
+      defeatModalGuard.pauseOverlayVisible === false &&
+      defeatModalGuard.defeatOverlayVisible === true &&
+      defeatModalGuard.visibilityAfter === 'visible',
+    defeatModalGuard,
+    { phase: 'game', pauseOpen: false, defeatOpen: true, pauseOverlayVisible: false, visibilityAfter: 'visible' },
+  );
+
+  await r.tapSelector('.campaign-defeat-button[data-action="restart"]');
   const afterDefeatRestart = await r.waitState(
-    '«Заново» после поражения',
+    '«Ещё раз» на экране поражения',
     (state) =>
       state.phase === 'game' &&
       !state.pauseOpen &&
+      !state.defeatOpen &&
+      !state.resultsOpen &&
       state.mode === 'campaign' &&
       state.campaign.phase === 'collect' &&
       state.campaign.level === 1 &&
+      state.campaign.lives === 3 &&
       state.runId !== null &&
-      state.save.lastRunId === deathLastRunId,
+      state.runId !== death.before.runId &&
+      state.save.lastRunId === defeatLastRunId,
     7000,
   );
+  const afterDefeatRestartUi = await r.evaluate(
+    `(() => { const overlay = document.querySelector('.campaign-defeat-overlay'); ` +
+      `const pauseBtn = document.querySelector('.pause-hud-button'); ` +
+      `const root = document.getElementById('app'); ` +
+      `const visible = (el) => !!el && !el.hidden && el.getClientRects().length > 0; ` +
+      `return { overlayHidden: !!overlay && overlay.hidden, overlayVisible: visible(overlay), ` +
+      `pauseVisible: visible(pauseBtn), rootResults: root ? root.dataset.results : '' }; })()`,
+  );
   const defeatRestartReward =
-    (afterDefeatRestart.coins - pausedDefeat.coins) -
-    (afterDefeatRestart.coinsCollected - pausedDefeat.coinsCollected);
+    (afterDefeatRestart.coins - death.after.coins) -
+    (afterDefeatRestart.coinsCollected - death.after.collected);
   t.check(
-    'Campaign: рестарт после поражения не удваивает статистику/награды',
+    'Campaign: «Ещё раз» перезапускает кампанию без удвоения статистики/наград',
     afterDefeatRestart.campaign.phase === 'collect' &&
       afterDefeatRestart.campaign.level === 1 &&
       afterDefeatRestart.campaign.lives === 3 &&
       afterDefeatRestart.save.stats.runs === deathRuns &&
-      afterDefeatRestart.save.lastRunId === deathLastRunId &&
+      afterDefeatRestart.save.lastRunId === defeatLastRunId &&
       afterDefeatRestart.runId !== death.before.runId &&
-      defeatRestartReward === 0,
+      defeatRestartReward === 0 &&
+      afterDefeatRestartUi.overlayHidden === true &&
+      afterDefeatRestartUi.overlayVisible === false &&
+      afterDefeatRestartUi.rootResults === '0' &&
+      afterDefeatRestartUi.pauseVisible === true,
     {
       newRunId: afterDefeatRestart.runId,
       previousDefeatRunId: death.before.runId,
       runsBefore: deathRuns,
       runsAfter: afterDefeatRestart.save.stats.runs,
-      lastRunIdBefore: deathLastRunId,
+      lastRunIdBefore: defeatLastRunId,
       lastRunIdAfter: afterDefeatRestart.save.lastRunId,
       campaign: { phase: afterDefeatRestart.campaign.phase, level: afterDefeatRestart.campaign.level, lives: afterDefeatRestart.campaign.lives },
       extraCoinsWithoutSignal: defeatRestartReward,
+      ui: afterDefeatRestartUi,
     },
-    { phase: 'collect', level: 1, lives: 3, runsUnchanged: true, extraCoinsWithoutSignal: 0 },
+    { phase: 'collect', level: 1, lives: 3, runsUnchanged: true, extraCoinsWithoutSignal: 0, overlayHidden: true, rootResults: '0' },
+  );
+
+  const forceCampaignDefeat = () =>
+    r.evaluate(
+      `(() => { const d = window.__snakeArenaDebug; const before = d.state(); ` +
+        `const spawned = d.spawnCrystalsAhead(10); let steps = 0; ` +
+        `for (let i = 0; i < 200; i++) { steps += d.advance(0.1); const s = d.state(); if (s.campaign.phase === 'boss') break; } ` +
+        `const inBoss = d.state(); let killed = 0; ` +
+        `if (inBoss.campaign.phase === 'boss') { for (let i = 0; i < 3; i++) { if (d.killPlayer()) killed++; d.advance(0.1); } } ` +
+        `const after = d.state(); return { spawned, steps, killed, ` +
+        `before: { phase: before.campaign.phase, runId: before.runId, runs: before.save.stats.runs, coins: before.coins, collected: before.coinsCollected }, ` +
+        `boss: { phase: inBoss.campaign.phase, level: inBoss.campaign.level, lives: inBoss.campaign.lives }, ` +
+        `after: { phase: after.campaign.phase, level: after.campaign.level, lives: after.campaign.lives, runId: after.runId, ` +
+        `lastRunId: after.save.lastRunId, runs: after.save.stats.runs, defeatOpen: after.defeatOpen, resultsOpen: after.resultsOpen, ` +
+        `pauseOpen: after.pauseOpen, coins: after.coins, collected: after.coinsCollected } }; })()`,
+    );
+
+  // --- Ветка «В меню» с экрана поражения ---
+  const secondDefeatRun = await forceCampaignDefeat();
+  const secondDefeatState = await r.waitState(
+    'второе поражение Кампании',
+    (state) => state.campaign.phase === 'defeat' && state.defeatOpen === true && state.resultsOpen === true,
+    5000,
+  );
+  await r.tapSelector('.campaign-defeat-button[data-action="menu"]');
+  const afterDefeatMenu = await r.waitState(
+    '«В меню» с экрана поражения',
+    (state) =>
+      state.phase === 'menu' &&
+      state.menuOpen &&
+      !state.garageOpen &&
+      !state.pauseOpen &&
+      !state.defeatOpen &&
+      !state.resultsOpen &&
+      state.tab === 'game',
+    7000,
+  );
+  const afterDefeatMenuUi = await r.evaluate(
+    `(() => { const overlay = document.querySelector('.campaign-defeat-overlay'); ` +
+      `const pauseOverlay = document.querySelector('.pause-overlay'); const root = document.getElementById('app'); ` +
+      `return { overlayHidden: !!overlay && overlay.hidden, pauseHidden: !!pauseOverlay && pauseOverlay.hidden, ` +
+      `rootResults: root ? root.dataset.results : '' }; })()`,
+  );
+  t.check(
+    'Campaign: «В меню» с экрана поражения закрывает его и открывает меню (как Back с результатов)',
+    secondDefeatRun.boss.phase === 'boss' &&
+      secondDefeatRun.after.phase === 'defeat' &&
+      secondDefeatRun.killed === 3 &&
+      secondDefeatState.defeatOpen === true &&
+      afterDefeatMenu.phase === 'menu' &&
+      afterDefeatMenu.menuOpen === true &&
+      afterDefeatMenu.garageOpen === false &&
+      afterDefeatMenu.defeatOpen === false &&
+      afterDefeatMenu.resultsOpen === false &&
+      afterDefeatMenu.pauseOpen === false &&
+      afterDefeatMenuUi.overlayHidden === true &&
+      afterDefeatMenuUi.pauseHidden === true &&
+      afterDefeatMenuUi.rootResults === '0',
+    {
+      secondDefeat: { boss: secondDefeatRun.boss, after: secondDefeatRun.after, killed: secondDefeatRun.killed },
+      afterMenu: { phase: afterDefeatMenu.phase, menuOpen: afterDefeatMenu.menuOpen, tab: afterDefeatMenu.tab, defeatOpen: afterDefeatMenu.defeatOpen, resultsOpen: afterDefeatMenu.resultsOpen },
+      ui: afterDefeatMenuUi,
+    },
+    { phase: 'menu', menuOpen: true, tab: 'game', defeatOpen: false, overlayHidden: true, rootResults: '0' },
+  );
+
+  // --- Ветка «В Гараж» с экрана поражения ---
+  const thirdCampaign = await startModeFromMenu(r, 'campaign', 'campaign', { freeze: true });
+  const thirdDefeatRun = await forceCampaignDefeat();
+  const thirdDefeatState = await r.waitState(
+    'третье поражение Кампании',
+    (state) => state.campaign.phase === 'defeat' && state.defeatOpen === true && state.resultsOpen === true,
+    5000,
+  );
+  const garageButtonRect = await r.tapSelector('.campaign-defeat-button[data-action="garage"]');
+  const afterDefeatGarage = await r.waitState(
+    '«В Гараж» с экрана поражения',
+    (state) =>
+      state.phase === 'menu' &&
+      state.menuOpen &&
+      state.garageOpen &&
+      !state.pauseOpen &&
+      !state.defeatOpen &&
+      !state.resultsOpen &&
+      state.tab === 'game',
+    7000,
+  );
+  const afterDefeatGarageUi = await r.evaluate(
+    `(() => { const overlay = document.querySelector('.campaign-defeat-overlay'); ` +
+      `const garage = document.querySelector('.garage-overlay'); const root = document.getElementById('app'); ` +
+      `const visible = (el) => !!el && !el.hidden && el.getClientRects().length > 0; ` +
+      `return { overlayHidden: !!overlay && overlay.hidden, garageVisible: visible(garage), ` +
+      `rootResults: root ? root.dataset.results : '' }; })()`,
+  );
+  t.check(
+    'Campaign: «В Гараж» с экрана поражения закрывает его и открывает Гараж',
+    thirdCampaign.campaign.phase === 'collect' &&
+      thirdDefeatRun.boss.phase === 'boss' &&
+      thirdDefeatRun.after.phase === 'defeat' &&
+      thirdDefeatRun.killed === 3 &&
+      thirdDefeatState.defeatOpen === true &&
+      garageButtonRect.text === 'В Гараж' &&
+      afterDefeatGarage.phase === 'menu' &&
+      afterDefeatGarage.menuOpen === true &&
+      afterDefeatGarage.garageOpen === true &&
+      afterDefeatGarage.defeatOpen === false &&
+      afterDefeatGarage.resultsOpen === false &&
+      afterDefeatGarage.pauseOpen === false &&
+      afterDefeatGarageUi.overlayHidden === true &&
+      afterDefeatGarageUi.garageVisible === true &&
+      afterDefeatGarageUi.rootResults === '0',
+    {
+      thirdStart: { phase: thirdCampaign.campaign.phase, level: thirdCampaign.campaign.level },
+      thirdDefeat: { boss: thirdDefeatRun.boss, after: thirdDefeatRun.after, killed: thirdDefeatRun.killed },
+      afterGarage: { phase: afterDefeatGarage.phase, menuOpen: afterDefeatGarage.menuOpen, garageOpen: afterDefeatGarage.garageOpen, defeatOpen: afterDefeatGarage.defeatOpen, resultsOpen: afterDefeatGarage.resultsOpen },
+      ui: afterDefeatGarageUi,
+      button: garageButtonRect.text,
+    },
+    { phase: 'menu', menuOpen: true, garageOpen: true, defeatOpen: false, overlayHidden: true, garageVisible: true },
+  );
+  await r.tapSelector('.garage-close');
+  const afterDefeatGarageClose = await r.waitState(
+    'закрытие гаража после «В Гараж»',
+    (state) => state.phase === 'menu' && state.menuOpen && !state.garageOpen,
+    6000,
+  );
+  t.check(
+    'Campaign: после «В Гараж» гараж закрывается штатно, меню остаётся',
+    afterDefeatGarageClose.phase === 'menu' &&
+      afterDefeatGarageClose.menuOpen === true &&
+      afterDefeatGarageClose.garageOpen === false &&
+      afterDefeatGarageClose.defeatOpen === false,
+    { phase: afterDefeatGarageClose.phase, menuOpen: afterDefeatGarageClose.menuOpen, garageOpen: afterDefeatGarageClose.garageOpen },
+    { phase: 'menu', menuOpen: true, garageOpen: false },
   );
 
   // --- Classic ---
@@ -2658,6 +2940,29 @@ async function scenarioModes(r, t) {
       phase: afterDefeatRestart.campaign.phase,
       runsDelta: afterDefeatRestart.save.stats.runs - deathRuns,
       extraCoinsWithoutSignal: defeatRestartReward,
+    },
+    defeatUi: {
+      title: defeatUi.title,
+      pauseVisible: defeatUi.pauseVisible,
+      boostVisible: defeatUi.boostVisible,
+      gridColumns: defeatUi.gridColumns,
+      restart: defeatUi.restart,
+      garage: defeatUi.garage,
+      menu: defeatUi.menu,
+      modalGuard: defeatModalGuard,
+    },
+    defeatMenu: {
+      phase: afterDefeatMenu.phase,
+      menuOpen: afterDefeatMenu.menuOpen,
+      defeatOpen: afterDefeatMenu.defeatOpen,
+      ui: afterDefeatMenuUi,
+    },
+    defeatGarage: {
+      phase: afterDefeatGarage.phase,
+      menuOpen: afterDefeatGarage.menuOpen,
+      garageOpen: afterDefeatGarage.garageOpen,
+      defeatOpen: afterDefeatGarage.defeatOpen,
+      ui: afterDefeatGarageUi,
     },
   });
   t.metric('classic', {
@@ -3489,7 +3794,7 @@ const SCENARIOS = [
   { id: '04-follow', title: '«Тык и полёт»: курс от центра, BOOST, индикатор, cancel по pointerId', run: scenarioFollow },
   { id: '05-pause-restart', title: 'Пауза, «Продолжить», «Заново», автопауза visibilitychange', run: scenarioPauseRestart },
   { id: '06-economy', title: 'Экономика: 700 монет, покупки, reload, повторный «Заново»', run: scenarioEconomy },
-  { id: '07-modes', title: 'Режимы: Blitz, Campaign (siren/boss/defeat), Classic', run: scenarioModes },
+  { id: '07-modes', title: 'Режимы: Blitz, Campaign (siren/boss/экран поражения: Ещё раз/В меню/В Гараж), Classic', run: scenarioModes },
   { id: '08-landscape', title: 'Ландшафт 844×390, скриншоты меню/игры, отсутствие скролла', run: scenarioLandscape },
   { id: '09-updates', title: 'OTA-UI: тихая проверка/оффлайн, плашка, настройки, откат, debug-хуки', run: scenarioUpdates },
 ];

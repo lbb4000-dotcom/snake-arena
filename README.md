@@ -14,10 +14,11 @@ Release Gate. В 1.0.1 исправлен шаг Android SDK облачной с
 (`ANDROID_HOME`). Первый облачный запуск `v1.0.0` (run 49672062678): `web` —
 успех, `deploy` — блокировка Pages environment (исправлено настройками
 репозитория: добавлена tag-политика `v*`), `android` — падение на
-`sdkmanager tools` (`Failed to find package 'tools'`). Локальные ворота 1.0.1:
-`typecheck`, `build`, `verify:dist`, `test:run` (70 файлов, 607 тестов),
-`verify:workflow` (78 проверок); E2E и стресс этапа 6В ранее — 9/9 (164) и
-20/20, в 1.0.1 ожидания версии в `scripts/e2e-cdp.mjs` обновлены. Локально APK
+`sdkmanager tools` (`Failed to find package 'tools'`). Локальные ворота этапа
+7А (см. раздел ниже): `typecheck`, `build`, `verify:dist`, `test:run`
+(**85 файлов, 690 тестов**), `e2e` (**9 сценариев, 171 проверка**); стресс
+этапа 6В — 20/20, `verify:workflow` — 78 проверок (исторические ворота 1.0.1
+до 7А: 70 файлов, 607 тестов). Локально APK
 не собран — в окружении JDK 11 и нет Android SDK; облачная сборка APK и
 GitHub Release выполняются на теге `v1.0.1` (тег ставит руководитель после
 ревью).
@@ -63,11 +64,16 @@ GitHub Release выполняются на теге `v1.0.1` (тег стави�
 - **FPS-счётчик** скрыт по умолчанию; `settings.showFps` (v2-совместимо,
   по умолчанию `false`) и тумблеры в Паузе и Настройках.
 
-Проверки 7А: `typecheck` — успешно; `test:run` — **84 файла, 678 тестов**
-(до `build`: 674 passed + 4 skipped; после `build`: 678 passed),
-`build` — успешно, `verify:dist` — успешно. До этапа было 612 passed + 4
-skipped (616); +62 новых теста 7А, существующие 8 файлов тестов осмысленно обновлены
-под новые правила (см. `docs/evolution-api.md`).
+Проверки 7А (после закрытия замечаний ревью): `typecheck` — успешно;
+`test:run` — **85 файлов, 690 тестов** (после `build`, включая 4 dist-теста;
+все passed, exit 0), `build` — успешно, `verify:dist` — успешно, `e2e` —
+**9/9 сценариев, 171 проверка**, exit 0. База 7А — 84 файла, 678 тестов;
++12 новых тестов (6 — раскладка баннера `tests/render/banner-layout.test.ts`,
+4 — защита модалок в `tests/ui/pause-state.test.ts`, 1 — CSS кнопок поражения
+в `tests/ui/campaign-defeat.test.ts`, 1 — Back с поражения в
+`tests/native/back-button.test.ts`). До этапа было 612 passed + 4 skipped
+(616); существующие тесты 7А осмысленно обновлены под новые правила
+(см. `docs/evolution-api.md`).
 
 ## Обзор игры и возможностей
 
@@ -172,7 +178,7 @@ npm run verify:dist  # проверка артефактов и лимитов d
 | `npm test` | Vitest в watch-режиме |
 | `npm run test:run` | однократный прогон unit-тестов (без `dist/` dist-тесты пропускаются) |
 | `npm run bench` | бенчмарки ядра и `world.step` (`vitest bench --run`) |
-| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 166 проверок; отчёты `reports/stage5c/`, `reports/stage6b/` |
+| `npm run e2e` | Chrome CDP E2E: 9 сценариев, 171 проверка; отчёты `reports/stage5c/`, `reports/stage6b/` |
 | `npm run e2e:stress` | стресс CPU 4x + 16 акторов + 700 лута + босс/эффекты; 20/20; отчёты `reports/stage5c2/` |
 | `npm run verify:dist` | проверка `dist/`: `index.html`, JS, CSS, WebP < 120 КБ, иконки, нет `emblem-source`/`art-source`/`release`, файлы ≤ 1.5 МБ; при наличии проверяется `android/app/src/main/assets/public` |
 | `npm run verify:workflow` | статическая проверка `.github/workflows/release.yml` (YAML, триггеры, permissions, jobs, шаги, секреты, `.gitignore`) |
@@ -378,7 +384,9 @@ snake-arena/
 | --- | --- |
 | `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.md` | Release Gate этапа 6В после исправлений: команды, числа, exit-коды, SHA, статус APK |
 | `reports/snake-arena/stage6/6c/RELEASE-GATE-FINAL.json` | те же результаты в машиночитаемом виде |
-| `reports/snake-arena/stage6/6b/E2E-REPORT.md`, `e2e.json` | E2E 9 сценариев / 164 проверки |
+| `reports/stage5c/E2E-REPORT.md`, `e2e.json` | E2E 9 сценариев / 171 проверка (актуальный прогон 7А; в клоне 7А) |
+| `reports/snake-arena/stage6/6b/E2E-REPORT.md`, `e2e.json` | исторический отчёт E2E этапа 6В |
+| `reports/stage7a/banner-portrait.png`, `banner-landscape.png` | баннеры `?demo=event` 390×844 и 844×390 (Pillow: 18 904 и 21 498 цветов; без перекрытия мини-карты) |
 | `reports/snake-arena/stage6/6b/STRESS-REPORT.md`, `stress.json` | стресс 20/20 |
 | `reports/snake-arena/stage6/6b/menu-portrait.png` | меню (390×844) |
 | `reports/snake-arena/stage6/6b/creator-portrait.png` | вкладка «Создатель проекта» |
@@ -392,22 +400,24 @@ snake-arena/
 
 ## Тесты и Release Gate
 
-- **Unit-тесты:** 73 файла, **616 тестов** (`npm run test:run`; после
-  `npm run build` выполняются и dist-тесты; без `dist/` они пропускаются).
-  Включая 35 тестов 4Б, 40 — 4C1, 59 — 4C2, 21 — 5А, 32 — 5Б, 77 тестов
-  OTA/6Б (`tests/updater/*`), а также: NIT
-  `tests/render/debug-invuln.test.ts` (5), генератор манифеста
+- **Unit-тесты:** **85 файлов, 690 тестов** (`npm run test:run` — 690 passed,
+  exit 0; после `npm run build` выполняются и dist-тесты; без `dist/` они
+  пропускаются). Включая 35 тестов 4Б, 40 — 4C1, 59 — 4C2, 21 — 5А, 32 — 5Б,
+  77 тестов OTA/6Б (`tests/updater/*`), 6 тестов раскладки баннера
+  `tests/render/banner-layout.test.ts`, защиту модалок в
+  `tests/ui/pause-state.test.ts` (8) и 2 теста `tests/ui/campaign-defeat.test.ts`,
+  а также: NIT `tests/render/debug-invuln.test.ts` (5), генератор манифеста
   `tests/release/manifest.test.ts` (6), workflow
   `tests/release/workflow.test.ts` (9), B-1
-  `tests/native/back-button.test.ts` (10) и
+  `tests/native/back-button.test.ts` (11) и
   `tests/native/back-integration.test.ts` (6), H-1
   `tests/audio/haptics.test.ts` (16), `tests/native/haptics.test.ts` (2) и
   `tests/native/haptics-bridge.test.ts` (3), `tests/game/collisions.test.ts` (5),
   `tests/game/blitz-results.test.ts` (1) и `tests/ui/blitz-results.test.ts` (1).
-- **E2E:** `npm run e2e` — 9 сценариев, 166 проверок, exit 0; сценарий
-  `09-updates` (OTA-UI) блокирует `*lbb4000-dotcom.github.io*` и проверяет
-  ровно 3 запроса `manifest.json`; отчёты в `reports/stage5c/` и
-  `reports/stage6b/`.
+- **E2E:** `npm run e2e` — 9 сценариев, **171 проверка** (171/171, exit 0;
+  сценарий 07 — 24 проверки); сценарий `09-updates` (OTA-UI) блокирует
+  `*lbb4000-dotcom.github.io*` и проверяет ровно 3 запроса `manifest.json`;
+  отчёты в `reports/stage5c/` и `reports/stage6b/`.
 - **Стресс:** `npm run e2e:stress` — 20/20 проверок, exit 0; CPU 4x,
   16 акторов, 700 лута, `neon-titan`, rAF-кадры, Auto-FPS, память и пулы;
   отчёты в `reports/stage5c2/`.
@@ -440,8 +450,11 @@ snake-arena/
   GitHub Release на `v1.0.1` до пуша в облаке не проверялись.
 - **Сезоны:** `newyear`/`spring` — визуальные хуки (снег/шапочки/Санта/
   лепестки/коробки) без изменения игрового баланса; по умолчанию `none`.
-- **E2E-сценарий кампании** проверяет поражение и рестарты; победа над боссом
-  и награда +100 покрыты unit-тестами.
+- **E2E-сценарий кампании** проверяет экран поражения (`ПОРАЖЕНИЕ`, скрытый
+  HUD, кнопки «Ещё раз» / «В Гараж» в одном ряду на 390 px и «В меню»,
+  защиту от Esc/P/visibility, ветки «Ещё раз», «В меню» и «В Гараж») и
+  рестарты без двойных наград; победа над боссом и награда +100 покрыты
+  unit-тестами.
 - `Input.dispatchTouchEvent` `touchCancel` отменяет все касания; отмена
   одного `pointerId` проверяется синтетическим `PointerEvent`.
 - `Emulation.setDeviceMetricsOverride` не эмулирует safe-area вырезы

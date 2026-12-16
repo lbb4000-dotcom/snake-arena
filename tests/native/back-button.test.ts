@@ -79,4 +79,12 @@ describe('resolveBackScreen / hasRunResults: результаты Blitz и ка�
       expect(hasRunResults(world({ mode: 'campaign', campaignPhase: phase }))).toBe(false);
     }
   });
+
+  it('экран поражения Кампании: Back ведёт в меню, а не в паузу', () => {
+    const defeatWorld = world({ mode: 'campaign', campaignPhase: 'defeat' });
+    expect(hasRunResults(defeatWorld)).toBe(true);
+    const screen = resolveBackScreen('playing', hasRunResults(defeatWorld));
+    expect(screen).toBe('results');
+    expect(resolveBackAction(state({ screen }))).toBe('showMenu');
+  });
 });

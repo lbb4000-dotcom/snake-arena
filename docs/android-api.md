@@ -230,7 +230,7 @@ cd android && ./gradlew assembleDebug   # нужны JDK 17 + Android SDK
 - `npm run typecheck` — exit 0.
 - `npm run build` — exit 0 (Vite 6.4.6, Capacitor-плагины вынесены в
   отдельные динамические чанки).
-- `npm run test:run` — 70 файлов, 607 тестов, все passed (включая
+- `npm run test:run` — 85 файлов, 690 тестов (этап 7А; на этапе 6 было 70/607), все passed (включая
   `tests/android/icons.test.ts`, `tests/native/back-button.test.ts`,
   `tests/native/back-integration.test.ts`, `tests/native/haptics.test.ts`,
   `tests/native/haptics-bridge.test.ts`, `tests/updater/*` и dist-тесты).
@@ -242,7 +242,7 @@ cd android && ./gradlew assembleDebug   # нужны JDK 17 + Android SDK
 - `npm run verify:workflow` — exit 0, 78 проверок (включая порядок
   `typecheck → build → test:run → verify:dist`, наличие SDK-шага с
   `ANDROID_HOME` и отсутствие `setup-android`/`sdkmanager tools`).
-- `npm run e2e` — 9/9 сценариев, 164/164 проверок; `npm run e2e:stress` —
+- `npm run e2e` — 9/9 сценариев, 171/171 проверка; `npm run e2e:stress` —
   20/20 проверок.
 - Локальная сборка APK в этом прогоне не выполнялась: нужны JDK 17+ и
   Android SDK (см. раздел 7); OTA-модуль/UI (6Б) и GitHub Actions (6В)

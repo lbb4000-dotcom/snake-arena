@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ScreenState } from '../../src/ui/pause-state';
+import {
+  ScreenState,
+  isModalOpen,
+  resolvePauseKeyAction,
+  shouldAutoPauseOnHidden,
+} from '../../src/ui/pause-state';
 
 describe('ScreenState: меню / игра / пауза и автопауза (этап 5Б)', () => {
   it('начальное состояние по умолчанию — меню; startPlaying запускает игру', () => {
@@ -47,5 +52,82 @@ describe('ScreenState: меню / игра / пауза и автопауза (�
     expect(state.current).toBe('playing');
     state.setScreen('bogus' as never);
     expect(state.current).toBe('playing');
+  });
+});
+
+describe('Защита модалок: экран поражения Кампании как результаты (7А)', () => {
+  const resultsOnly = { resultsOpen: true, defeatOpen: false };
+  const defeatOnly = { resultsOpen: false, defeatOpen: true };
+  const noModal = { resultsOpen: false, defeatOpen: false };
+
+  it('isModalOpen учитывает и итоги Blitz, и поражение Кампании', () => {
+    expect(isModalOpen(resultsOnly)).toBe(true);
+    expect(isModalOpen(defeatOnly)).toBe(true);
+    expect(isModalOpen(noModal)).toBe(false);
+  });
+
+  it('Esc/P не открывают паузу поверх поражения и результатов', () => {
+    for (const modal of [resultsOnly, defeatOnly]) {
+      expect(
+        resolvePauseKeyAction({
+          screen: 'playing',
+          modal,
+          garageOpen: false,
+          settingsOpen: false,
+        }),
+      ).toBeNull();
+    }
+    expect(
+      resolvePauseKeyAction({
+        screen: 'playing',
+        modal: noModal,
+        garageOpen: false,
+        settingsOpen: false,
+      }),
+    ).toBe('pause');
+  });
+
+  it('Esc/P в паузе по-прежнему дают «Продолжить», а в гараже/настройках игнорируются', () => {
+    expect(
+      resolvePauseKeyAction({
+        screen: 'paused',
+        modal: noModal,
+        garageOpen: false,
+        settingsOpen: false,
+      }),
+    ).toBe('resume');
+    expect(
+      resolvePauseKeyAction({
+        screen: 'playing',
+        modal: noModal,
+        garageOpen: true,
+        settingsOpen: false,
+      }),
+    ).toBeNull();
+    expect(
+      resolvePauseKeyAction({
+        screen: 'playing',
+        modal: noModal,
+        garageOpen: false,
+        settingsOpen: true,
+      }),
+    ).toBeNull();
+  });
+
+  it('автопауза по скрытию вкладки не срабатывает поверх поражения/результатов', () => {
+    for (const modal of [resultsOnly, defeatOnly]) {
+      expect(
+        shouldAutoPauseOnHidden({ screen: 'playing', modal, frozen: false, showcase: false }),
+      ).toBe(false);
+    }
+    expect(
+      shouldAutoPauseOnHidden({ screen: 'playing', modal: noModal, frozen: false, showcase: false }),
+    ).toBe(true);
+    expect(
+      shouldAutoPauseOnHidden({ screen: 'playing', modal: noModal, frozen: true, showcase: false }),
+    ).toBe(false);
+    expect(
+      shouldAutoPauseOnHidden({ screen: 'menu', modal: noModal, frozen: false, showcase: false }),
+    ).toBe(false);
   });
 });

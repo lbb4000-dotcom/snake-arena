@@ -31,6 +31,7 @@ describe('Изоляция рендер-слоя', () => {
     const lod = await import('../../src/render/lod');
     const radar = await import('../../src/render/radar');
     const hud = await import('../../src/render/hud-format');
+    const banner = await import('../../src/render/banner-layout');
     const descriptors = await import('../../src/render/visual-descriptors');
     const ambient = await import('../../src/seasons/ambient');
     const seasonalScene = await import('../../src/render/seasonal-scene');
@@ -39,6 +40,7 @@ describe('Изоляция рендер-слоя', () => {
     expect(typeof lod.bodySegmentStep).toBe('function');
     expect(typeof radar.LootHeapScanner).toBe('function');
     expect(typeof hud.formatTimer).toBe('function');
+    expect(typeof banner.layoutBanner).toBe('function');
     expect(typeof descriptors.bossVisual).toBe('function');
     expect(typeof ambient.seasonalParticleCount).toBe('function');
     expect(typeof seasonalScene.SeasonalScene).toBe('function');
@@ -48,6 +50,7 @@ describe('Изоляция рендер-слоя', () => {
       'lod.ts',
       'radar.ts',
       'hud-format.ts',
+      'banner-layout.ts',
       'visual-descriptors.ts',
       'seasonal-scene.ts',
     ]) {

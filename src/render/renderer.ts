@@ -9,6 +9,7 @@ import type { World } from '../game';
 import type { Actor } from '../game/actor';
 import type { Boss } from '../game/boss';
 import type { HudState } from '../game/visual';
+import { BANNER_DURATION } from '../game/events';
 import type { EventKind } from '../game/events';
 import type { LootItem } from '../game/loot';
 import { badgeRelationFor } from '../game/evolution';
@@ -28,7 +29,9 @@ import type { AutoFpsGovernor, QualityPreset } from './quality';
 import type { AtlasSprite, BossSprites, SkinSprites, SpriteAtlas } from './atlas';
 import { ArenaBackground } from './background';
 import { ArenaFx } from './arena-fx';
-import { drawMinimap } from './minimap';
+import { drawMinimap, MINIMAP_MARGIN, MINIMAP_SIZE } from './minimap';
+import { layoutBanner } from './banner-layout';
+import type { BannerLayout, BannerSafeArea } from './banner-layout';
 import { SeasonalAmbient } from './seasonal';
 import {
   LootHeapScanner,
@@ -96,6 +99,8 @@ export interface RendererOptions {
   santaNow?: boolean;
   /** Демо `?season=spring&boxes=now`: первая волна коробок в первом кадре. */
   boxesNow?: boolean;
+  /** Отступы safe-area (CSS env) для раскладки нижнего баннера. */
+  safeArea?: Partial<BannerSafeArea>;
 }
 
 export class Renderer {
@@ -137,6 +142,13 @@ export class Renderer {
   private fpsText = '';
   private fpsSampleMs = 0;
   private fpsSampleFrames = 0;
+  private readonly bannerSafe = { top: 0, right: 0, bottom: 0, left: 0 };
+  private bannerLayout: BannerLayout | null = null;
+  private bannerCacheTitle = '';
+  private bannerCacheSubtitle = '';
+  private bannerCacheKind: EventKind | null = null;
+  private bannerCacheWidth = 0;
+  private bannerCacheHeight = 0;
 
   private cssWidth = 1;
   private cssHeight = 1;
@@ -186,6 +198,13 @@ export class Renderer {
       options.boxesNow ?? false,
     );
     this.playerSkin = skinIndex(options.playerSkinId ?? DEFAULT_SKIN_ID);
+    const safe = options.safeArea;
+    if (safe !== undefined) {
+      this.bannerSafe.top = safe.top !== undefined && Number.isFinite(safe.top) && safe.top > 0 ? safe.top : 0;
+      this.bannerSafe.right = safe.right !== undefined && Number.isFinite(safe.right) && safe.right > 0 ? safe.right : 0;
+      this.bannerSafe.bottom = safe.bottom !== undefined && Number.isFinite(safe.bottom) && safe.bottom > 0 ? safe.bottom : 0;
+      this.bannerSafe.left = safe.left !== undefined && Number.isFinite(safe.left) && safe.left > 0 ? safe.left : 0;
+    }
     this.ctx.imageSmoothingEnabled = true;
   }
 
@@ -1516,50 +1535,95 @@ export class Renderer {
       }
     }
     if (title === '' || timer <= 0) return;
-    const alpha = Math.min(1, timer / 0.35);
-    const height = 88;
-    let width: number;
-    let x: number;
-    let y: number;
-    if (this.cssHeight < 560 && this.cssWidth >= 560) {
-      // Ландшафт смартфона: нижняя зона слева от BOOST, не закрывая центр.
-      const reserve = 150;
-      width = Math.min(620, this.cssWidth - reserve - 24);
-      x = 12 + Math.max(0, (this.cssWidth - reserve - 24 - width) * 0.5);
-      y = this.cssHeight - 12 - height;
-    } else {
-      // Портрет/десктоп: нижняя безопасная зона над BOOST-кнопкой.
-      width = Math.min(620, this.cssWidth - 24);
-      x = this.cssWidth * 0.5 - width * 0.5;
-      y = Math.max(90, this.cssHeight - 140 - height);
+    const iconKind = kind !== null && this.eventIcon(kind) !== null ? kind : null;
+    if (
+      this.bannerLayout === null ||
+      this.bannerCacheTitle !== title ||
+      this.bannerCacheSubtitle !== subtitle ||
+      this.bannerCacheKind !== iconKind ||
+      this.bannerCacheWidth !== this.cssWidth ||
+      this.bannerCacheHeight !== this.cssHeight
+    ) {
+      // Редкое событие: текст/размер изменились — раскладываем один раз,
+      // в кадре только чтение готовых строк и координат (без аллокаций).
+      this.bannerLayout = layoutBanner({
+        width: this.cssWidth,
+        height: this.cssHeight,
+        title,
+        subtitle,
+        minimap: {
+          x: MINIMAP_MARGIN,
+          y: this.cssHeight - MINIMAP_MARGIN - MINIMAP_SIZE,
+          width: MINIMAP_SIZE,
+          height: MINIMAP_SIZE,
+        },
+        boost: {
+          x: this.cssWidth - 16 - 104,
+          y: this.cssHeight - 18 - 104,
+          width: 104,
+          height: 104,
+        },
+        safeArea: this.bannerSafe,
+        hasIcon: iconKind !== null,
+      });
+      this.bannerCacheTitle = title;
+      this.bannerCacheSubtitle = subtitle;
+      this.bannerCacheKind = iconKind;
+      this.bannerCacheWidth = this.cssWidth;
+      this.bannerCacheHeight = this.cssHeight;
     }
+    const layout = this.bannerLayout;
+    const alpha = Math.min(1, timer / 0.35);
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
     ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = 'rgba(4, 10, 22, 0.88)';
-    ctx.fillRect(x, y, width, height);
+    ctx.fillRect(layout.x, layout.y, layout.width, layout.height);
     ctx.strokeStyle = 'rgba(255, 210, 74, 0.55)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(x + 0.75, y + 0.75, width - 1.5, height - 1.5);
-    if (kind !== null) {
-      const icon = this.eventIcon(kind);
+    ctx.strokeRect(layout.x + 0.75, layout.y + 0.75, layout.width - 1.5, layout.height - 1.5);
+    if (iconKind !== null && layout.iconSize > 0) {
+      const icon = this.eventIcon(iconKind);
       if (icon !== null) {
-        this.drawSprite(ctx, icon, x + 46, y + height * 0.5, 48, 48, 0, 0.95);
+        this.drawSprite(
+          ctx,
+          icon,
+          layout.iconX + layout.iconSize * 0.5,
+          layout.iconY + layout.iconSize * 0.5,
+          layout.iconSize,
+          layout.iconSize,
+          0,
+          0.95,
+        );
       }
     }
     ctx.textAlign = 'left';
-    ctx.font = '800 22px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.font = layout.titleFont;
     ctx.fillStyle = '#ffe58a';
-    ctx.fillText(title, x + 86, y + 30);
-    ctx.font = '600 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    for (let i = 0; i < layout.titleLines.length; i++) {
+      ctx.fillText(layout.titleLines[i] as string, layout.textX, layout.titleTop + i * layout.titleLineHeight);
+    }
+    ctx.font = layout.subtitleFont;
     ctx.fillStyle = '#e6f7ff';
-    ctx.fillText(subtitle, x + 86, y + 58);
-    // Полоса остатка показа вместо строки секунд (без аллокаций в кадре).
-    const ratio = Math.max(0, Math.min(1, timer / 3.5));
+    for (let i = 0; i < layout.subtitleLines.length; i++) {
+      ctx.fillText(
+        layout.subtitleLines[i] as string,
+        layout.textX,
+        layout.subtitleTop + i * layout.subtitleLineHeight,
+      );
+    }
+    // Полоса остатка показа 3.5 с вместо строки секунд (без аллокаций в кадре).
+    const ratio = Math.max(0, Math.min(1, timer / BANNER_DURATION));
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.fillRect(x + 16, y + height - 9, width - 32, 4);
+    ctx.fillRect(layout.progressX, layout.progressY, layout.progressWidth, layout.progressHeight);
     ctx.fillStyle = '#ffd24a';
-    ctx.fillRect(x + 16, y + height - 9, (width - 32) * ratio, 4);
+    ctx.fillRect(
+      layout.progressX,
+      layout.progressY,
+      layout.progressWidth * ratio,
+      layout.progressHeight,
+    );
     ctx.restore();
   }
 

@@ -44,7 +44,7 @@ concurrency:
 4. `npm run typecheck`.
 5. `npm run build`.
 6. `npm run test:run` — **после** `build`, поэтому dist-тесты выполняются, а не
-   пропускаются (всего 70 файлов, 607 тестов).
+   пропускаются (на этапе 7А всего 85 файлов, 690 тестов).
 7. `npm run verify:dist` — проверка артефактов, включая (при наличии)
    `android/app/src/main/assets/public` на отсутствие `emblem-source`/
    `art-source`/`release`.
@@ -56,7 +56,7 @@ concurrency:
     корня архива (при отсутствии файла `unzip -l` возвращает exit 11).
 11. `cp dist.zip dist/dist.zip` — чтобы `dist.zip` попал в корень GitHub Pages
     рядом со статикой `dist/` (URL OTA `.../snake-arena/dist.zip`).
-12. `npm run e2e` — headless Chrome на runner (9 сценариев, 164 проверки).
+12. `npm run e2e` — headless Chrome на runner (9 сценариев, 171 проверка).
 13. `actions/upload-pages-artifact@v3` с `path: dist` (статика + `manifest.json`
     + `dist.zip`).
 

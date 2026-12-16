@@ -66,3 +66,50 @@ export class ScreenState {
     return this.requestPause();
   }
 }
+
+/** Модальные экраны результатов: Blitz-итоги и поражение Кампании. */
+export interface ModalState {
+  readonly resultsOpen: boolean;
+  readonly defeatOpen: boolean;
+}
+
+/** Экран поражения Кампании ведёт себя как результаты (блокирует паузу). */
+export function isModalOpen(modal: ModalState): boolean {
+  return modal.resultsOpen === true || modal.defeatOpen === true;
+}
+
+export interface PauseKeyState {
+  readonly screen: PlayScreen;
+  readonly modal: ModalState;
+  readonly garageOpen: boolean;
+  readonly settingsOpen: boolean;
+}
+
+export type PauseKeyAction = 'pause' | 'resume';
+
+/**
+ * Esc/P: при открытых результатах/поражении пауза поверх них не
+ * открывается; в гараже/настройках клавиша игнорируется; иначе — пауза из
+ * игры или «Продолжить» из паузы. Без DOM, покрывается unit-тестами.
+ */
+export function resolvePauseKeyAction(input: PauseKeyState): PauseKeyAction | null {
+  if (isModalOpen(input.modal)) return null;
+  if (input.garageOpen || input.settingsOpen) return null;
+  if (input.screen === 'playing') return 'pause';
+  if (input.screen === 'paused') return 'resume';
+  return null;
+}
+
+export interface AutoPauseState {
+  readonly screen: PlayScreen;
+  readonly modal: ModalState;
+  readonly frozen: boolean;
+  readonly showcase: boolean;
+}
+
+/** Автопауза при скрытии вкладки: не срабатывает поверх результатов/поражения. */
+export function shouldAutoPauseOnHidden(input: AutoPauseState): boolean {
+  if (input.frozen || input.showcase) return false;
+  if (input.screen !== 'playing') return false;
+  return !isModalOpen(input.modal);
+}

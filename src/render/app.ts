@@ -43,8 +43,13 @@ import { PauseOverlay, PauseHudButton } from '../ui/pause';
 import { BlitzResultsOverlay } from '../ui/blitz-results';
 import { CampaignDefeatOverlay } from '../ui/campaign-defeat';
 import { BoostButton } from '../ui/controls';
-import { ScreenState } from '../ui/pause-state';
-import type { PlayScreen } from '../ui/pause-state';
+import {
+  ScreenState,
+  isModalOpen,
+  resolvePauseKeyAction,
+  shouldAutoPauseOnHidden,
+} from '../ui/pause-state';
+import type { ModalState, PlayScreen } from '../ui/pause-state';
 import type { MenuTabId } from '../ui/menu-state';
 import { UpdateService } from '../updater/service';
 import { UpdatesController } from '../ui/updates';
@@ -62,6 +67,7 @@ import type { FrameStats } from './loop';
 import { AutoFpsGovernor, initialQualityIndex } from './quality';
 import type { QualityPreset } from './quality';
 import { Renderer } from './renderer';
+import type { BannerSafeArea } from './banner-layout';
 import { BRAND_SUBTITLE, BRAND_TITLE, EMBLEM_512_URL } from './brand';
 import { BackButtonController, hasRunResults, resolveBackScreen } from '../native/back-button';
 import { DebugInvulnerability } from './debug-invuln';
@@ -227,6 +233,7 @@ export interface DebugState {
   finished: boolean;
   result: DebugResultState;
   resultsOpen: boolean;
+  defeatOpen: boolean;
   campaign: DebugCampaignState;
   coinsCollected: number;
   crystalsCollected: number;
@@ -451,6 +458,34 @@ function setupDemo(world: World, demo: DemoMode): boolean {
   return false;
 }
 
+/**
+ * Читает CSS env(safe-area-inset-*) через одноразовый скрытый зонд: canvas
+ * рисует HUD сам и не наследует padding корня, поэтому отступы передаются в
+ * раскладку баннера явно.
+ */
+function readSafeAreaInsets(): BannerSafeArea {
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+    'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) ' +
+    'env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);';
+  const host = document.body ?? document.documentElement;
+  host.append(probe);
+  const style = getComputedStyle(probe);
+  const read = (value: string): number => {
+    const parsed = Number.parseFloat(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+  const insets: BannerSafeArea = {
+    top: read(style.paddingTop),
+    right: read(style.paddingRight),
+    bottom: read(style.paddingBottom),
+    left: read(style.paddingLeft),
+  };
+  probe.remove();
+  return insets;
+}
+
 export async function startApp(root: HTMLElement): Promise<AppHandle> {
   root.replaceChildren();
   root.classList.add('game-root');
@@ -592,6 +627,7 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       preset,
       santaNow,
       boxesNow,
+      safeArea: readSafeAreaInsets(),
     });
     renderer.setShowFps(saveData.settings.showFps === true);
     const frozen = setupDemo(world, demo) || isShowcaseUi;
@@ -682,9 +718,14 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
       return true;
     };
 
+    const currentModal = (): ModalState => ({
+      resultsOpen: results?.isOpen === true,
+      defeatOpen: defeatOverlay !== undefined && defeatOverlay.isOpen,
+    });
+
     const updateChrome = (): void => {
       root.dataset.screen = screen.current;
-      const resultsOpen = results?.isOpen === true || (defeatOverlay !== undefined && defeatOverlay.isOpen);
+      const resultsOpen = isModalOpen(currentModal());
       root.dataset.results = resultsOpen ? '1' : '0';
       const allowed = controlsAllowed() && !resultsOpen;
       pauseHud.setVisible(allowed);
@@ -998,7 +1039,9 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     };
 
     const pauseGame = (): void => {
-      if (results?.isOpen === true) return;
+      // Экран поражения Кампании — такой же модальный экран, как итоги Blitz:
+      // пауза поверх него не открывается (Esc/P/visibility/кнопка HUD).
+      if (isModalOpen(currentModal())) return;
       if (!screen.requestPause()) return;
       resetActiveInput();
       audio.setPaused(true);
@@ -1208,7 +1251,14 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') {
         session.flush();
-        if (!frozen && !isShowcaseUi && screen.playing && results?.isOpen !== true) {
+        if (
+          shouldAutoPauseOnHidden({
+            screen: screen.current,
+            modal: currentModal(),
+            frozen,
+            showcase: isShowcaseUi,
+          })
+        ) {
           if (garage.isOpen) garage.close();
           if (settings.isOpen) settings.close();
           pauseGame();
@@ -1223,13 +1273,18 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
 
     const onAppKeyDown = (event: KeyboardEvent): void => {
       if (event.repeat || event.defaultPrevented) return;
-      if (results?.isOpen === true) return;
       if (event.code === 'Escape' || event.code === 'KeyP') {
-        if (garage.isOpen || settings.isOpen) return;
-        if (screen.playing && !frozen && !isShowcaseUi) {
+        const action = resolvePauseKeyAction({
+          screen: screen.current,
+          modal: currentModal(),
+          garageOpen: garage.isOpen,
+          settingsOpen: settings.isOpen,
+        });
+        if (action === 'pause') {
+          if (frozen || isShowcaseUi) return;
           event.preventDefault();
           pauseGame();
-        } else if (screen.paused) {
+        } else if (action === 'resume') {
           event.preventDefault();
           resumeGame();
         }
@@ -1454,7 +1509,8 @@ export async function startApp(root: HTMLElement): Promise<AppHandle> {
           lootScore: world.result.lootScore,
           timePlayed: world.result.timePlayed,
         },
-        resultsOpen: results.isOpen,
+        resultsOpen: isModalOpen(currentModal()),
+        defeatOpen: defeatOverlay.isOpen,
         campaign: {
           active: world.mode === 'campaign',
           level: world.mode === 'campaign' ? world.campaignLevel : 0,

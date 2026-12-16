@@ -155,6 +155,7 @@ npm run e2e
 | `timeLeft`, `finished`, `result` | таймер/финиш/итог Blitz (`TreasureResult`) |
 | `campaign` | `{ active, level, phase, mass, targetMass, lives, boss: { kind, armor, maxArmor, defeated, x, y } \| null, complete, levelCoins }` |
 | `coinsCollected`, `crystalsCollected` | счётчики реальных сигналов `coin`/`crystal` с момента загрузки страницы (доп. поля для сверки экономики) |
+| `resultsOpen`, `defeatOpen` | открыт ли модальный экран итогов Blitz или поражения Кампании (`resultsOpen` — любой из двух, `defeatOpen` — именно поражение; доп. поля 7А) |
 | `activePointers`, `joystick`, `followIndicator`, `boostInput`, `pauseOpen` | отладочные снимки ввода и паузы (доп. поля) |
 
 ## CDP-касания и Pointer Events
@@ -195,7 +196,7 @@ npm run e2e
 | 04 | «Тык и полёт» | переключение режима из паузы (сохраняется в `save.settings.controlMode`); тап в точке → `steerAngle ≈ atan2(y-cy, x-cx)` от центра экрана; второй палец BOOST не меняет курс, разные `pointerId`; отпускание BOOST и пальца сохраняет курс; индикатор: старт `0.35`, через `0.25 с` остаток `0.1` и активен, через `0.36 с` погас, курс сохранён; повторный тап меняет курс; `pointercancel` BOOST-указателя снимает только его роль (`activePointers 2→1`, `boostActive=false`, steer и курс живы); после отпусканий курс сохраняется |
 | 05 | Пауза, рестарт, автопауза | кнопка паузы → оверлей «ПАУЗА», `worldTime` и позиция за 0.3 с не меняются; точка (10,10) вне `.pause-panel` — фон оверлея; реальный touch-тап по фону → `phase=game`, `paused=false`, `pauseOpen=false`, оверлей скрыт, HUD-кнопки паузы/BOOST снова видимы, `worldTime` растёт (~0.3 с за 300 мс, замер `performance.now()`/`setTimeout` в странице); повторная пауза → «Продолжить» → мир движется; сбор 30 монет через сигналы синхронным `advance` при замороженном rAF (`freeze()`, затем `unfreeze()`); «Заново» → новый `runId`, `lastRunId` = старый, `stats.runs` +1, монеты не удваиваются (нет монет без сигнала); `visibilitychange(hidden)` → автопауза, `worldTime` не меняется; после visible игра остаётся на паузе; «Продолжить» → цикл снова идёт |
 | 06 | Экономика и гараж | `spawnCoinsAhead(700)` → все 700 собраны движением, `save.coins` вырос ровно на 700 (сверка с сигналами); гараж из паузы: кнопка «Стартовая длина» 100 и скин `common-ember` 300; покупки: списано 400, уровень `startLength = 1`, скин в `unlockedSkins`, DOM обновился, баланс 300; запись в `localStorage`; reload → баланс/апгрейд/скин и шапка меню сохранились; после reload новый забег, два последовательных «Заново» → новые `runId`, `stats.runs` +1 за рестарт, монеты/награды не удваиваются |
-| 07 | Режимы Classic/Blitz/Campaign | Режимы стартуют с замороженным rAF (`freeze()` до тапа по карточке). Blitz: проверка, что до драйвера `worldTime`/`timeLeft` не меняются; таймер `~180` и убывает на `advance(0.5)`; синхронный драйвер включает `setPlayerInvulnerable(true)`, подкладывает монеты по курсу и дожидается сигналов `coin` (счёт не зависит от случайной гибели/сбора), затем `advance` до ~181 с → `finished`, `timeLeft=0`, `result.score > 0`, собранные монеты > 0, `best.blitzScore = result.score`, `stats.runs` +1, `lastRunId` записан, runId сброшен; `setPlayerInvulnerable(false)`; дополнительный `advance(2)` не меняет запись; оверлей «ВРЕМЯ ВЫШЛО!» с итогами и таблицей лидеров по очкам, кнопка «Играть снова» → новый забег, таймер снова ~180, статистика не растёт. Campaign: старт уровня 1 (collect, цель 400, 3 жизни); 10 кристаллов через `spawnCrystalsAhead` → масса ≥ 400, фаза `siren`; через 2 с — `boss` (`iron-ram`, armor 3); рестарт в бою → collect уровня 1, `stats.runs` +1, наград без сигналов нет; повторный выход на босса; три смерти игрока в бою (debug-хук `killPlayer()`) → `defeat`, `lives=0`, `runId=null`, `lastRunId` записан, `stats.runs` +1, наград без сигналов нет; рестарт после поражения → collect уровня 1, `stats.runs` не меняется, новых наград нет. Classic: старт, сбор монет, «Заново» → новый `runId`, `stats.runs` +1, монеты не удваиваются |
+| 07 | Режимы Classic/Blitz/Campaign | Режимы стартуют с замороженным rAF (`freeze()` до тапа по карточке). Blitz: проверка, что до драйвера `worldTime`/`timeLeft` не меняются; таймер `~180` и убывает на `advance(0.5)`; синхронный драйвер включает `setPlayerInvulnerable(true)`, подкладывает монеты по курсу и дожидается сигналов `coin` (счёт не зависит от случайной гибели/сбора), затем `advance` до ~181 с → `finished`, `timeLeft=0`, `result.score > 0`, собранные монеты > 0, `best.blitzScore = result.score`, `stats.runs` +1, `lastRunId` записан, runId сброшен; `setPlayerInvulnerable(false)`; дополнительный `advance(2)` не меняет запись; оверлей «ВРЕМЯ ВЫШЛО!» с итогами и таблицей лидеров по очкам, кнопка «Играть снова» → новый забег, таймер снова ~180, статистика не растёт. Campaign: старт уровня 1 (collect, цель 400, 3 жизни); 10 кристаллов через `spawnCrystalsAhead` → масса ≥ 400, фаза `siren`; через 2 с — `boss` (`iron-ram`, armor 3); рестарт в бою → collect уровня 1, `stats.runs` +1, наград без сигналов нет; повторный выход на босса; три смерти игрока в бою (debug-хук `killPlayer()`) → `defeat`, `lives=0`, `runId=null`, `lastRunId` записан, `stats.runs` +1, наград без сигналов нет. После поражения открывается `CampaignDefeatOverlay`: проверяются заголовок «ПОРАЖЕНИЕ», сводка, скрытие HUD-кнопок паузы/BOOST и `data-results=1`, три кнопки с data-action, раскладка на 390×844 (bounding boxes: «Ещё раз» и «В Гараж» в одной строке с равной шириной, без пересечения, высота ≥ 44 px; «В меню» ниже во всю ширину; `grid-template-columns` = 2 колонки), защита модалок (синтетические Esc/P и `visibilitychange(hidden)` не открывают паузу поверх поражения). Затем «Ещё раз» → collect уровня 1, `stats.runs` не меняется, новых наград нет, оверлей скрыт, пауза снова видима; повторное поражение и «В меню» → меню на вкладке «Игра», оверлей закрыт; третье поражение и «В Гараж» → меню + открытый Гараж, после `.garage-close` меню остаётся. Classic: старт, сбор монет, «Заново» → новый `runId`, `stats.runs` +1, монеты не удваиваются (24 проверки сценария) |
 | 08 | Ландшафт и скриншоты | портрет `390×844`: меню на вкладке «Игра», нет горизонтального скролла (`scrollWidth <= innerWidth` у html/body/#app), скриншот `menu-portrait.png`; ландшафт `844×390`: меню и игра без горизонтального скролла; Classic; BOOST (104×104, справа внизу) и пауза (48×48) видны в пределах экрана; джойстик активен в поле; скриншот `game-landscape-touch.png` с активным джойстиком; после отпускания управление снято |
 | 09 | OTA-UI (6Б) | `Network.setBlockedURLs` для `*lbb4000-dotcom.github.io*`; `__snakeArenaDebug.updates` (`simulate`/`setStatus`/`status`/`check`) доступен; тихая стартовая проверка и ручной клик «Проверить обновления» в меню и настройках дают тихий `offline` за ≤ 4 с, без uncaught-ошибок/`unhandledrejection`; журнал `__e2eFetches` — ровно 3 запроса `manifest.json`, других внешних запросов нет; состояния `none`/`blocked`/`error`/`offline` через debug-хук; `simulate({version:'1.1.0', changelog})` показывает плашку «Доступна версия 1.1.0 — Новые бонусы и оптимизация» с «Обновить»/«Позже» в пределах экрана, скриншот `reports/stage6b/update-banner.png`; «Позже» скрывает плашку в обоих слотах и сохраняет скрытие при смене вкладок; в настройках раздел «Обновления / Версия», версия `1.0.1`, пометка «Доступно в приложении», список «Сохранённые пакеты» с заглушкой, disabled-кнопки «Откатиться на предыдущую версию»/«Сбросить к базовой версии из APK» (клики ничего не ломают); прогресс `downloading` 42% (статус, плашка, полоса, метка, disabled-кнопки) и `applying` 100%; в браузере «Обновить» → тихий `unsupported` («Доступно в приложении») без сетевых запросов |
 
@@ -354,21 +355,28 @@ Nodes 554→554, Documents 1→1; page-side heap после GC за финаль
   `current().native`, fallback APP_VERSION, терминальные set/reset, модульные
   обёртки), `ui.test.ts` (20: контроллер, debug-хуки, состояния слотов меню и
   настроек, браузерная пометка/disabled, откат/reset, destroy).
-- Всего unit-тестов: **70 файлов, 607 тестов** (`npm run test:run` — 607
-  passed, exit 0; после `npm run build` выполняются и dist-тесты). Из них
-  исправления Release Gate добавили 26 тестов: B-1
-  `back-button.test.ts` (10) и `back-integration.test.ts` (6), H-1
-  `audio/haptics.test.ts` (16) и `haptics-bridge.test.ts` (3), O-1/N-1
-  `updater/*` (+8), workflow `tests/release/workflow.test.ts` (+1). Тяжёлым
-  тестам 5В-2 выставлены явные таймауты 20000 мс; ассерты не ослаблялись.
-- E2E: **9 сценариев, 164 проверки** (`npm run e2e`, exit 0), включая новый
-  `09-updates` (45 проверок): фактические значения и время — в
+- Всего unit-тестов на этапе 7А: **85 файлов, 690 тестов** (`npm run test:run`
+  — 690 passed, exit 0; после `npm run build` выполняются и dist-тесты).
+  База 7А — 84 файла, 678 тестов; закрытие ревью добавило 12 тестов: 6 —
+  раскладка баннера (`tests/render/banner-layout.test.ts`), 4 — защита
+  модалок (`tests/ui/pause-state.test.ts`), 1 — CSS кнопок поражения
+  (`tests/ui/campaign-defeat.test.ts`), 1 — Back с поражения
+  (`tests/native/back-button.test.ts`). Из более ранних исправлений Release
+  Gate — 26 тестов: B-1 `back-button.test.ts` и `back-integration.test.ts`,
+  H-1 `audio/haptics.test.ts` и `haptics-bridge.test.ts`, O-1/N-1
+  `updater/*`, workflow `tests/release/workflow.test.ts`. Тяжёлым тестам 5В-2
+  выставлены явные таймауты 20000 мс; ассерты не ослаблялись.
+- E2E: **9 сценариев, 171 проверка** (`npm run e2e`, 171/171, exit 0), из них
+  сценарий 07 — 24 проверки (экран поражения Кампании), `09-updates` — 45
+  проверок (OTA-UI): фактические значения и время — в
   `reports/stage5c/E2E-REPORT.md` и `reports/stage5c/e2e.json`, скриншот
   `reports/stage6b/update-banner.png` (390×844). Внешний `github.io`
   блокируется `Network.setBlockedURLs`; `__e2eFetches` фиксирует ровно 3
   запроса manifest.json за сценарий. Сценарии 03/04/06/07 стартуют с
   замороженным rAF, сценарий 05 замораживает его на время синхронного сбора
-  30 монет.
+  30 монет. Скриншоты баннеров 7А — `reports/stage7a/banner-portrait.png`
+  (390×844) и `banner-landscape.png` (844×390), сняты через headless Chrome
+  с `?demo=event`.
 - Стресс 5В-2: **20/20 проверок** (`npm run e2e:stress`, exit 0; внешний
   `github.io` также блокируется для изоляции), фактические числа — в
   `reports/stage5c2/STRESS-REPORT.md` и `reports/stage5c2/stress.json`.

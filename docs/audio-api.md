@@ -260,8 +260,9 @@ setQuality(data, quality): SaveData;    // неизвестный пресет �
 Этап 6 и исправления Release Gate: `tests/audio/haptics.test.ts` — 16 тестов,
 `tests/native/haptics.test.ts` — 2, `tests/native/haptics-bridge.test.ts` — 3
 (отклоняющие `impact`/`vibrate` вызывают `navigator.vibrate`, успешный путь
-его не вызывает). После исправлений общий прогон — **70 файлов, 607 тестов**,
-все passed (после `npm run build`).
+его не вызывает). После исправлений этапа 6 общий прогон — 70 файлов,
+607 тестов; на этапе 7А — **85 файлов, 690 тестов**, все passed (после
+`npm run build`).
 
 ## 7. Отложено на этап 5
 
