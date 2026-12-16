@@ -348,3 +348,128 @@ console.log(next.best.classicMass, next.stats.runs, creatorStats(next).skinsUnlo
   `onSetShowFps`) и в `SettingsOverlay` (`settings-show-fps`, `onSetShowFps`);
   `Renderer.setShowFps()` рисует счётчик только при включении, по умолчанию
   скрыт. В v3 этапа 7В поле переедет в общий `debugHud`.
+
+## Этап 7Б — схема v3 и миграция v0/v1/v2 → v3
+
+`SAVE_VERSION = 3` (ключ хранилища по-прежнему `snake-arena-save-v1`).
+Модули `src/save/*` остаются чистыми (кроме `local-store.ts`). Старые
+сохранения читаются тем же `parseSave()` и мигрируют цепочкой
+`migrateV0ToV1 → migrateV1ToV2 → migrateV2ToV3` с сохранением монет,
+скинов, еды, апгрейдов, рекордов `best.*`, кампании (`campaign.level`,
+`campaign.complete`, открытые уровни) и настроек. Битый JSON, не-объект и
+неизвестная версия (например `4` или `"3"`) → `createDefaultSave()`.
+
+### Новые поля v3
+
+| Поле | Тип | Дефолт | Смысл |
+| --- | --- | --- | --- |
+| `trophies` | number | `0` | Кубки (0..1e9, не ниже 0) |
+| `xp` | number | `0` | Накопленный XP Пилота (0..1e9) |
+| `pilotLevel` | number | `1` | Уровень Пилота 1..50; нормализуется из `xp` (`pilotLevelForXp`) |
+| `stageStars` | number[6] | `[0,0,0,0,0,0]` | Звёзды 6 уровней Кампании, каждая 0..3 |
+| `claimedStarChests` | number[] | `[]` | Забранные звёздные сундуки — подмножество `[6,12,16]`, уникально, по возрастанию |
+| `claimedTrophyRewards` | number[] | `[]` | Забранные награды Дороги Кубков — подмножество `[100,250,450,700,1000,1500]` |
+| `inventory` | `{ items: Record<string, number> }` | `{ items: {} }` | Заготовка 7В: id предмета → количество (целое 0..1e9, ключ ≤48 символов, ≤128 записей, нулевые отбрасываются) |
+| `equipped` | `{ slots: Record<string, string> }` | `{ slots: {} }` | Заготовка 7В: слот → id (ключ ≤32, значение ≤64, ≤16 записей) |
+| `chestPity` | number | `0` | Счётчик pity Золотого сундука (заготовка 7В), 0..4 |
+| `unlockedCompanions` | string[] | `[]` | Открытые спутники (только известные id, без дублей) |
+| `activeCompanion` | string | `''` | Активный спутник; пустая строка или id из `unlockedCompanions` |
+| `debugHud` | boolean | `false` | Отладочный HUD, перенесён из `settings.showFps` (7А) |
+| `medals` | string[] | `[]` | Минимальные медали/достижения (id, без дублей, ≤64) |
+| `chests` | `{ common: number; golden: number }` | `{ common: 0, golden: 0 }` | Токены сундуков (Обычный/Золотой) для уровней Пилота и наград; открытие — 7В |
+
+`settings.showFps` остаётся в схеме v3 как **синхронное зеркало**
+`debugHud` для обратной совместимости с UI/тестами 7А: при нормализации,
+`cloneSave` и `serializeSave` оба поля равны; `setDebugHud(data, enabled)`
+(и его синоним `setShowFps`) выставляют оба. При миграции v2 приоритет:
+`debugHud` (top-level) → `settings.showFps` → `settings.debugHud` → `false`.
+
+`cloneSave` копирует все новые массивы/объекты глубоко (без общих ссылок).
+`serializeSave` пишет `version: 3` и канонический порядок полей.
+`createDefaultSave()` даёт: `trophies: 0`, `xp: 0`, `pilotLevel: 1`,
+`stageStars: [0,0,0,0,0,0]`, `claimedStarChests: []`,
+`claimedTrophyRewards: []`, `inventory: { items: {} }`,
+`equipped: { slots: {} }`, `chestPity: 0`, `unlockedCompanions: []`,
+`activeCompanion: ''`, `debugHud: false`, `medals: []`,
+`chests: { common: 0, golden: 0 }`.
+
+### `recordRun` v3 (обратно совместимо с 5А)
+
+`RunSummary` дополнен опциональными полями 7Б:
+
+```ts
+interface RunSummary {
+  // ... поля 5А без изменений ...
+  rank?: number;                 // место в конце забега
+  timePlayed?: number;           // секунды (aliveTime)
+  top5Reached?: boolean;         // Топ-5 после ≥30 с
+  kingReached?: boolean;         // #1 после ≥30 с
+  lootCoins?: number;            // монеты из сигналов coin (бонус Пилота)
+  xp?: number;                   // XP забега; иначе runXpFor(crystals,kills,bosses,distance)
+  distance?: number;             // px для базового XP
+  contracts?: number;
+  contractCoins?: number;
+  contractTrophies?: number;
+  contractXp?: number;
+  campaignLevelIndex?: number;   // уровень 1..6, на котором победа
+  livesLeft?: number;
+  levelTime?: number;
+  stageStars?: number;           // 0..3
+}
+```
+
+Порядок начисления (всё в одной чистой операции, вход не мутируется):
+
+1. **Идемпотентность:** `runId === ''` или `runId === data.lastRunId` →
+   копия без изменений (кубки/XP/звёзды/спутники/сундуки не дублируются).
+2. **Монеты:** `mult = pilotCoinMultiplier(pilotLevelForXp(data.xp))` (уровень
+   **до** забега); `coins = min(1e9, coins + floor((coinsEarned +
+   contractCoins) × mult) + floor(lootCoins × (mult − 1)))`; при множителе 1
+   поведение 5А сохраняется.
+3. **Статистика и рекорды** `stats.*`, `best.*` — как в 5А.
+4. **Кампания:** `campaign.level = max(текущий, campaignLevel, complete ? 6 :
+   0)`, `campaign.complete ||= campaignComplete`, `best.campaignLevel` — как
+   в 5А; при `mode: 'campaign'` и `stageStars > 0` для
+   `campaignLevelIndex` 1..6: `stageStars[idx−1] = max(текущее, stars)`,
+   открывается спутник за босса этого уровня, затем открываются спутники за
+   сумму звёзд (6★/16★).
+5. **Кубки:** `contractTrophies + trophyDeltaForRun({mode, timePlayed, rank,
+   top5Reached, kingReached})`, кламп ≥0 (см. `docs/progression-api.md`).
+6. **XP Пилота:** `baseXp = summary.xp ?? runXpFor({crystals, kills, bosses,
+   distance})`, `total = baseXp + contractXp`; начисление через
+   `grantXpInPlace`: `+25` монет за каждый новый уровень, `+1` Обычный
+   сундук за каждый пересечённый уровень, кратный 5.
+7. **Медали:** минимальный набор id (см. `docs/progression-api.md`).
+8. `lastRunId = runId`.
+
+### Награды и спутники: чистые операции (`src/save/progression.ts`)
+
+- `applyXpGain(data, gain)`, `claimStarChest(data, threshold)`,
+  `claimTrophyReward(data, threshold)`, `unlockCompanion(data, id)`,
+  `selectCompanion(data, id)`, `menuHeaderSummary(data)`,
+  `pilotBonusPercent(data)`, `runXpFromStats(input)`, `stageStarsFor(...)`,
+  `trophiesAfterDelta(current, delta)`, `starChestDefinitions()` — все
+  возвращают новый `SaveData` (или `null` при отказе/недоступности), вход не
+  мутируется; забранные пороги хранятся в `claimedStarChests` /
+  `claimedTrophyRewards` (повторный вызов → `null`).
+- `SaveSession.finishRun` пробрасывает новые поля `RunFinishInput` в
+  `recordRun` и добавляет `lootCoins = run.coins`; `FinishRunInput` получил
+  те же опциональные поля 7Б. `commit(next)` используется для покупок,
+  выбора спутника и получения наград; в `app.ts` `onChange` обновляет все
+  оверлеи и HUD прогресса.
+
+### Тесты v3
+
+- `tests/save/storage.test.ts` (12): дефолт v3, roundtrip, битый JSON,
+  неверные типы, клампы новых полей, неизвестные спутники, миграции
+  v0/v1/v2 → v3, каноническая сериализация.
+- `tests/save/save-v3-migration.test.ts` (7): цепочка миграций, v2 с
+  кампанией, `debugHud`/`showFps`, битые строки, нормализация
+  `stageStars/claimed/inventory/equipped/chests`, глубокая копия,
+  roundtrip.
+- `tests/save/progression-save.test.ts` (15): кубки, XP/Пилот, звёзды,
+  спутники, звёздные сундуки, Дорога Кубков, `menuHeaderSummary`,
+  идемпотентность `recordRun` и `SaveSession.finishRun`.
+- `tests/save/fps-toggle.test.ts`, `tests/save/local-store.test.ts`,
+  `tests/save/progress.test.ts`, `tests/save/session.test.ts` осмысленно
+  обновлены под v3 и бонус Пилота (существующие проверки не ослаблены).

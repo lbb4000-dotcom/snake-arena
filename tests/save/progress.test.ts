@@ -70,7 +70,10 @@ describe('recordRun: рекорды, статистика, кампания и �
     expect(next.stats.kills).toBe(5);
     expect(next.stats.crystals).toBe(52);
     expect(next.stats.maxLength).toBe(900);
-    expect(next.coins).toBe(5);
+    // 7Б: 48 + 96 = 144 XP → Пилот Ур. 2 (+25 монет за уровень); 5 монет сохранены.
+    expect(next.xp).toBe(144);
+    expect(next.pilotLevel).toBe(2);
+    expect(next.coins).toBe(30);
 
     const lower = recordRun(
       next,

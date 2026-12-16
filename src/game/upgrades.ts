@@ -115,18 +115,22 @@ export function buy(data: SaveData, id: UpgradeId): SaveData | null {
   };
   upgrades[id] = level + 1;
   return {
-    version: data.version,
+    ...data,
     coins: data.coins - price,
     unlockedSkins: [...data.unlockedSkins],
-    selectedSkin: data.selectedSkin,
-    selectedFood: data.selectedFood,
     upgrades,
     best: { ...data.best },
     settings: { ...data.settings },
     campaign: { ...data.campaign },
     stats: { ...data.stats },
-    lastRunId: data.lastRunId,
-    updatedAt: data.updatedAt,
+    stageStars: [...data.stageStars],
+    claimedStarChests: [...data.claimedStarChests],
+    claimedTrophyRewards: [...data.claimedTrophyRewards],
+    inventory: { items: { ...data.inventory.items } },
+    equipped: { slots: { ...data.equipped.slots } },
+    unlockedCompanions: [...data.unlockedCompanions],
+    medals: [...data.medals],
+    chests: { ...data.chests },
   };
 }
 

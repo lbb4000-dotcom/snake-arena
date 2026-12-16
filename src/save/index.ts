@@ -1,4 +1,4 @@
-/** Публичный API слоя сохранений этапа 5А (схема v2). */
+/** Публичный API слоя сохранений этапа 7Б (схема v3). */
 export {
   CAMPAIGN_MAX_LEVEL,
   CONTROL_MODES,
@@ -9,8 +9,11 @@ export {
   MAX_COINS,
   MAX_STAT_VALUE,
   MAX_TIMESTAMP,
+  MAX_CHEST_PITY,
+  MAX_STAGE_STARS,
   MAX_UPGRADE_LEVEL,
   QUALITY_SETTINGS,
+  STAGE_STARS_COUNT,
   RUN_MODES,
   SAVE_STORAGE_KEY,
   SAVE_VERSION,
@@ -28,7 +31,10 @@ export type {
   RunMode,
   SaveBest,
   SaveCampaign,
+  SaveChests,
   SaveData,
+  SaveEquipped,
+  SaveInventory,
   SaveSettings,
   SaveStats,
   UpgradeId,
@@ -37,6 +43,10 @@ export type {
 export {
   BASE_UNLOCKED_SKINS,
   createDefaultSave,
+  createEmptyChests,
+  createEmptyEquipped,
+  createEmptyInventory,
+  createEmptyStageStars,
   createEmptyStats,
   createEmptyUpgrades,
 } from './defaults';
@@ -56,8 +66,36 @@ export {
   unlockSkin,
 } from './skins';
 export { foodSetIds, selectFood } from './food';
-export { setControlMode, setMute, setQuality, setShowFps, setVibration, setVolume } from './settings';
+export {
+  setControlMode,
+  setDebugHud,
+  setMute,
+  setQuality,
+  setShowFps,
+  setVibration,
+  setVolume,
+} from './settings';
 export { creatorStats, recordRun } from './progress';
 export type { CreatorStats, RunSummary, RunSummaryMode } from './progress';
 export { PERSIST_INTERVAL_MS, SaveSession } from './session';
 export type { RunFinishInput, SaveChangeReason, SaveSessionOptions } from './session';
+export {
+  applyXpGain,
+  canClaimStarChest,
+  canClaimTrophyReward,
+  claimStarChest,
+  claimTrophyReward,
+  grantRewardInPlace,
+  grantXpInPlace,
+  menuHeaderSummary,
+  pilotBonusPercent,
+  runXpFromStats,
+  selectCompanion,
+  stageStarsFor,
+  starChestDefinitions,
+  trophiesAfterDelta,
+  unlockCompanion,
+  unlockCompanionForBossInPlace,
+  unlockCompanionsForStarsInPlace,
+} from './progression';
+export type { MenuHeaderSummary } from './progression';

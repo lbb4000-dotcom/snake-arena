@@ -37,6 +37,21 @@ export interface RunFinishInput {
   kills?: number;
   bosses?: number;
   crystals?: number;
+  /* --- Этап 7Б: прогрессия забега (опционально) --- */
+  rank?: number;
+  timePlayed?: number;
+  top5Reached?: boolean;
+  kingReached?: boolean;
+  xp?: number;
+  distance?: number;
+  contracts?: number;
+  contractCoins?: number;
+  contractTrophies?: number;
+  contractXp?: number;
+  campaignLevelIndex?: number;
+  livesLeft?: number;
+  levelTime?: number;
+  stageStars?: number;
 }
 
 interface ActiveRun {
@@ -166,7 +181,22 @@ export class SaveSession {
       campaignLevel: input.campaignLevel,
       campaignComplete: input.campaignComplete,
       coinsEarned: input.coinsEarned,
+      lootCoins: run.coins,
     };
+    if (input.rank !== undefined) summary.rank = input.rank;
+    if (input.timePlayed !== undefined) summary.timePlayed = input.timePlayed;
+    if (input.top5Reached !== undefined) summary.top5Reached = input.top5Reached;
+    if (input.kingReached !== undefined) summary.kingReached = input.kingReached;
+    if (input.xp !== undefined) summary.xp = input.xp;
+    if (input.distance !== undefined) summary.distance = input.distance;
+    if (input.contracts !== undefined) summary.contracts = input.contracts;
+    if (input.contractCoins !== undefined) summary.contractCoins = input.contractCoins;
+    if (input.contractTrophies !== undefined) summary.contractTrophies = input.contractTrophies;
+    if (input.contractXp !== undefined) summary.contractXp = input.contractXp;
+    if (input.campaignLevelIndex !== undefined) summary.campaignLevelIndex = input.campaignLevelIndex;
+    if (input.livesLeft !== undefined) summary.livesLeft = input.livesLeft;
+    if (input.levelTime !== undefined) summary.levelTime = input.levelTime;
+    if (input.stageStars !== undefined) summary.stageStars = input.stageStars;
     const next = recordRun(this.save, summary);
     this.save = next;
     this.run = null;

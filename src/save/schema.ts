@@ -1,9 +1,9 @@
 /**
- * Схема сохранения (версия 2, этап 5А). Модуль чистый: без DOM,
+ * Схема сохранения (версия 3, этап 7Б). Модуль чистый: без DOM,
  * localStorage и системных часов. Все поля обязательны; нормализацию,
  * клампы и миграции выполняет `storage.ts`.
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_STORAGE_KEY = 'snake-arena-save-v1';
 
 /** Максимальный уровень каждого апгрейда (5 уровней: 1..5). */
@@ -13,6 +13,10 @@ export const MAX_COINS = 1_000_000_000;
 export const MAX_STAT_VALUE = 1_000_000_000;
 export const MAX_TIMESTAMP = 8_640_000_000_000_000;
 export const CAMPAIGN_MAX_LEVEL = 6;
+/** Количество уровней Кампании (для stageStars). */
+export const STAGE_STARS_COUNT = 6;
+export const MAX_STAGE_STARS = 3;
+export const MAX_CHEST_PITY = 4;
 
 export type UpgradeId = 'startLength' | 'speed' | 'magnet' | 'effects';
 
@@ -49,8 +53,25 @@ export interface SaveSettings {
 }
 
 export interface SaveCampaign {
+  /** Максимальный открытый уровень 1..6 (на чистом сохранении — 1). */
   level: number;
   complete: boolean;
+}
+
+/** Заготовка инвентаря под 7В (предметы и их количество). */
+export interface SaveInventory {
+  items: Record<string, number>;
+}
+
+/** Заготовка экипировки под 7В (слот → id предмета). */
+export interface SaveEquipped {
+  slots: Record<string, string>;
+}
+
+/** Токены неоткрытых сундуков: Обычный и Золотой (открытие — 7В). */
+export interface SaveChests {
+  common: number;
+  golden: number;
 }
 
 /** Накопленная статистика забегов для вкладки «Создатель проекта». */
@@ -81,6 +102,29 @@ export interface SaveData {
   /** id последнего учтённого забега — защита от двойного начисления. */
   lastRunId: string;
   updatedAt: number;
+  /** Этап 7Б: кубки, XP и уровень Пилота 1..50. */
+  trophies: number;
+  xp: number;
+  pilotLevel: number;
+  /** Звёзды 6 уровней Кампании (0..3). */
+  stageStars: number[];
+  /** Забранные звёздные сундуки (пороги 6/12/16). */
+  claimedStarChests: number[];
+  /** Забранные награды Дороги Кубков (пороги 100..1500). */
+  claimedTrophyRewards: number[];
+  inventory: SaveInventory;
+  equipped: SaveEquipped;
+  /** Счётчик pity Золотого сундука (заготовка 7В), 0..4. */
+  chestPity: number;
+  unlockedCompanions: string[];
+  /** id активного спутника или '' (без спутника). */
+  activeCompanion: string;
+  /** Отладочный HUD (перенесён из settings.showFps этапа 7А). */
+  debugHud: boolean;
+  /** Полученные медали/достижения (минимальный набор id). */
+  medals: string[];
+  /** Токены сундуков, полученные за уровни Пилота. */
+  chests: SaveChests;
 }
 
 export const DEFAULT_FOOD_SET: FoodSetId = 'crystals';

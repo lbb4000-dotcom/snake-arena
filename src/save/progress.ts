@@ -11,6 +11,23 @@ import {
   MAX_STAT_VALUE,
 } from './schema';
 import type { RunMode, SaveBest, SaveCampaign, SaveData } from './schema';
+import {
+  MAX_TROPHIES,
+  MAX_XP,
+  TOTAL_MAX_STARS,
+  clampPilotLevel,
+  clampTrophies,
+  pilotCoinMultiplier,
+  pilotLevelForXp,
+  runXpFor,
+  totalStars,
+  trophyDeltaForRun,
+} from '../game/progression';
+import {
+  grantXpInPlace,
+  unlockCompanionForBossInPlace,
+  unlockCompanionsForStarsInPlace,
+} from './progression';
 
 export type RunSummaryMode = RunMode | 'blitz';
 
@@ -29,6 +46,34 @@ export interface RunSummary {
   campaignComplete: boolean;
   /** Монеты-награды, ещё не зачисленные по сигналам (например, кампания). */
   coinsEarned: number;
+  /* --- Этап 7Б (все поля опциональны для совместимости с 5А) --- */
+  /** Место игрока в конце забега (1..N; 0 — неизвестно). */
+  rank?: number;
+  /** Длительность забега, секунды. */
+  timePlayed?: number;
+  /** Достигал ли игрок Топ-5 после ≥30 с. */
+  top5Reached?: boolean;
+  /** Достигал ли игрок #1 после ≥30 с. */
+  kingReached?: boolean;
+  /** Монеты, собранные из лута по сигналам (для бонуса Пилота +1%/ур.). */
+  lootCoins?: number;
+  /** XP забега (кристаллы/убийства/боссы/дистанция); если нет — расчёт базовый. */
+  xp?: number;
+  /** Пройденная дистанция игрока, px (для базового расчёта XP). */
+  distance?: number;
+  /** Выполненные контракты и их награды. */
+  contracts?: number;
+  contractCoins?: number;
+  contractTrophies?: number;
+  contractXp?: number;
+  /** Уровень Кампании, на котором одержана победа (1..6). */
+  campaignLevelIndex?: number;
+  /** Остаток жизней на момент победы (0..3). */
+  livesLeft?: number;
+  /** Время уровня от старта до победы, секунды. */
+  levelTime?: number;
+  /** Звёзды за уровень 0..3. */
+  stageStars?: number;
 }
 
 /** Сводка для вкладки «Создатель проекта» (чистая, без мутации входа). */
@@ -94,7 +139,15 @@ export function recordRun(data: SaveData, summary: RunSummary): SaveData {
   const reached = clampInt(summary.campaignLevel, 0, CAMPAIGN_MAX_LEVEL, 0);
   const complete = summary.campaignComplete === true;
 
-  next.coins = Math.min(MAX_COINS, Math.max(0, data.coins) + coinsEarned);
+  // Этап 7Б: бонус Пилота (+1% к монетам за уровень) на награды и лут-монеты.
+  const pilotLevelBefore = clampPilotLevel(pilotLevelForXp(data.xp));
+  const coinMultiplier = pilotCoinMultiplier(pilotLevelBefore);
+  const lootCoins = clampInt(summary.lootCoins ?? 0, 0, MAX_COINS, 0);
+  const contractCoins = clampInt(summary.contractCoins ?? 0, 0, MAX_COINS, 0);
+  const rewardCoins = Math.min(MAX_COINS, coinsEarned + contractCoins);
+  const rewarded = Math.floor(rewardCoins * coinMultiplier);
+  const lootBonus = Math.floor(lootCoins * (coinMultiplier - 1));
+  next.coins = Math.min(MAX_COINS, Math.max(0, data.coins) + rewarded + lootBonus);
 
   next.stats = {
     kills: addClamped(data.stats.kills, kills, MAX_STAT_VALUE),
@@ -130,7 +183,53 @@ export function recordRun(data: SaveData, summary: RunSummary): SaveData {
       CAMPAIGN_MAX_LEVEL,
       Math.max(data.best.campaignLevel, reached, complete ? CAMPAIGN_MAX_LEVEL : 0),
     );
+    // Этап 7Б: звёзды за пройденный уровень (максимум), спутник за босса,
+    // спутники за сумму звёзд.
+    const completedLevel = clampInt(summary.campaignLevelIndex ?? 0, 0, CAMPAIGN_MAX_LEVEL, 0);
+    const stars = clampInt(summary.stageStars ?? 0, 0, 3, 0);
+    if (completedLevel >= 1 && stars > 0) {
+      const currentStars = next.stageStars[completedLevel - 1] ?? 0;
+      next.stageStars[completedLevel - 1] = Math.max(currentStars, stars);
+      unlockCompanionForBossInPlace(next, completedLevel);
+    }
+    unlockCompanionsForStarsInPlace(next);
   }
+
+  // Этап 7Б: кубки (Топ-5/Король/ранняя смерть + контракты), не ниже 0.
+  const contractTrophies = clampInt(summary.contractTrophies ?? 0, 0, MAX_TROPHIES, 0);
+  const timePlayed = clampNumber(summary.timePlayed ?? 0, 0, MAX_STAT_VALUE, 0);
+  const rank = clampInt(summary.rank ?? 0, 0, MAX_STAT_VALUE, 0);
+  const trophyDelta = trophyDeltaForRun({
+    mode,
+    timePlayed,
+    rank,
+    top5Reached: summary.top5Reached === true,
+    kingReached: summary.kingReached === true,
+  });
+  next.trophies = clampTrophies(Math.max(0, data.trophies) + contractTrophies + trophyDelta);
+
+  // Этап 7Б: XP забега + контрактов → уровень Пилота, +25 монет, сундуки 5/10/...
+  const distance = clampNumber(summary.distance ?? 0, 0, MAX_STAT_VALUE, 0);
+  const baseXp =
+    summary.xp !== undefined
+      ? clampInt(summary.xp, 0, MAX_XP, 0)
+      : runXpFor({ crystals, kills, bosses, distance });
+  const contractXp = clampInt(summary.contractXp ?? 0, 0, MAX_XP, 0);
+  grantXpInPlace(next, Math.min(MAX_XP, baseXp + contractXp));
+
+  // Минимальные медали (этап 7Б): string[] без дублей.
+  const addMedal = (id: string): void => {
+    if (!next.medals.includes(id)) next.medals.push(id);
+  };
+  if (kills > 0) addMedal('first-blood');
+  if (bosses > 0) addMedal('boss-slayer');
+  if (summary.top5Reached === true) addMedal('top5');
+  if (summary.kingReached === true) addMedal('arena-king');
+  if (mode === 'campaign' && complete) addMedal('campaign-hero');
+  if (totalStars(next.stageStars) >= TOTAL_MAX_STARS - 2) addMedal('star-master');
+  if (next.pilotLevel >= 10) addMedal('pilot-10');
+  if (next.pilotLevel >= 50) addMedal('pilot-50');
+  if (next.trophies >= 1500) addMedal('arena-legend');
 
   next.lastRunId = runId;
   return next;

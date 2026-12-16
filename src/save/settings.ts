@@ -44,9 +44,19 @@ export function setControlMode(data: SaveData, mode: ControlMode): SaveData {
   return next;
 }
 
-/** Тумблер FPS-счётчика (этап 7А): по умолчанию скрыт, значение персистентно. */
-export function setShowFps(data: SaveData, enabled: boolean): SaveData {
+/**
+ * Отладочный HUD (этап 7Б): каноническое поле v3 `debugHud`; `settings.showFps`
+ * остаётся синхронным зеркалом для совместимости с 7А/тестами.
+ */
+export function setDebugHud(data: SaveData, enabled: boolean): SaveData {
   const next = cloneSave(data);
-  next.settings.showFps = Boolean(enabled);
+  const value = Boolean(enabled);
+  next.debugHud = value;
+  next.settings.showFps = value;
   return next;
+}
+
+/** Тумблер FPS-счётчика (этап 7А): синоним setDebugHud, значение персистентно. */
+export function setShowFps(data: SaveData, enabled: boolean): SaveData {
+  return setDebugHud(data, enabled);
 }
