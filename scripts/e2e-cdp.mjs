@@ -2411,7 +2411,9 @@ async function scenarioEconomy(r, t) {
       goldenReveal.panelRarity.length > 0 &&
       goldenReveal.panelItem.length > 0 &&
       goldenReveal.icon.length > 0 &&
-      goldenReveal.stats.includes('px') &&
+      goldenReveal.stats.trim().length > 4 &&
+      /\d/.test(goldenReveal.stats) &&
+      /(px|%|\sс|уровн)/.test(goldenReveal.stats) &&
       goldenReveal.items === 1,
     goldenReveal,
     { pity: 1, title: 'ЗОЛОТОЙ СУНДУК ОТКРЫТ!', items: 1, coinsDelta: -320 },
