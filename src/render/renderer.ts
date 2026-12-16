@@ -30,8 +30,13 @@ import type { AtlasSprite, BossSprites, SkinSprites, SpriteAtlas } from './atlas
 import { ArenaBackground } from './background';
 import { ArenaFx } from './arena-fx';
 import { drawMinimap, MINIMAP_MARGIN, MINIMAP_SIZE } from './minimap';
-import { layoutBanner } from './banner-layout';
+import { computeBoostRect, layoutBanner } from './banner-layout';
 import type { BannerLayout, BannerSafeArea } from './banner-layout';
+import {
+  FIRE_TRAIL_LIFE,
+  FIRE_TRAIL_RADIUS,
+  SHOCK_AURA_FLASH,
+} from '../game/perks';
 import { SeasonalAmbient } from './seasonal';
 import {
   LootHeapScanner,
@@ -232,6 +237,22 @@ export class Renderer {
     }
   }
 
+  /**
+   * Обновление safe-area отступов (resize/поворот/смена выреза): пересчёт
+   * раскладки баннера и прямоугольника BOOST. Кэш баннера сбрасывается
+   * (разовый cache miss на следующем кадре с баннером).
+   */
+  setSafeArea(safeArea: Partial<BannerSafeArea>): void {
+    const read = (value: number | undefined): number =>
+      value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
+    this.bannerSafe.top = read(safeArea.top);
+    this.bannerSafe.right = read(safeArea.right);
+    this.bannerSafe.bottom = read(safeArea.bottom);
+    this.bannerSafe.left = read(safeArea.left);
+    this.bannerCacheWidth = -1;
+    this.bannerCacheHeight = -1;
+  }
+
   /** Смена пресета качества из настроек: governor, сезонные частицы, размер. */
   setPreset(preset: QualityPreset): void {
     this.governor.setPreset(preset);
@@ -325,6 +346,8 @@ export class Renderer {
     this.drawProjectiles(ctx, world, totalTime);
     this.drawYoung(ctx, world, totalTime);
     this.drawActors(ctx, world, totalTime);
+    this.drawPerkEffects(ctx, world, totalTime);
+    this.drawCompanion(ctx, world, totalTime);
     this.drawBounty(ctx, world, totalTime);
     this.drawBoss(ctx, world, totalTime);
     if (player.alive && player.boostActive) this.spawnBoostParticle(player, totalTime);
@@ -767,6 +790,85 @@ export class Renderer {
         thickness * 1.35,
         angle - Math.PI * 0.5,
         0.96,
+      );
+    }
+  }
+
+  /**
+   * Визуал перков 7Б: искры огненного следа, вспышка молнии шоковой ауры и
+   * орбитальный шар. Только drawImage из атласа, без shadowBlur и аллокаций.
+   */
+  private drawPerkEffects(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const state = world.perkVisualState;
+    if (state.sparkCount > 0) {
+      const spark = this.atlas.effects.spark;
+      for (let i = 0; i < state.sparkCount; i++) {
+        const item = state.sparks[i];
+        if (item === undefined) break;
+        const k = Math.max(0, Math.min(1, item.age / FIRE_TRAIL_LIFE));
+        const size = FIRE_TRAIL_RADIUS * (2.2 - k * 0.8);
+        const pulse = 0.75 + 0.25 * Math.sin(time * 16 + i);
+        this.drawSprite(ctx, spark, item.x, item.y, size, size, time * 2.4 + i, (1 - k) * 0.85 * pulse);
+      }
+    }
+    if (state.shockFlash > 0) {
+      const player = world.player;
+      const alpha = Math.max(0, Math.min(1, state.shockFlash / SHOCK_AURA_FLASH));
+      const dx = state.shockX - player.snake.x;
+      const dy = state.shockY - player.snake.y;
+      const length = Math.max(24, Math.hypot(dx, dy));
+      const angle = Math.atan2(dy, dx);
+      const cx = player.snake.x + dx * 0.5;
+      const cy = player.snake.y + dy * 0.5;
+      this.drawSprite(ctx, this.atlas.effects.beam, cx, cy, length, 30, angle, alpha * 0.85);
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.spark,
+        state.shockX,
+        state.shockY,
+        86,
+        86,
+        time * 6,
+        alpha,
+      );
+    }
+    if (state.shieldActive) {
+      const size = (state.shieldRadius + 6) * 2.8;
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.orb,
+        state.shieldX,
+        state.shieldY,
+        size,
+        size,
+        time * 3,
+        0.95,
+      );
+    }
+  }
+
+  /** Активный спутник рядом со змейкой (спрайт атласа, 0 аллокаций в кадре). */
+  private drawCompanion(ctx: CanvasRenderingContext2D, world: World, time: number): void {
+    const state = world.companionVisualState;
+    if (!state.active || state.index < 0) return;
+    const sprite = this.atlas.companions[state.index];
+    if (sprite === undefined) return;
+    const bob = 1 + 0.06 * Math.sin(time * 5.2 + state.index);
+    const size = 46 * bob;
+    const bounds = this.bounds;
+    if (isPointVisible(state.x, state.y, bounds, 40)) {
+      this.drawSprite(ctx, sprite, state.x, state.y, size, size, Math.sin(time * 2) * 0.12, 1);
+    }
+    if (state.shieldFlash > 0) {
+      this.drawSprite(
+        ctx,
+        this.atlas.effects.orb,
+        state.x,
+        state.y,
+        72,
+        72,
+        time * 2,
+        0.45 + 0.25 * Math.sin(time * 10),
       );
     }
   }
@@ -1557,12 +1659,7 @@ export class Renderer {
           width: MINIMAP_SIZE,
           height: MINIMAP_SIZE,
         },
-        boost: {
-          x: this.cssWidth - 16 - 104,
-          y: this.cssHeight - 18 - 104,
-          width: 104,
-          height: 104,
-        },
+        boost: computeBoostRect(this.cssWidth, this.cssHeight, this.bannerSafe),
         safeArea: this.bannerSafe,
         hasIcon: iconKind !== null,
       });

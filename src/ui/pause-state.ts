@@ -71,11 +71,13 @@ export class ScreenState {
 export interface ModalState {
   readonly resultsOpen: boolean;
   readonly defeatOpen: boolean;
+  /** Выбор перка (7Б): мягкая пауза, блокирует паузу/автопаузу поверх. */
+  readonly perkOpen?: boolean;
 }
 
-/** Экран поражения Кампании ведёт себя как результаты (блокирует паузу). */
+/** Модальные экраны (результаты, поражение, выбор перка) блокируют паузу. */
 export function isModalOpen(modal: ModalState): boolean {
-  return modal.resultsOpen === true || modal.defeatOpen === true;
+  return modal.resultsOpen === true || modal.defeatOpen === true || modal.perkOpen === true;
 }
 
 export interface PauseKeyState {

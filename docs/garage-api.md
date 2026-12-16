@@ -251,3 +251,16 @@ r < 130`), у которых в окне ±8 px есть оранжевый пи
   `creatorStats`.
 - Сенсорный UI смартфона, меню/пауза/рестарт, вкладка «Создатель проекта»,
   E2E и стресс — этап 5Б/5В.
+
+## Этап 7Б — спутники в гараже
+
+- В `GarageOverlay` добавлена секция «Спутники · открыто X/8»
+  (`.garage-companions`, кнопки `.garage-companion[data-action="select-companion"]
+  [data-id]`, «Без спутника» — `data-id=""`). Закрытые спутники disabled и
+  показывают условие открытия («Победа над боссом Ур. N» / «Звёзды
+  Кампании: N★»); открытые показывают роль и «выбран».
+- Колбэк `GarageCallbacks.onSelectCompanion(id)` → `selectCompanion(session.data,
+  id)` → `session.commit(next)` → `world.setCompanion(next.activeCompanion)`;
+  выбор сохраняется в `save.activeCompanion` и применяется к новым мирам
+  (`WorldOptions.companion`). Подробности — `docs/progression-api.md`,
+  `docs/save-api.md`.

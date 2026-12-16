@@ -6,6 +6,7 @@
  */
 import { SKINS } from '../game/skins';
 import type { SkinPattern } from '../game/skins';
+import { COMPANION_DEFINITIONS } from '../game/companions';
 import type { FoodSet } from '../game/loot';
 import { BOSS_VISUALS } from './visual-descriptors';
 import type { BossVisualDescriptor } from './visual-descriptors';
@@ -15,7 +16,8 @@ export const ATLAS_COLUMNS = 12;
 const STATIC_SPRITES = 21;
 const SKIN_SPRITES = 6;
 const BOSS_SPRITES = 6;
-const EFFECT_SPRITES = 10;
+const EFFECT_SPRITES = 11;
+const COMPANION_SPRITES = COMPANION_DEFINITIONS.length;
 /** Сезонные ключи: снежинка, шапка, подарок, сани, лепесток, весенняя коробка. */
 export const SEASONAL_SPRITE_KEYS = [
   'snowflake',
@@ -31,6 +33,7 @@ const TOTAL_SPRITES =
   SKINS.length * SKIN_SPRITES +
   BOSS_VISUALS.length * BOSS_SPRITES +
   EFFECT_SPRITES +
+  COMPANION_SPRITES +
   SEASONAL_SPRITES;
 
 export interface AtlasSprite {
@@ -67,6 +70,8 @@ export interface EffectSprites {
   readonly crown: AtlasSprite;
   readonly armor: AtlasSprite;
   readonly arrow: AtlasSprite;
+  /** Орбитальный щит перка «Орбитальный щит» (этап 7Б). */
+  readonly orb: AtlasSprite;
 }
 
 /** Сезонные хуки: снежинка, шапка, подарок, сани, лепесток и весенняя коробка. */
@@ -1063,6 +1068,61 @@ function paintArrow(ctx: CanvasRenderingContext2D): void {
   ctx.restore();
 }
 
+function paintOrb(ctx: CanvasRenderingContext2D): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = '#4fe0c0';
+  ctx.shadowBlur = 18;
+  const gradient = ctx.createRadialGradient(cx - 8, cy - 8, 4, cx, cy, 32);
+  gradient.addColorStop(0, '#ffffff');
+  gradient.addColorStop(0.45, '#6ff7dc');
+  gradient.addColorStop(1, '#0d7a86');
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(234, 255, 252, 0.9)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 30, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function paintCompanion(ctx: CanvasRenderingContext2D, color: string): void {
+  const cx = ATLAS_CELL * 0.5;
+  const cy = ATLAS_CELL * 0.5;
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 32);
+  ctx.quadraticCurveTo(cx + 32, cy - 20, cx + 28, cy + 8);
+  ctx.quadraticCurveTo(cx + 22, cy + 32, cx, cy + 32);
+  ctx.quadraticCurveTo(cx - 22, cy + 32, cx - 28, cy + 8);
+  ctx.quadraticCurveTo(cx - 32, cy - 20, cx, cy - 32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(8, 12, 24, 0.85)';
+  ctx.beginPath();
+  ctx.arc(cx - 11, cy - 4, 6.5, 0, Math.PI * 2);
+  ctx.arc(cx + 11, cy - 4, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(cx - 9, cy - 6, 2.4, 0, Math.PI * 2);
+  ctx.arc(cx + 13, cy - 6, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function paintSnowflake(ctx: CanvasRenderingContext2D): void {
   const cx = ATLAS_CELL * 0.5;
   const cy = ATLAS_CELL * 0.5;
@@ -1239,7 +1299,9 @@ export class SpriteAtlas {
     crown: emptySprite(),
     armor: emptySprite(),
     arrow: emptySprite(),
+    orb: emptySprite(),
   };
+  companions: AtlasSprite[] = [];
   seasonal: SeasonalSprites = {
     snowflake: emptySprite(),
     santaHat: emptySprite(),
@@ -1283,6 +1345,7 @@ export class SpriteAtlas {
     this.potions = [];
     this.skins = [];
     this.bosses = [];
+    this.companions = [];
 
     const crystalPalettes: readonly (readonly [string, string, string])[] = [
       ['#ffd1dc', '#ff3d6e', '#8a0b2e'],
@@ -1383,6 +1446,8 @@ export class SpriteAtlas {
     const armor = this.lastSprite();
     this.paint(paintArrow);
     const arrow = this.lastSprite();
+    this.paint(paintOrb);
+    const orb = this.lastSprite();
     this.effects = {
       beam,
       puddle,
@@ -1394,7 +1459,13 @@ export class SpriteAtlas {
       crown,
       armor,
       arrow,
+      orb,
     };
+
+    for (const companion of COMPANION_DEFINITIONS) {
+      this.paint((current) => paintCompanion(current, companion.color));
+      this.companions.push(this.lastSprite());
+    }
 
     this.paint(paintSnowflake);
     const snowflake = this.lastSprite();

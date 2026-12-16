@@ -450,3 +450,28 @@ Headless Chrome (`--headless=new --disable-gpu --hide-scrollbars
   `docs/save-api.md`).
 - **Чистые модули**: `radar.ts` и `camera.ts` (`CameraShake`) по-прежнему без
   DOM и тестируются в node; `level-badge.ts` — браузерный модуль инициализации.
+
+
+## Этап 7Б — визуал перков, спутников и safe-area BOOST (MINOR 7А)
+
+- `SpriteAtlas` дополнен спрайтом `effects.orb` (орбитальный щит) и массивом
+  `companions` из 8 спрайтов (`COMPANION_DEFINITIONS`, цвет/форма по роли);
+  `TOTAL_SPRITES` учитывает `EFFECT_SPRITES = 11` и `COMPANION_SPRITES = 8`.
+  Как и раньше, `shadowBlur`/`createRadialGradient` используются только при
+  построении атласа, в кадре — `drawImage`.
+- `Renderer` рисует по `world.perkVisualState` искры огненного следа
+  (`effects.spark`, пул ≤12), вспышку молнии шоковой ауры (`effects.beam` +
+  `effects.spark`), орбитальный шар (`effects.orb`) и активного спутника
+  (`atlas.companions[companionVisualState.index]`). Всё — без аллокаций,
+  `shadowBlur` и `arc()` в кадре.
+- **MINOR 7А (safe-area BOOST):** `computeBoostRect(width, height, safeArea)`
+  в `src/render/banner-layout.ts` вычисляет прямоугольник кнопки BOOST с
+  учётом `env(safe-area-inset-*)` (в ландшафте с вырезом кнопка сдвигается
+  внутрь). `Renderer.setSafeArea(insets)` обновляет отступы и сбрасывает кэш
+  раскладки баннера; `app.ts` в `resize` перечитывает safe-area
+  (`readSafeAreaInsets()`) и вызывает `renderer.setSafeArea(...)`, поэтому
+  `layoutBanner` пересчитывается при resize/повороте. Раскладка баннера
+  по-прежнему кэшируется: при смене текста/размера/safe-area происходит
+  разовый cache miss — вызов `layoutBanner` вне горячего пути отрисовки
+  текста (один раз на баннер, затем только чтение готовых строк/координат).
+- `docs/SPEC.md:49` исправлено: баннер живых событий показывается 3.5 с.

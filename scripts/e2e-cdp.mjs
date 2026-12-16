@@ -1069,6 +1069,35 @@ async function scenarioCreator(r, t) {
     { tab: 'game', hidden: false, selected: 'true', modes: 3 },
   );
 
+  // Этап 7Б: окно прогресса (Звания и Кубки / Уровень Пилота / Звёзды и награды).
+  const progressUi = await r.evaluate(
+    `(() => { const d = window.__snakeArenaDebug; const opened = d.openProgress('stars'); ` +
+      `const overlay = document.querySelector('.progression-overlay'); ` +
+      `const tabs = document.querySelectorAll('.progression-tab').length; ` +
+      `const starChests = document.querySelectorAll('.star-chest').length; ` +
+      `const road = document.querySelectorAll('.trophy-reward').length; ` +
+      `const stages = document.querySelectorAll('.star-level').length; ` +
+      `const starsText = (document.querySelector('.progression-stars-total') || {}).textContent || ''; ` +
+      `const visible = overlay ? !overlay.hidden : false; ` +
+      `const activeTab = (document.querySelector('.progression-tab.is-selected') || {}).textContent || ''; ` +
+      `d.closeProgress(); const closed = overlay ? overlay.hidden : false; ` +
+      `return { opened, visible, tabs, starChests, road, stages, starsText, activeTab, closed }; })()`,
+  );
+  t.check(
+    'Меню: окно прогресса 7Б открывается (3 вкладки, 6 уровней, 3 звёздных сундука, Дорога Кубков) и закрывается',
+    progressUi.opened === true &&
+      progressUi.visible === true &&
+      progressUi.tabs === 3 &&
+      progressUi.starChests === 3 &&
+      progressUi.road === 6 &&
+      progressUi.stages === 6 &&
+      progressUi.starsText === 'Звёзды Кампании: 0/18' &&
+      progressUi.activeTab === 'Звёзды и награды' &&
+      progressUi.closed === true,
+    progressUi,
+    { opened: true, tabs: 3, starChests: 3, road: 6, stages: 6, starsText: 'Звёзды Кампании: 0/18' },
+  );
+
   await r.tapSelector('button[data-menu-tab="settings"]');
   const settingsState = await r.waitState('открытие настроек из меню', (state) => state.settingsOpen);
   const settingsOta = await r.evaluate(
@@ -1902,7 +1931,8 @@ async function scenarioEconomy(r, t) {
   const economy = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const before = d.state(); ` +
       `const spawned = d.spawnCoinsAhead(700); let steps = 0; ` +
-      `for (let i = 0; i < 20; i++) { steps += d.advance(0.5); const s = d.state(); ` +
+      `for (let i = 0; i < 20; i++) { steps += d.advance(0.5); let s = d.state(); ` +
+      `if (s.perkOpen) { d.choosePerk(0); s = d.state(); } ` +
       `if (s.coinsCollected - before.coinsCollected >= spawned) break; } ` +
       `d.openPause(); const after = d.state(); ` +
       `return { spawned, steps, before: { coins: before.coins, collected: before.coinsCollected, runs: before.save.stats.runs, runId: before.runId }, ` +
@@ -2178,23 +2208,29 @@ async function scenarioModes(r, t) {
     `(() => { const d = window.__snakeArenaDebug; const canvas = document.querySelector('.game-canvas'); ` +
       `const fire = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { pointerId: 5051, ` +
       `pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true })); ` +
-      `const ox = 100, oy = 500; const start = d.state(); let steps = 0, chunks = 0, spawnedCoins = 0; ` +
+      `const ox = 100, oy = 500; const start = d.state(); let steps = 0, chunks = 0, spawnedCoins = 0, perkChoices = 0; ` +
       `d.setPlayerInvulnerable(true); ` +
       `for (let i = 0; i < 8; i++) { spawnedCoins += d.spawnCoinsAhead(10, 0.5); steps += d.advance(0.25); chunks++; ` +
-      `const s = d.state(); if (!s.player.alive || s.coinsCollected - start.coinsCollected >= 10) break; } ` +
+      `let s = d.state(); if (s.perkOpen) { if (d.choosePerk(0)) perkChoices++; s = d.state(); } ` +
+      `if (!s.player.alive || s.coinsCollected - start.coinsCollected >= 10) break; } ` +
       `fire('pointerdown', ox, oy); ` +
-      `while (chunks < 2000) { const s = d.state(); if (s.finished || s.timeLeft <= 0) break; ` +
+      `while (chunks < 2000) { let s = d.state(); ` +
+      `if (s.perkOpen) { if (d.choosePerk(0)) perkChoices++; s = d.state(); } ` +
+      `if (s.finished || s.timeLeft <= 0) break; ` +
       `const a = Math.atan2(-s.player.y, -s.player.x); ` +
       `fire('pointermove', ox + Math.cos(a) * 56, oy + Math.sin(a) * 56); ` +
       `if (s.player.alive && s.player.score === 0) spawnedCoins += d.spawnCoinsAhead(10, 0.5); ` +
       `const chunk = Math.min(0.25, s.timeLeft + 0.05); steps += d.advance(chunk); chunks++; } ` +
-      `let end = d.state(); if (!end.finished) steps += d.advance(Math.max(0.1, end.timeLeft + 0.2)); ` +
+      `let end = d.state(); if (end.perkOpen) { if (d.choosePerk(0)) perkChoices++; end = d.state(); } ` +
+      `if (!end.finished) steps += d.advance(Math.max(0.1, end.timeLeft + 0.2)); ` +
       `fire('pointerup', ox, oy); d.setPlayerInvulnerable(false); end = d.state(); ` +
+      `if (end.perkOpen) { d.choosePerk(0); end = d.state(); } ` +
       `return { steps, chunks, spawnedCoins, start: { timeLeft: start.timeLeft, runId: start.runId, coins: start.coins, ` +
-      `collected: start.coinsCollected, runs: start.save.stats.runs }, end: { finished: end.finished, timeLeft: end.timeLeft, ` +
+      `collected: start.coinsCollected, runs: start.save.stats.runs, pilotLevel: start.save.pilotLevel }, end: { finished: end.finished, timeLeft: end.timeLeft, ` +
       `result: end.result, best: end.save.best, runs: end.save.stats.runs, lastRunId: end.save.lastRunId, ` +
       `runId: end.runId, coins: end.coins, collected: end.coinsCollected, score: end.player.score, ` +
-      `mass: end.player.length, activePointers: end.activePointers } }; })()`,
+      `mass: end.player.length, activePointers: end.activePointers, pilotLevel: end.save.pilotLevel, xp: end.save.xp, ` +
+      `trophies: end.save.trophies, contractCompleted: end.contract.completed } }; })()`,
     180000,
   );
   const blitzReward = (blitz.end.coins - blitz.start.coins) - (blitz.end.collected - blitz.start.collected);
@@ -2219,14 +2255,18 @@ async function scenarioModes(r, t) {
     },
     { finished: true, timeLeft: 0, steps: '>=10740', score: '>0', spawnedCoins: '>=10', coinsCollected: '>0' },
   );
+  // 7Б: XP за дистанцию/кристаллы поднимает уровень Пилота (+25 монет за уровень).
+  const blitzPilotBonus = 25 * (blitz.end.pilotLevel - blitz.start.pilotLevel);
   t.check(
-    'Blitz: best.blitzScore записан, забег учтён один раз',
+    'Blitz: best.blitzScore записан, забег учтён один раз (лишние монеты = +25 за уровень Пилота)',
     blitz.end.best.blitzScore === blitz.end.result.score &&
       blitz.end.best.blitzScore > 0 &&
       blitz.end.runs === blitz.start.runs + 1 &&
       blitz.end.lastRunId === blitz.start.runId &&
       blitz.end.runId === null &&
-      blitzReward === 0,
+      blitz.end.pilotLevel >= blitz.start.pilotLevel &&
+      blitz.end.contractCompleted === 0 &&
+      blitzReward === blitzPilotBonus,
     {
       resultScore: blitz.end.result.score,
       bestBlitzScore: blitz.end.best.blitzScore,
@@ -2235,9 +2275,13 @@ async function scenarioModes(r, t) {
       lastRunId: blitz.end.lastRunId,
       runId: blitz.end.runId,
       extraCoinsWithoutSignal: blitzReward,
+      expectedPilotBonus: blitzPilotBonus,
+      pilotLevelBefore: blitz.start.pilotLevel,
+      pilotLevelAfter: blitz.end.pilotLevel,
+      xp: blitz.end.xp,
       spawnedCoins: blitz.spawnedCoins,
     },
-    { bestBlitzScore: '= result.score > 0', runsDelta: 1, runId: null, extraCoinsWithoutSignal: 0 },
+    { bestBlitzScore: '= result.score > 0', runsDelta: 1, runId: null, extraCoinsWithoutSignal: '= +25×уровни Пилота', contractCompleted: 0 },
   );
   const blitzExtra = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const before = d.state(); d.advance(2); const after = d.state(); ` +
@@ -2381,11 +2425,20 @@ async function scenarioModes(r, t) {
   );
   const campCollect = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const before = d.state(); const spawned = d.spawnCrystalsAhead(10); ` +
-      `let steps = 0; for (let i = 0; i < 20; i++) { steps += d.advance(0.25); const s = d.state(); ` +
+      `let steps = 0, perkCards = 0, perkChosen = 0, perkOverlayVisible = false, perkOffer = [], perkOwned = 0; ` +
+      `for (let i = 0; i < 30; i++) { steps += d.advance(0.25); let s = d.state(); ` +
+      `if (s.perkOpen) { ` +
+      `if (perkChosen === 0) { const overlay = document.querySelector('.perk-overlay'); ` +
+      `perkOverlayVisible = overlay ? !overlay.hidden : false; ` +
+      `perkCards = document.querySelectorAll('.perk-card').length; perkOffer = s.perkOffer.slice(); ` +
+      `const cards = document.querySelectorAll('.perk-card'); if (cards.length === 3) cards[0].click(); ` +
+      `const afterClick = d.state(); if (!afterClick.perkOpen) perkChosen = 1; else if (d.choosePerk(0)) perkChosen = 1; } ` +
+      `s = d.state(); } ` +
       `if (s.campaign.phase === 'siren') break; } const after = d.state(); ` +
-      `return { spawned, steps, before: { crystals: before.crystalsCollected, mass: before.campaign.mass, phase: before.campaign.phase }, ` +
+      `return { spawned, steps, perkCards, perkChosen, perkOverlayVisible, perkOffer, ` +
+      `before: { crystals: before.crystalsCollected, mass: before.campaign.mass, phase: before.campaign.phase }, ` +
       `after: { crystals: after.crystalsCollected, mass: after.campaign.mass, targetMass: after.campaign.targetMass, ` +
-      `phase: after.campaign.phase, level: after.campaign.level, runId: after.runId } }; })()`,
+      `phase: after.campaign.phase, level: after.campaign.level, runId: after.runId, perkOpen: after.perkOpen } }; })()`,
   );
   const campCrystalDelta = campCollect.after.crystals - campCollect.before.crystals;
   t.check(
@@ -2397,6 +2450,23 @@ async function scenarioModes(r, t) {
       campCollect.after.level === 1,
     { spawned: campCollect.spawned, crystalsDelta: campCrystalDelta, mass: campCollect.after.mass, targetMass: campCollect.after.targetMass, phase: campCollect.after.phase },
     { spawned: 10, crystalsDelta: 10, mass: '>= targetMass', phase: 'siren' },
+  );
+  t.check(
+    'Campaign: на Ур. 3 открывается выбор перка 1 из 3 (3 карточки, тап по карточке продолжает забег)',
+    campCollect.perkChosen === 1 &&
+      campCollect.perkCards === 3 &&
+      campCollect.perkOverlayVisible === true &&
+      new Set(campCollect.perkOffer.filter((id) => typeof id === 'string' && id.length > 0)).size === 3 &&
+      campCollect.after.perkOpen === false &&
+      campCollect.after.phase === 'siren',
+    {
+      perkChosen: campCollect.perkChosen,
+      perkCards: campCollect.perkCards,
+      perkOverlayVisible: campCollect.perkOverlayVisible,
+      perkOffer: campCollect.perkOffer,
+      phase: campCollect.after.phase,
+    },
+    { perkChosen: 1, perkCards: 3, perkOverlayVisible: true, offer: '3 разных', phase: 'siren' },
   );
   const campBoss = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; let steps = 0; for (let i = 0; i < 60; i++) { ` +
@@ -2461,7 +2531,8 @@ async function scenarioModes(r, t) {
 
   const campAgain = await r.evaluate(
     `(() => { const d = window.__snakeArenaDebug; const before = d.state(); const spawned = d.spawnCrystalsAhead(10); ` +
-      `let steps = 0; for (let i = 0; i < 200; i++) { steps += d.advance(0.1); const s = d.state(); ` +
+      `let steps = 0; for (let i = 0; i < 200; i++) { steps += d.advance(0.1); let s = d.state(); ` +
+      `if (s.perkOpen) { d.choosePerk(0); s = d.state(); } ` +
       `if (s.campaign.phase === 'boss') break; } const s = d.state(); ` +
       `return { spawned, steps, phase: s.campaign.phase, level: s.campaign.level, lives: s.campaign.lives, ` +
       `boss: s.campaign.boss, runId: s.runId, runs: s.save.stats.runs, coins: s.coins, collected: s.coinsCollected, ` +
@@ -2711,7 +2782,9 @@ async function scenarioModes(r, t) {
     r.evaluate(
       `(() => { const d = window.__snakeArenaDebug; const before = d.state(); ` +
         `const spawned = d.spawnCrystalsAhead(10); let steps = 0; ` +
-        `for (let i = 0; i < 200; i++) { steps += d.advance(0.1); const s = d.state(); if (s.campaign.phase === 'boss') break; } ` +
+        `for (let i = 0; i < 200; i++) { steps += d.advance(0.1); let s = d.state(); ` +
+        `if (s.perkOpen) { d.choosePerk(0); s = d.state(); } ` +
+        `if (s.campaign.phase === 'boss') break; } ` +
         `const inBoss = d.state(); let killed = 0; ` +
         `if (inBoss.campaign.phase === 'boss') { for (let i = 0; i < 3; i++) { if (d.killPlayer()) killed++; d.advance(0.1); } } ` +
         `const after = d.state(); return { spawned, steps, killed, ` +

@@ -530,3 +530,26 @@ export function layoutBanner(input: BannerLayoutInput): BannerLayout {
 export function joinBannerLines(lines: readonly string[]): string {
   return lines.join(' ');
 }
+
+/** Размер и отступы кнопки BOOST (совпадают с CSS `.boost-button`). */
+export const BOOST_BUTTON_SIZE = 104;
+export const BOOST_RIGHT_MARGIN = 16;
+export const BOOST_BOTTOM_MARGIN = 18;
+
+/**
+ * Прямоугольник кнопки BOOST с учётом реальных safe-area отступов
+ * (этап 7Б, MINOR 7А): в ландшафте с вырезом кнопка сдвигается внутрь
+ * экрана, и баннер не считается с ней пересекающимся.
+ */
+export function computeBoostRect(
+  width: number,
+  height: number,
+  safeArea?: Partial<BannerSafeArea>,
+): BannerRect {
+  const w = Number.isFinite(width) && width > 0 ? width : 390;
+  const h = Number.isFinite(height) && height > 0 ? height : 844;
+  const safe = normalizeSafeArea(safeArea);
+  const x = Math.max(safe.left, w - safe.right - BOOST_RIGHT_MARGIN - BOOST_BUTTON_SIZE);
+  const y = Math.max(safe.top, h - safe.bottom - BOOST_BOTTOM_MARGIN - BOOST_BUTTON_SIZE);
+  return { x, y, width: BOOST_BUTTON_SIZE, height: BOOST_BUTTON_SIZE };
+}

@@ -17,6 +17,8 @@ import type { UpgradeId } from '../game/upgrades';
 import { canUnlockSkin, isSkinUnlocked, skinPrice } from '../save/skins';
 import { createDefaultSave } from '../save/defaults';
 import { ARTEM_SKIN_ID, DEFAULT_SKIN_ID } from '../game/skins';
+import { COMPANION_DEFINITIONS } from '../game/companions';
+import type { CompanionDefinition } from '../game/companions';
 import type { FoodSetId, SaveData } from '../save/schema';
 
 export interface GarageCallbacks {
@@ -24,8 +26,14 @@ export interface GarageCallbacks {
   onUnlockSkin(id: string): void;
   onSelectSkin(id: string): void;
   onSelectFood(food: FoodSetId): void;
+  onSelectCompanion(id: string): void;
   onOpen(): void;
   onClose(): void;
+}
+
+function companionUnlockHint(def: CompanionDefinition): string {
+  if (def.unlockKind === 'boss') return `Победа над боссом Ур. ${def.unlockValue + 1}`;
+  return `Звёзды Кампании: ${def.unlockValue}★`;
 }
 
 const FOOD_LABELS: Readonly<Record<FoodSetId, string>> = {
@@ -64,6 +72,8 @@ export class GarageOverlay {
   private readonly upgradesBody: HTMLDivElement;
   private readonly skinsGrid: HTMLDivElement;
   private readonly foodRow: HTMLDivElement;
+  private readonly companionsGrid: HTMLDivElement;
+  private readonly companionsTitle: HTMLElement;
   private readonly closeButton: HTMLButtonElement;
   private data: SaveData = createDefaultSave();
   private openValue = false;
@@ -128,7 +138,15 @@ export class GarageOverlay {
     foodRow.className = 'garage-food';
     foodSection.append(foodTitle, foodRow);
 
-    body.append(upgradesSection, skinsSection, foodSection);
+    const companionsSection = document.createElement('section');
+    companionsSection.className = 'garage-section garage-section-companions';
+    const companionsTitle = document.createElement('h3');
+    companionsTitle.textContent = 'Спутники';
+    const companionsGrid = document.createElement('div');
+    companionsGrid.className = 'garage-companions';
+    companionsSection.append(companionsTitle, companionsGrid);
+
+    body.append(upgradesSection, skinsSection, foodSection, companionsSection);
 
     const footer = document.createElement('footer');
     footer.className = 'garage-footer';
@@ -152,11 +170,14 @@ export class GarageOverlay {
     this.upgradesBody = upgradesBody;
     this.skinsGrid = skinsGrid;
     this.foodRow = foodRow;
+    this.companionsGrid = companionsGrid;
+    this.companionsTitle = companionsTitle;
     this.closeButton = closeButton;
 
     this.upgradesBody.addEventListener('click', this.onUpgradeClick);
     this.skinsGrid.addEventListener('click', this.onSkinClick);
     this.foodRow.addEventListener('click', this.onFoodClick);
+    this.companionsGrid.addEventListener('click', this.onCompanionClick);
     this.overlay.addEventListener('click', this.onBackdropClick);
     window.addEventListener('keydown', this.onKeyDown);
   }
@@ -176,6 +197,7 @@ export class GarageOverlay {
     this.renderUpgrades();
     this.renderSkins();
     this.renderFood();
+    this.renderCompanions();
   }
 
   /**
@@ -329,6 +351,57 @@ export class GarageOverlay {
     this.foodRow.replaceChildren(...nodes);
   }
 
+  private renderCompanions(): void {
+    const nodes: HTMLElement[] = [];
+    const none = document.createElement('button');
+    none.type = 'button';
+    none.className = 'garage-companion garage-companion-none';
+    none.dataset.action = 'select-companion';
+    none.dataset.id = '';
+    if (this.data.activeCompanion === '') none.classList.add('is-selected');
+    none.textContent = 'Без спутника';
+    nodes.push(none);
+    for (let i = 0; i < COMPANION_DEFINITIONS.length; i++) {
+      const def = COMPANION_DEFINITIONS[i] as CompanionDefinition;
+      const unlocked = this.data.unlockedCompanions.includes(def.id);
+      const selected = this.data.activeCompanion === def.id;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'garage-companion';
+      card.dataset.action = 'select-companion';
+      card.dataset.id = def.id;
+      card.style.setProperty('--companion-color', def.color);
+      if (selected) card.classList.add('is-selected');
+      if (!unlocked) {
+        card.classList.add('is-locked');
+        card.disabled = true;
+      }
+      card.title = `${def.title} · ${def.roleTitle} — ${def.description}`;
+      const icon = document.createElement('span');
+      icon.className = 'garage-companion-icon';
+      icon.textContent = def.symbol;
+      const name = document.createElement('strong');
+      name.className = 'garage-companion-name';
+      name.textContent = def.title;
+      const meta = document.createElement('span');
+      meta.className = 'garage-companion-meta';
+      meta.textContent = unlocked ? `${def.roleTitle}${selected ? ' · выбран' : ''}` : companionUnlockHint(def);
+      card.append(icon, name, meta);
+      nodes.push(card);
+    }
+    this.companionsTitle.textContent =
+      `Спутники · открыто ${this.data.unlockedCompanions.length}/${COMPANION_DEFINITIONS.length}`;
+    this.companionsGrid.replaceChildren(...nodes);
+  }
+
+  private readonly onCompanionClick = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    const button = target?.closest<HTMLButtonElement>('button[data-action="select-companion"]');
+    const id = button?.dataset.id;
+    if (id === undefined) return;
+    this.callbacks.onSelectCompanion(id);
+  };
+
   private readonly onUpgradeClick = (event: Event): void => {
     const target = event.target as HTMLElement | null;
     const button = target?.closest<HTMLButtonElement>('button[data-action="buy-upgrade"]');
@@ -378,6 +451,7 @@ export class GarageOverlay {
     this.upgradesBody.removeEventListener('click', this.onUpgradeClick);
     this.skinsGrid.removeEventListener('click', this.onSkinClick);
     this.foodRow.removeEventListener('click', this.onFoodClick);
+    this.companionsGrid.removeEventListener('click', this.onCompanionClick);
     this.overlay.removeEventListener('click', this.onBackdropClick);
     this.overlay.remove();
   }

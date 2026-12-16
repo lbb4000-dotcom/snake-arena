@@ -11,6 +11,7 @@ import { isSkinUnlocked } from '../save/skins';
 import { FOOD_SET_IDS } from '../save/schema';
 import type { FoodSetId, SaveData } from '../save/schema';
 import { creatorStats } from '../save/progress';
+import { totalStars, TOTAL_MAX_STARS } from '../game/progression';
 import { APP_VERSION } from '../version';
 import {
   BRAND_SUBTITLE,
@@ -31,6 +32,7 @@ export interface MenuCallbacks {
   onOpenSettings(): void;
   onSelectSkin(id: string): void;
   onSelectFood(food: FoodSetId): void;
+  onOpenProgress(): void;
   updates: UpdatesController;
   onUiClick(): void;
 }
@@ -278,7 +280,14 @@ export class MenuOverlay {
     this.foodSelect = foodSelect;
     compact.append(skinLabel, foodLabel);
 
-    gameSection.append(gameTitle, modes, compact);
+    const progressButton = document.createElement('button');
+    progressButton.type = 'button';
+    progressButton.className = 'menu-secondary-button menu-progress-button';
+    progressButton.dataset.menuAction = 'open-progress';
+    progressButton.textContent = 'Звания, Пилот и Звёзды';
+    progressButton.addEventListener('click', this.onOpenProgressClick);
+
+    gameSection.append(gameTitle, modes, compact, progressButton);
 
     // --- Вкладка «Создатель проекта» ---
     const creatorSection = makePanel('menu-section-creator');
@@ -447,7 +456,8 @@ export class MenuOverlay {
       ? 1
       : Math.max(0, Math.min(1, stats.campaign.level / 6));
     this.creatorCampaignFill.style.width = `${(progress * 100).toFixed(2)}%`;
-    this.campaignLevelLabel.textContent = `Уровень ${data.campaign.level}/6`;
+    this.campaignLevelLabel.textContent =
+      `Уровень ${data.campaign.level}/6 · ★ ${totalStars(data.stageStars)}/${TOTAL_MAX_STARS}`;
     this.renderSkinOptions();
     this.foodSelect.value = data.selectedFood;
   }
@@ -547,6 +557,11 @@ export class MenuOverlay {
   private readonly onOpenSettingsClick = (): void => {
     this.callbacks.onUiClick();
     this.callbacks.onOpenSettings();
+  };
+
+  private readonly onOpenProgressClick = (): void => {
+    this.callbacks.onUiClick();
+    this.callbacks.onOpenProgress();
   };
 
   private readonly onSkinChange = (): void => {

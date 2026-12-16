@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   BANNER_MAX_WIDTH,
+  BOOST_BOTTOM_MARGIN,
+  BOOST_BUTTON_SIZE,
+  BOOST_RIGHT_MARGIN,
+  computeBoostRect,
   estimateBannerTextWidth,
   joinBannerLines,
   layoutBanner,
@@ -250,5 +254,54 @@ describe('Раскладка баннера этапа 7А: вне мини-ка
     expect(intersects(layout, boost)).toBe(false);
     expect(layout.y).toBeGreaterThanOrEqual(height * 0.5);
     expect(layout.iconSize).toBe(0);
+  });
+});
+
+describe('MINOR 7А: BOOST учитывает safe-area и пересчитывается при resize', () => {
+  it('computeBoostRect без safe-area совпадает с прежней формулой CSS', () => {
+    const rect = computeBoostRect(844, 390);
+    expect(rect).toEqual({
+      x: 844 - 16 - 104,
+      y: 390 - 18 - 104,
+      width: 104,
+      height: 104,
+    });
+    expect(BOOST_BUTTON_SIZE).toBe(104);
+    expect(BOOST_RIGHT_MARGIN).toBe(16);
+    expect(BOOST_BOTTOM_MARGIN).toBe(18);
+  });
+
+  it('computeBoostRect в ландшафте с вырезом сдвигает кнопку внутрь на safe-area', () => {
+    const rect = computeBoostRect(844, 390, { right: 44, bottom: 21, left: 44, top: 0 });
+    expect(rect.x).toBe(844 - 44 - 16 - 104);
+    expect(rect.y).toBe(390 - 21 - 18 - 104);
+    // Кнопка целиком внутри безопасной области.
+    expect(rect.x + rect.width).toBeLessThanOrEqual(844 - 44);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(390 - 21);
+    // Нечисловые/отрицательные отступы игнорируются.
+    const invalid = computeBoostRect(390, 844, { right: Number.NaN, bottom: -50 });
+    expect(invalid.x).toBe(390 - 16 - 104);
+    expect(invalid.y).toBe(844 - 18 - 104);
+  });
+
+  it('баннер не пересекает BOOST с safe-area и укладывается в безопасную зону', () => {
+    const width = 844;
+    const height = 390;
+    const safe = { right: 44, bottom: 21, left: 44, top: 0 };
+    const boost = computeBoostRect(width, height, safe);
+    const layout = layoutBanner({
+      width,
+      height,
+      title: 'Лиxорадка!',
+      subtitle: 'Жмите BOOST без энергии — лут сыплется вдвое чаще',
+      minimap: { x: 12, y: height - 12 - 140, width: 140, height: 140 },
+      boost,
+      safeArea: safe,
+      hasIcon: true,
+    });
+    expect(intersects(layout, boost)).toBe(false);
+    expect(layout.x).toBeGreaterThanOrEqual(12 + safe.left);
+    expect(layout.x + layout.width).toBeLessThanOrEqual(width - 12 - safe.right);
+    expect(layout.y + layout.height).toBeLessThanOrEqual(height - 12 - safe.bottom);
   });
 });
