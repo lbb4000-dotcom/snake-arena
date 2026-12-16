@@ -338,3 +338,31 @@ id `200..203`, в `BodyGrid` они не входят (тело игрока и�
 - Рендер/UI/звук боссов, полосы брони, лучи телеграфа, миникарта, Capacitor.
 - Экран выбора уровня кампании, прогрессия и гараж.
 
+
+## Этап 7А — Боссы 2.0: оглушение, мины у пары, импакт и финал 1.2 с
+
+- **Оглушение (`Boss.stun`, `BOSS_STUN_DURATION = 1.8`)**: при снятии любой
+  пластины брони, кроме последней, `hitArmor()` ставит `stun = 1.8`; `tick()`
+  уменьшает таймер, `resetForSpawn()` сбрасывает. Пока `stun > 0`,
+  `World.checkBossContact()` пропускается (голова босса не снимает броню и не
+  бьёт игрока), а тело босса в `World.checkCollisions()` не убивает змей.
+  Мины, снаряды и лужи работают по своим правилам; мина по-прежнему снимает
+  броню оглушённому боссу. `BossState.stun`, `BossState.defeatTimer`,
+  `BossVisualState.{stun, defeatTimer, defeatElapsed, defeatBursts}` добавлены
+  аддитивно; `stateHash` включает `stun/defeatTimer/defeatElapsed/defeatBursts`.
+- **Мины у пары (`mines.ts`)**: при живом игроке мина спавнится в кольце
+  `MINE_PAIR_RADIUS_MIN..MAX = 300..900` вокруг игрока, босса или их середины
+  (якорь выбирается детерминированно через `rng.int(0, 2)`). Если игрок мёртв
+  (пары нет) — прежнее кольцо `MINE_SPAWN_MIN..MAX = 500..1500` вокруг босса.
+- **Импакт снятия брони**: `checkBossContact()` регистрирует попап
+  `ХВОСТ! -1 БРОНЯ!`, `checkBossMines()` — `МИНА! -1 БРОНЯ!`; оба увеличивают
+  `World.impactVisualState.bossImpactSerial` и `bossImpactTime`; рендерер
+  запускает `CameraShake` (0.25 с) и рисует всплывающий текст из пула.
+- **Финал 1.2 с**: при снятии последней брони `Boss.beginDefeatSequence()`
+  фиксирует 8 точек вдоль тела (`defeatDistance/defeatX/defeatY`,
+  `BOSS_DEFEAT_BURSTS = 8`, шаг `BOSS_DEFEAT_INTERVAL = 0.15 с`), первый взрыв
+  срабатывает сразу (`defeatBursts = 1`), остальные — в `tick()`. Кампания не
+  переходит в `victory`, пока `boss.defeatTimer > 0` (переход ровно через
+  `BOSS_DEFEAT_DURATION = 1.2 с`); рендерер рисует серию вспышек/искр по точкам
+  из атласа. Сигналы: `boss-hit` (последний), `boss-defeated`, затем `victory`
+  после задержки.

@@ -1,6 +1,9 @@
 /**
- * Энерго-мины этапа 3Б-1: пул ≤8, спавн каждые 8 с в радиусе 500–1500 px
- * от босса, радиус 40 px, жизнь 20 с.
+ * Энерго-мины этапа 3Б-1/7А: пул ≤8, спавн каждые 8 с, радиус 40 px, жизнь 20 с.
+ *
+ * Этап 7А: при живой паре игрок–босс мина появляется ближе к паре — вокруг
+ * игрока, босса или их середины в радиусе 300–900 px (кольцо 500–1500 px
+ * остаётся fallback-поведением, когда пары нет: игрок мёртв).
  *
  * Мина — оружие против босса: если голова босса в её радиусе, снимается
  * броня (отдельный кулдаун 1 с) и мина исчезает. Игрока мины не убивают,
@@ -20,6 +23,9 @@ export const MINE_LIFETIME = 20;
 export const MINE_INTERVAL = 8;
 export const MINE_SPAWN_MIN = 500;
 export const MINE_SPAWN_MAX = 1500;
+/** Радиус спавна вокруг пары игрок–босс (игрок / босс / середина). */
+export const MINE_PAIR_RADIUS_MIN = 300;
+export const MINE_PAIR_RADIUS_MAX = 900;
 export const MINE_PULSE_RATE = 2;
 
 const TAU = Math.PI * 2;
@@ -131,7 +137,7 @@ export class MineSystem {
       this.spawnTimerValue -= dt;
       if (this.spawnTimerValue <= 0) {
         this.spawnTimerValue += MINE_INTERVAL;
-        this.spawnNearBoss(boss, arena, rng, time);
+        this.spawnNearBoss(boss, arena, rng, time, player);
       }
     } else {
       this.spawnTimerValue = MINE_INTERVAL;
@@ -219,13 +225,48 @@ export class MineSystem {
     this.spawnTimerValue = MINE_INTERVAL;
   }
 
+  /**
+   * Спавн мины: при живой паре — кольцо 300–900 px вокруг игрока, босса или
+   * их середины (выбор детерминирован через rng); без пары — прежнее кольцо
+   * 500–1500 px вокруг босса.
+   */
   private spawnNearBoss(
     boss: Boss,
     arena: Arena,
     rng: Rng,
     time: number,
+    player: Actor,
   ): boolean {
     if (this.pool.activeCount >= MINE_CAPACITY) return false;
+    if (player.alive) {
+      const px = player.snake.x;
+      const py = player.snake.y;
+      const bx = boss.snake.x;
+      const by = boss.snake.y;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const choice = rng.int(0, 2);
+        let anchorX = px;
+        let anchorY = py;
+        if (choice === 1) {
+          anchorX = bx;
+          anchorY = by;
+        } else if (choice === 2) {
+          anchorX = (px + bx) * 0.5;
+          anchorY = (py + by) * 0.5;
+        }
+        const angle = rng.range(0, TAU);
+        const distance = rng.range(MINE_PAIR_RADIUS_MIN, MINE_PAIR_RADIUS_MAX);
+        const x = anchorX + Math.cos(angle) * distance;
+        const y = anchorY + Math.sin(angle) * distance;
+        arena.clampInto(x, y, MINE_RADIUS + 4, this.point);
+        const dx = this.point.x - anchorX;
+        const dy = this.point.y - anchorY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < MINE_PAIR_RADIUS_MIN * MINE_PAIR_RADIUS_MIN) continue;
+        if (distSq > MINE_PAIR_RADIUS_MAX * MINE_PAIR_RADIUS_MAX) continue;
+        return this.spawnAt(this.point.x, this.point.y, time);
+      }
+    }
     for (let attempt = 0; attempt < 4; attempt++) {
       const angle = rng.range(0, TAU);
       const distance = rng.range(MINE_SPAWN_MIN, MINE_SPAWN_MAX);

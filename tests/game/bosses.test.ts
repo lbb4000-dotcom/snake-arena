@@ -39,6 +39,7 @@ import {
   MINE_CAPACITY,
   MINE_INTERVAL,
   MINE_LIFETIME,
+  MINE_PAIR_RADIUS_MAX,
   MINE_RADIUS,
   MINE_SPAWN_MAX,
   MINE_SPAWN_MIN,
@@ -463,7 +464,7 @@ describe('Мир: API босса и мин', () => {
     expect(() => world.spawnBoss(0, Number.NaN, 0)).toThrow(RangeError);
   });
 
-  it('мины: спавн каждые 8 с в радиусе 500–1500, радиус 40, жизнь 20 с, пул 8', () => {
+  it('мины: спавн каждые 8 с ближе к паре игрок–босс (300–900), радиус 40, жизнь 20 с, пул 8', () => {
     const world = new World({ seed: 32, botCount: 0, lootTarget: 0 });
     world.player.snake.reset({ x: 0, y: 0, angle: 0, startLength: 240 });
     const boss = world.spawnBoss(0, 1900, 1900, 0);
@@ -478,13 +479,28 @@ describe('Мир: API босса и мин', () => {
     const mine = findActiveMine(world);
     expect(mine.radius).toBe(MINE_RADIUS);
     expect(mine.life).toBeGreaterThan(MINE_LIFETIME - 0.1);
-    const distance = Math.hypot(mine.x - boss.snake.x, mine.y - boss.snake.y);
-    expect(distance).toBeGreaterThanOrEqual(MINE_SPAWN_MIN);
-    expect(distance).toBeLessThanOrEqual(MINE_SPAWN_MAX);
-
+    // Этап 7А: пара жива — мина в радиусе 300–900 от игрока, босса или их середины.
+    const dPlayer = Math.hypot(mine.x - world.player.snake.x, mine.y - world.player.snake.y);
+    const dBoss = Math.hypot(mine.x - boss.snake.x, mine.y - boss.snake.y);
+    const dMid = Math.hypot(
+      mine.x - (world.player.snake.x + boss.snake.x) * 0.5,
+      mine.y - (world.player.snake.y + boss.snake.y) * 0.5,
+    );
+    expect(Math.min(dPlayer, dBoss, dMid)).toBeLessThanOrEqual(MINE_PAIR_RADIUS_MAX + 1e-6);
     mine.life = 0.01;
     world.step(DT);
     expect(world.minesState.count).toBe(0);
+
+    // Fallback без пары по-прежнему использует кольцо 500–1500 вокруг босса.
+    world.player.alive = false;
+    world.mines.clear();
+    world.mines.update(MINE_INTERVAL, world.time, boss, world.arena, world.rng, world.player);
+    const farMine = findActiveMine(world);
+    const fallbackDistance = Math.hypot(farMine.x - boss.snake.x, farMine.y - boss.snake.y);
+    expect(fallbackDistance).toBeGreaterThanOrEqual(MINE_SPAWN_MIN);
+    expect(fallbackDistance).toBeLessThanOrEqual(MINE_SPAWN_MAX);
+    world.player.alive = true;
+    world.mines.clear();
 
     for (let i = 0; i < MINE_CAPACITY + 4; i++) {
       world.mines.spawnAt(1000 + i * 2, 1000, world.time);

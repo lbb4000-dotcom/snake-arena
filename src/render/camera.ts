@@ -103,3 +103,74 @@ export class Camera {
     out.maxY = this.y + halfH;
   }
 }
+
+/**
+ * Затухающая тряска камеры этапа 7А (чистая математика, без DOM и случайности).
+ * trigger() задаёт длительность и амплитуду, update() уменьшает таймер, а
+ * offsetX/offsetY вычисляются детерминированно от времени и квадрата затухания.
+ */
+export class CameraShake {
+  private timerValue = 0;
+  private durationValue = 0;
+  private amplitudeValue = 0;
+  private offsetXValue = 0;
+  private offsetYValue = 0;
+
+  get active(): boolean {
+    return this.timerValue > 0;
+  }
+
+  get timer(): number {
+    return this.timerValue;
+  }
+
+  get amplitude(): number {
+    return this.amplitudeValue;
+  }
+
+  get offsetX(): number {
+    return this.offsetXValue;
+  }
+
+  get offsetY(): number {
+    return this.offsetYValue;
+  }
+
+  /** Запускает тряску; повторный вызов перезапускает таймер. */
+  trigger(duration: number, amplitude: number): void {
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(amplitude) || amplitude <= 0) {
+      return;
+    }
+    this.durationValue = duration;
+    this.timerValue = duration;
+    this.amplitudeValue = amplitude;
+  }
+
+  /** Шаг тряски: dt и totalTime в секундах. */
+  update(dt: number, totalTime: number): void {
+    if (this.timerValue > 0) {
+      const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+      this.timerValue = this.timerValue > step ? this.timerValue - step : 0;
+    }
+    if (this.timerValue <= 0 || this.durationValue <= 0) {
+      this.timerValue = 0;
+      this.offsetXValue = 0;
+      this.offsetYValue = 0;
+      return;
+    }
+    const k = this.timerValue / this.durationValue;
+    const decay = k * k;
+    const t = Number.isFinite(totalTime) ? totalTime : 0;
+    const phase = t * 137.0;
+    this.offsetXValue = this.amplitudeValue * decay * Math.sin(phase);
+    this.offsetYValue = this.amplitudeValue * decay * Math.cos(phase * 1.31 + 0.7);
+  }
+
+  reset(): void {
+    this.timerValue = 0;
+    this.durationValue = 0;
+    this.amplitudeValue = 0;
+    this.offsetXValue = 0;
+    this.offsetYValue = 0;
+  }
+}
