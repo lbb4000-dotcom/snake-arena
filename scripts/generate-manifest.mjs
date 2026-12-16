@@ -5,7 +5,7 @@
 //   --out <path>        MANIFEST_OUT          (по умолчанию dist/manifest.json)
 //   --date <iso>        MANIFEST_DATE         (ISO 8601; по умолчанию сейчас)
 //   --changelog <text>  MANIFEST_CHANGELOG    (непустой текст)
-//   --min-native <ver>  MANIFEST_MIN_NATIVE   (SemVer, по умолчанию 1.0.0)
+//   --min-native <ver>  MANIFEST_MIN_NATIVE   (SemVer, по умолчанию 1.0.1)
 //   --base <https-url>  MANIFEST_BASE         (база Pages; url = base + dist.zip)
 // При ошибке печатает понятное сообщение и завершается с кодом 1.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PACKAGE_JSON = resolve(ROOT, 'package.json');
 const DEFAULT_BASE = 'https://lbb4000-dotcom.github.io/snake-arena/';
-const DEFAULT_MIN_NATIVE = '1.0.0';
+// Первый рабочий APK — 1.0.1 (v1.0.0 не собрался в облаке), поэтому OTA
+// по умолчанию требует нативную версию не ниже 1.0.1. Переопределяется
+// флагом --min-native или переменной MANIFEST_MIN_NATIVE.
+const DEFAULT_MIN_NATIVE = '1.0.1';
 const ISO_DATE_RE =
   /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 const SEMVER_RE =
@@ -112,7 +115,7 @@ function usage() {
     '  --out <path>        путь к manifest.json (env MANIFEST_OUT, по умолчанию dist/manifest.json)',
     '  --date <iso>        дата релиза ISO 8601 (env MANIFEST_DATE, по умолчанию текущее время)',
     '  --changelog <text>  текст изменений (env MANIFEST_CHANGELOG)',
-    '  --min-native <ver>  минимальная нативная версия (env MANIFEST_MIN_NATIVE, по умолчанию 1.0.0)',
+    '  --min-native <ver>  минимальная нативная версия (env MANIFEST_MIN_NATIVE, по умолчанию 1.0.1)',
     '  --base <https-url>  база GitHub Pages (env MANIFEST_BASE)',
   ].join('\n');
 }

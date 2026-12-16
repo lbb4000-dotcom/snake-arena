@@ -196,11 +196,15 @@ describe('Нативный адаптер CapacitorUpdater: безопаснос
     const adapter = new CapacitorUpdaterAdapter(async () => env.modules());
     expect(await resolveNativeVersion(adapter)).toBe('1.0.0');
 
-    vi.mocked(env.plugin.current).mockResolvedValueOnce({ native: '' });
+    vi.mocked(env.plugin.current)
+      .mockResolvedValueOnce({ native: '' })
+      .mockResolvedValueOnce({ native: '' });
     expect(await adapter.nativeVersion()).toBeNull();
     expect(await resolveNativeVersion(adapter)).toBe(APP_VERSION);
 
-    vi.mocked(env.plugin.current).mockRejectedValueOnce(new Error('current failed'));
+    vi.mocked(env.plugin.current)
+      .mockRejectedValueOnce(new Error('current failed'))
+      .mockRejectedValueOnce(new Error('current failed'));
     expect(await adapter.nativeVersion()).toBeNull();
     expect(await resolveNativeVersion(adapter)).toBe(APP_VERSION);
 

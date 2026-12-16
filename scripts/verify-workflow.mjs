@@ -333,11 +333,44 @@ function main() {
       check(field(withBlock, 'distribution') === 'temurin', 'android: setup-java distribution temurin', 'android: setup-java distribution должен быть temurin');
       check(normalizeVersion(field(withBlock, 'java-version')) === '21', 'android: setup-java java-version 21', 'android: setup-java java-version должен быть 21');
     }
-    const setupAndroid = findUse(android, 'android-actions/setup-android');
-    check(setupAndroid !== undefined, 'android: android-actions/setup-android@v3', 'android: нет android-actions/setup-android');
-    if (setupAndroid !== undefined) {
-      check(/@v3$/.test(usesOf(setupAndroid)), 'android: setup-android@v3', 'android: setup-android должен быть @v3');
+    const sdkStep = findRunStep(android, /ANDROID_HOME/);
+    check(
+      sdkStep !== undefined,
+      'android: шаг проверки предустановленного Android SDK (ANDROID_HOME)',
+      'android: нет шага проверки предустановленного Android SDK (ANDROID_HOME)',
+    );
+    if (sdkStep !== undefined) {
+      const sdkRun = runOf(sdkStep);
+      check(
+        sdkRun.includes('test -d "$SDK"') &&
+          (sdkRun.includes('/usr/local/lib/android/sdk') || sdkRun.includes('ANDROID_SDK_ROOT')),
+        'android: SDK-шаг проверяет каталог предустановленного SDK',
+        'android: SDK-шаг не проверяет каталог предустановленного SDK',
+      );
+      check(
+        /echo\s+"ANDROID_HOME=\$SDK"\s+>>\s+"\$GITHUB_ENV"/.test(sdkRun) &&
+          /echo\s+"ANDROID_SDK_ROOT=\$SDK"\s+>>\s+"\$GITHUB_ENV"/.test(sdkRun),
+        'android: SDK-шаг экспортирует ANDROID_HOME и ANDROID_SDK_ROOT через GITHUB_ENV',
+        'android: SDK-шаг не экспортирует ANDROID_HOME/ANDROID_SDK_ROOT в GITHUB_ENV',
+      );
+      const sdkIdx = stepsOf(android).indexOf(sdkStep);
+      const gradleIdx = runIndex(android, /\.\/gradlew assembleDebug --no-daemon/);
+      check(
+        gradleIdx === -1 || sdkIdx < gradleIdx,
+        'android: проверка Android SDK выполняется до сборки APK',
+        `android: проверка Android SDK должна идти до gradlew (sdk=${sdkIdx}, gradle=${gradleIdx})`,
+      );
     }
+    check(
+      !/android-actions\/setup-android/.test(text),
+      'android: android-actions/setup-android не используется',
+      'android: запрещённый android-actions/setup-android присутствует в workflow',
+    );
+    check(
+      !/\bsdkmanager\s+tools\b/.test(text),
+      'android: sdkmanager tools не вызывается',
+      'android: запрещённый вызов sdkmanager tools присутствует в workflow',
+    );
     const runs = jobRuns(android);
     const required = [
       [/\bnpm ci\b/, 'npm ci'],

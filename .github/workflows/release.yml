@@ -103,8 +103,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Android SDK (предустановлен на раннере)
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK" || { echo "Android SDK не найден: $SDK"; exit 1; }
+          test -d "$SDK/platforms/android-35" || { echo "Android platform 35 не найден: $SDK/platforms/android-35"; exit 1; }
+          test -d "$SDK/build-tools" || { echo "Android build-tools не найдены: $SDK/build-tools"; exit 1; }
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          ls "$SDK/platforms" "$SDK/build-tools"
 
       - name: Установка зависимостей
         run: npm ci

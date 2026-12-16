@@ -136,15 +136,31 @@ describe('.github/workflows/release.yml: структура', () => {
     expect(uses(deployStep)).toBe('actions/deploy-pages@v4');
   });
 
-  it('job android: JDK 21 Temurin, Android SDK, APK всегда и Release на тег v*', () => {
+  it('job android: JDK 21 Temurin, предустановленный Android SDK, APK всегда и Release на тег v*', () => {
     expect(android['runs-on']).toBe('ubuntu-latest');
     const setupNode = rec(findStepByUses(android, 'actions/setup-node@'));
     expect(rec(setupNode.with)).toMatchObject({ 'node-version': '22', cache: 'npm' });
     const setupJava = rec(findStepByUses(android, 'actions/setup-java@'));
     expect(uses(setupJava)).toBe('actions/setup-java@v4');
     expect(rec(setupJava.with)).toMatchObject({ distribution: 'temurin', 'java-version': '21' });
-    const setupAndroid = rec(findStepByUses(android, 'android-actions/setup-android@'));
-    expect(uses(setupAndroid)).toBe('android-actions/setup-android@v3');
+    const androidSteps = steps(android);
+    const sdkIndex = androidSteps.findIndex(
+      (step) => typeof step.run === 'string' && step.run.includes('ANDROID_HOME'),
+    );
+    expect(sdkIndex).toBeGreaterThanOrEqual(0);
+    const sdkRun = String(androidSteps[sdkIndex]?.run ?? '');
+    expect(sdkRun).toContain('test -d "$SDK"');
+    expect(sdkRun).toContain('/usr/local/lib/android/sdk');
+    expect(sdkRun).toContain('ANDROID_SDK_ROOT');
+    expect(sdkRun).toMatch(/echo\s+"ANDROID_HOME=\$SDK"\s+>>\s+"\$GITHUB_ENV"/);
+    expect(sdkRun).toMatch(/echo\s+"ANDROID_SDK_ROOT=\$SDK"\s+>>\s+"\$GITHUB_ENV"/);
+    const gradleIndex = androidSteps.findIndex(
+      (step) => typeof step.run === 'string' && step.run.includes('./gradlew assembleDebug --no-daemon'),
+    );
+    expect(gradleIndex).toBeGreaterThan(sdkIndex);
+    expect(findStepByUses(android, 'android-actions/setup-android@')).toBeUndefined();
+    expect(WORKFLOW_TEXT).not.toMatch(/android-actions\/setup-android/);
+    expect(WORKFLOW_TEXT).not.toMatch(/\bsdkmanager\s+tools\b/);
     const runs = runText(android);
     expect(runs).toContain('npm ci');
     expect(runs).toContain('npm run build');
@@ -219,6 +235,44 @@ describe('scripts/verify-workflow.mjs: валидатор', () => {
     const always = runVerify(['--file', noAlways]);
     expect(always.status).not.toBe(0);
     expect(always.stderr).toContain('always()');
+
+    const withSetupAndroid = join(dir, 'with-setup-android.yml');
+    const setupInsert = `      - name: Android SDK
+        uses: android-actions/setup-android@v3
+`;
+    const injected = WORKFLOW_TEXT.replace(
+      '      - name: Установка зависимостей\n',
+      `${setupInsert}
+      - name: Установка зависимостей
+`,
+    );
+    expect(injected).not.toBe(WORKFLOW_TEXT);
+    writeFileSync(withSetupAndroid, injected);
+    const legacySetup = runVerify(['--file', withSetupAndroid]);
+    expect(legacySetup.status).not.toBe(0);
+    expect(legacySetup.stderr).toContain('setup-android');
+
+    const withSdkManager = join(dir, 'with-sdkmanager.yml');
+    const withSdkManagerText = WORKFLOW_TEXT.replace(
+      '          ls "$SDK/platforms" "$SDK/build-tools"',
+      '          sdkmanager tools',
+    );
+    expect(withSdkManagerText).not.toBe(WORKFLOW_TEXT);
+    writeFileSync(withSdkManager, withSdkManagerText);
+    const sdkManager = runVerify(['--file', withSdkManager]);
+    expect(sdkManager.status).not.toBe(0);
+    expect(sdkManager.stderr).toContain('sdkmanager tools');
+
+    const noSdkStep = join(dir, 'no-sdk-step.yml');
+    const withoutSdkStep = WORKFLOW_TEXT.replace(
+      /      - name: Android SDK \(предустановлен на раннере\)\n[\s\S]*?      - name: Установка зависимостей\n/,
+      '      - name: Установка зависимостей\n',
+    );
+    expect(withoutSdkStep).not.toBe(WORKFLOW_TEXT);
+    writeFileSync(noSdkStep, withoutSdkStep);
+    const sdkMissing = runVerify(['--file', noSdkStep]);
+    expect(sdkMissing.status).not.toBe(0);
+    expect(sdkMissing.stderr).toContain('ANDROID_HOME');
   });
 
   it('требует test:run после build (иначе dist-тесты пропускаются)', () => {

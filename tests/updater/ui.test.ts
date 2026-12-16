@@ -636,7 +636,7 @@ describe('UpdatesSlot: меню и настройки', () => {
     const controller = new UpdatesController({ service });
     const slot = new UpdatesSlot({ controller, variant: 'settings' });
     const root = slot.element as unknown as FakeElement;
-    expect(findOne(root, 'updates-slot-version').textContent).toBe('Версия 1.0.0');
+    expect(findOne(root, 'updates-slot-version').textContent).toBe('Версия 1.0.1');
     expect(findAll(root, 'updates-native-note').length).toBe(1);
     const note = findOne(root, 'updates-native-note');
     expect(note.textContent).toBe('Доступно в приложении');

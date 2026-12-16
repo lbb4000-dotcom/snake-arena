@@ -4,18 +4,23 @@
 (15 ботов + игрок), 500+ объектов лута, шесть боссов, кампания, гараж, OTA и
 сборка в Capacitor APK.
 
-**Версия 1.0.0 (финал этапа 6В).** Реализованы игровое ядро и все режимы,
+**Версия 1.0.1 (патч-релиз этапа 6В).** Реализованы игровое ядро и все режимы,
 рендер с Auto-FPS, сохранения, звук и вибро, сенсорное управление, OTA-модуль
 (`src/updater/**`), Capacitor 7 Android-проект, GitHub Actions workflow
 (`.github/workflows/release.yml`: тесты/сборка/OTA/E2E/Pages + облачная сборка
 APK и GitHub Release), генератор `manifest.json`, валидатор workflow и
-Release Gate. Локально пройдены `typecheck`, `build`, `verify:dist`,
-`test:run` (70 файлов, 607 тестов), `verify:workflow` (74 проверки), `e2e`
-(9/9, 164 проверки) и `e2e:stress` (20/20); подробности — в
-`reports/stage6c/RELEASE-GATE-FINAL.md`. Пуш в
-`lbb4000-dotcom/snake-arena`, публикация Pages и облачная сборка APK
-ожидают авторизации владельца (см. раздел «Пуш»); локально APK не собран —
-в окружении JDK 11 и нет Android SDK.
+Release Gate. В 1.0.1 исправлен шаг Android SDK облачной сборки: вместо
+`android-actions/setup-android@v3` используется предустановленный SDK раннера
+(`ANDROID_HOME`). Первый облачный запуск `v1.0.0` (run 49672062678): `web` —
+успех, `deploy` — блокировка Pages environment (исправлено настройками
+репозитория: добавлена tag-политика `v*`), `android` — падение на
+`sdkmanager tools` (`Failed to find package 'tools'`). Локальные ворота 1.0.1:
+`typecheck`, `build`, `verify:dist`, `test:run` (70 файлов, 607 тестов),
+`verify:workflow` (78 проверок); E2E и стресс этапа 6В ранее — 9/9 (164) и
+20/20, в 1.0.1 ожидания версии в `scripts/e2e-cdp.mjs` обновлены. Локально APK
+не собран — в окружении JDK 11 и нет Android SDK; облачная сборка APK и
+GitHub Release выполняются на теге `v1.0.1` (тег ставит руководитель после
+ревью).
 
 ## Обзор игры и возможностей
 
@@ -56,7 +61,7 @@ Release Gate. Локально пройдены `typecheck`, `build`, `verify:di
   Артём Кузьмин», Creator Edition и живой статистикой.
 - **Android (Capacitor 7):** `com.kuzmin.snakearena`, adaptive-иконки с
   safe-padding 16–18%, `INTERNET`, системная кнопка «Назад», нативный Haptics,
-  `versionName 1.0.0` / `versionCode 1`.
+  `versionName 1.0.1` / `versionCode 2`.
 - **OTA:** self-hosted через GitHub Pages (`manifest.json` + `dist.zip`),
   `@capgo/capacitor-updater` с `autoUpdate: false`, `notifyAppReady()` после
   первого кадра, тихая проверка с таймаутом 3.5 с, плашка «Доступна версия
@@ -64,11 +69,11 @@ Release Gate. Локально пройдены `typecheck`, `build`, `verify:di
   к базовой версии APK; в браузере/оффлайн — безопасное «Доступно в
   приложении».
 
-## Стек и версии (1.0.0)
+## Стек и версии (1.0.1)
 
 | Компонент | Версия | Примечание |
 | --- | --- | --- |
-| Приложение | **1.0.0** | `package.json`, `src/version.ts` (`APP_VERSION`), Android `versionName 1.0.0` / `versionCode 1` |
+| Приложение | **1.0.1** | `package.json`, `src/version.ts` (`APP_VERSION`), Android `versionName 1.0.1` / `versionCode 2` |
 | TypeScript | 5.9.3 | strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride` |
 | Vite | 6.4.6 | dev-сервер и production-сборка (`base: './'`, target `es2022`) |
 | Vitest | 3.2.7 | unit-тесты и бенчмарки |
@@ -78,7 +83,7 @@ Release Gate. Локально пройдены `typecheck`, `build`, `verify:di
 | `@capgo/capacitor-updater` | 7.53.0 | OTA, ручное обновление (`autoUpdate: false`) |
 | Node.js | 22.x | требуется для E2E (встроенные `fetch`/`WebSocket`) и CI |
 | `yaml` (dev) | 2.9.1 | парсинг workflow в `verify:workflow` и тестах |
-| Java / Android SDK | JDK 17+/21, Android SDK 35 | для локальной сборки APK; в workflow — Temurin 21 + `setup-android` |
+| Java / Android SDK | JDK 17+/21, Android SDK 35 | для локальной сборки APK; в workflow — Temurin 21 + предустановленный Android SDK (`ANDROID_HOME`) |
 | Gradle wrapper | 8.11.1 | AGP 8.7.2, `compileSdk/targetSdk 35`, `minSdk 23` |
 
 ## Установка и локальный запуск
@@ -122,8 +127,8 @@ npm run verify:dist  # проверка артефактов и лимитов d
 
 ```bash
 node scripts/generate-manifest.mjs --out dist/manifest.json \
-  --date 2026-12-15T12:00:00Z --changelog "Snake Arena 1.0.0"
-# опции: --out, --date, --changelog, --min-native (1.0.0), --base
+  --date 2026-12-16T12:00:00Z --changelog "Snake Arena 1.0.1"
+# опции: --out, --date, --changelog, --min-native (1.0.1), --base
 # env:   MANIFEST_OUT, MANIFEST_DATE, MANIFEST_CHANGELOG, MANIFEST_MIN_NATIVE, MANIFEST_BASE
 ```
 
@@ -144,9 +149,12 @@ cd android && ./gradlew assembleDebug --no-daemon
 AGP 8.7.2 требует JDK 17+, поэтому локально `app-debug.apk` **не собирается**
 (см. `docs/android-api.md` §7). Проект `android/`, конфигурация Gradle,
 `cap sync` и иконки подготовлены; **облачная сборка APK** выполняется в job
-`android` workflow `release.yml` на `ubuntu-latest` (JDK 21 Temurin,
-`android-actions/setup-android@v3`), APK всегда загружается артефактом
-`snake-arena-debug-apk` и прикрепляется к GitHub Release на теге `v*`.
+`android` workflow `release.yml` на `ubuntu-latest` (JDK 21 Temurin и
+предустановленный Android SDK раннера: шаг проверяет
+`ANDROID_HOME`/`ANDROID_SDK_ROOT`, fallback `/usr/local/lib/android/sdk`,
+`platforms/android-35` и `build-tools`, без `setup-android`/`sdkmanager tools`),
+APK всегда загружается артефактом `snake-arena-debug-apk` и прикрепляется к
+GitHub Release на теге `v*`.
 
 ## OTA-обновления
 
@@ -156,7 +164,8 @@ AGP 8.7.2 требует JDK 17+, поэтому локально `app-debug.apk
   `version`, `currentVersion`, `minNativeVersion`, `date` (ISO 8601),
   `changelog`, `url` (обязательный абсолютный https-URL),
   `ios`, `android`, `assets`. Генератор `scripts/generate-manifest.mjs` пишет
-  `version/currentVersion` из `package.json`, `minNativeVersion: '1.0.0'`,
+  `version/currentVersion` из `package.json`, `minNativeVersion: '1.0.1'`
+  (первый рабочий APK; переопределяется `--min-native`/`MANIFEST_MIN_NATIVE`),
   `url: https://lbb4000-dotcom.github.io/snake-arena/dist.zip`, `ios/android =
   version`, `assets: ['dist.zip']`; результат проходит `parseUpdateManifest`.
 - Архив: `cd dist && zip -r ../dist.zip .` — `index.html` строго в корне;
@@ -191,7 +200,10 @@ Workflow `.github/workflows/release.yml` (подробно — `docs/ci-cd.md`):
 - **Job `deploy`:** `needs: web`, environment `github-pages`,
   `deploy-pages@v4`.
 - **Job `android` (ubuntu-latest):** Node 22 → `setup-java@v4`
-  (`temurin`, Java 21) → `android-actions/setup-android@v3` → `npm ci` →
+  (`temurin`, Java 21) → проверка предустановленного Android SDK
+  (`ANDROID_HOME`/`ANDROID_SDK_ROOT`, fallback `/usr/local/lib/android/sdk`,
+  проверка `platforms/android-35` и `build-tools`, без
+  `setup-android`/`sdkmanager tools`) → `npm ci` →
   `npm run build` → `npx cap sync android` →
   `./gradlew assembleDebug --no-daemon` → `upload-artifact@v4`
   (`if: always()`, name `snake-arena-debug-apk`, path
@@ -200,37 +212,41 @@ Workflow `.github/workflows/release.yml` (подробно — `docs/ci-cd.md`):
 - **Секреты:** в файле нет захардкоженных токенов; используется только
   `${{ secrets.GITHUB_TOKEN }}` (штатный токен workflow). Дополнительные
   секреты не нужны.
-- **Валидация:** `npm run verify:workflow` (парсит YAML через `yaml`, 74
-  проверки, включая порядок `typecheck → build → test:run → verify:dist`) и
-  `tests/release/workflow.test.ts` (позитивные и негативные случаи, включая
-  exit≠0 при нарушениях и перепутанном порядке build/test:run).
+- **Валидация:** `npm run verify:workflow` (парсит YAML через `yaml`, 78
+  проверок, включая порядок `typecheck → build → test:run → verify:dist`,
+  наличие SDK-шага с `ANDROID_HOME` и отсутствие
+  `setup-android`/`sdkmanager tools`) и `tests/release/workflow.test.ts`
+  (позитивные и негативные случаи, включая exit≠0 при нарушениях,
+  запрещённых `setup-android`/`sdkmanager tools` и перепутанном порядке
+  build/test:run).
 
-Workflow подготовлен и проверен локально; в GitHub он ещё не запускался (пуш
-не выполнялся — нет авторизации).
+Первый облачный запуск `v1.0.0` (run 49672062678): `web` — успех; `deploy` —
+блокировка Pages environment (исправлено настройками репозитория: добавлена
+tag-политика `v*`); `android` — падение `android-actions/setup-android@v3` на
+`sdkmanager tools` (`Failed to find package 'tools'`), исправлено в `1.0.1`.
+Патч `v1.0.1` ещё не запушен и в облаке не проверен.
 
 ## Пуш (инструкция владельцу)
 
-Локально: ветка `main`, финальный коммит и аннотированный тег `v1.0.0`
-(«Snake Arena 1.0.0»), remote:
+Remote:
 
 ```text
 origin  https://github.com/lbb4000-dotcom/snake-arena.git (fetch)
 origin  https://github.com/lbb4000-dotcom/snake-arena.git (push)
 ```
 
-`gh` в окружении отсутствует, `ssh -T git@github.com` → `Permission denied
-(publickey)`. Авторизация не обходилась; пуш выполняет владелец после
-`gh auth login` (или настройки SSH-ключа):
+Ветка `main`. Для патч-релиза `v1.0.1` после ревью создать аннотированный тег
+`v1.0.1` на коммите `fix(ci): Android SDK раннера и версия 1.0.1` и выполнить:
 
 ```bash
 git remote -v
 git push -u origin main
-git push origin v1.0.0
+git push origin v1.0.1
 ```
 
-После пуша тега запустится workflow: `web` → `deploy` (GitHub Pages) и
-`android` (APK-артефакт + GitHub Release). Для Pages при первом запуске может
-потребоваться выбрать источник **GitHub Actions** в Settings → Pages.
+После пуша тега запустится workflow: `web` → `deploy` (GitHub Pages, для тегов
+`v*` уже разрешена tag-политика environment) и `android` (APK-артефакт +
+GitHub Release с APK).
 
 ## Структура проекта
 
@@ -338,20 +354,22 @@ snake-arena/
 - **Стресс:** `npm run e2e:stress` — 20/20 проверок, exit 0; CPU 4x,
   16 акторов, 700 лута, `neon-titan`, rAF-кадры, Auto-FPS, память и пулы;
   отчёты в `reports/stage5c2/`.
-- **Workflow:** `npm run verify:workflow` — 74 проверки, exit 0.
+- **Workflow:** `npm run verify:workflow` — 78 проверок, exit 0.
 - **Release Gate 6В (после исправлений):** фактический прогон
   `typecheck → build → verify:dist → test:run → verify:workflow → e2e →
   e2e:stress` зафиксирован в `reports/stage6c/RELEASE-GATE-FINAL.md` и
-  `RELEASE-GATE-FINAL.json`.
+  `RELEASE-GATE-FINAL.json` (для 1.0.0); в 1.0.1 обновлены ожидания версии
+  в E2E, перепрогон E2E/стресса в патч не входил.
 
 ## Ограничения
 
 - **Локальный APK не собран:** JDK 11 и нет Android SDK; облачная сборка
-  выполняется workflow на `ubuntu-latest` (JDK 21 + Android SDK) после пуша.
-  Реальная установка APK на Android-устройство, кнопка «Назад», Haptics и
-  нативный OTA (download/set/reset) на устройстве не проверялись —
-  OTA-действия покрыты unit-тестами с фейковым адаптером, в браузере дают
-  `unsupported`.
+  выполняется workflow на `ubuntu-latest` (JDK 21 + предустановленный Android
+  SDK) после пуша; первый рабочий APK ожидается в `v1.0.1` (`v1.0.0` не
+  собрался из-за `setup-android@v3`). Реальная установка APK на
+  Android-устройство, кнопка «Назад», Haptics и нативный OTA
+  (download/set/reset) на устройстве не проверялись — OTA-действия покрыты
+  unit-тестами с фейковым адаптером, в браузере дают `unsupported`.
 - **Headless-стресс — не эталон устройства:** `--disable-gpu` = программный
   Canvas 2D, CPU-троттлинг не эмулирует слабый GPU/память Android;
   абсолютные FPS в отчёте носят сравнительный характер. Под 4x возможны
@@ -359,9 +377,10 @@ snake-arena/
   in-page сборщиком.
 - **Сеть E2E изолирована:** `lbb4000-dotcom.github.io` блокируется
   `Network.setBlockedURLs`; реальные запросы к Pages не выполняются.
-- **Публикация не проверена:** GitHub Actions, GitHub Pages, `manifest.json`
-  и `dist.zip` на Pages, APK-артефакт и GitHub Release не проверены вживую до
-  пуша и первого запуска workflow (нет авторизации).
+- **Облако проверено частично:** запуск `v1.0.0` (run 49672062678) — `web`
+  успешен, `deploy` требовал tag-политику Pages (настроена в репозитории),
+  `android` падал на `setup-android@v3`; исправление 1.0.1, сборка APK и
+  GitHub Release на `v1.0.1` до пуша в облаке не проверялись.
 - **Сезоны:** `newyear`/`spring` — визуальные хуки (снег/шапочки/Санта/
   лепестки/коробки) без изменения игрового баланса; по умолчанию `none`.
 - **E2E-сценарий кампании** проверяет поражение и рестарты; победа над боссом

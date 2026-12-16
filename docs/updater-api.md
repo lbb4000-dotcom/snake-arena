@@ -8,8 +8,8 @@ GitHub Pages, облачную сборку APK и Release Gate (см. `docs/ci-
 `docs/release.md`); приложение использует self-hosted
 `https://lbb4000-dotcom.github.io/snake-arena/` и `autoUpdate: false`.
 
-Версия приложения приведена к **`1.0.0`** (`package.json`, `package-lock.json`,
-`src/version.ts` `APP_VERSION`; Android `versionName` уже `1.0.0`).
+Версия приложения приведена к **`1.0.1`** (`package.json`, `package-lock.json`,
+`src/version.ts` `APP_VERSION`; Android `versionName "1.0.1"`, `versionCode 2`).
 
 ## Файлы
 
@@ -263,7 +263,7 @@ reason» (для `invalid-manifest` — «Манифест обновления 
 `UpdatesSlot` (класс `.updates-slot`, варианты `menu`/`settings`):
 
 - **Меню** (`.menu-updates` над вкладками, видим на любой вкладке):
-  заголовок «Обновления», `Версия 1.0.0`, `.updates-slot-status`, кнопка
+  заголовок «Обновления», `Версия 1.0.1`, `.updates-slot-status`, кнопка
   `.updates-slot-button` «Проверить обновления», плашка `.updates-banner` с
   `.updates-banner-text`, полосой `.updates-progress` (`width: N%`, метка
   `N%`) и кнопками «Обновить» (`.updates-update-button`) / «Позже»
@@ -283,7 +283,7 @@ reason» (для `invalid-manifest` — «Манифест обновления 
 
 ### Интеграция в `app.ts`
 
-- Создаются `UpdateService` и `UpdatesController` (версии `APP_VERSION = 1.0.0`).
+- Создаются `UpdateService` и `UpdatesController` (версии `APP_VERSION = 1.0.1`).
 - После успешной инициализации, `loop.start()`, открытия стартового экрана и
   `splash.markReady()` через `requestAnimationFrame` (после первого кадра,
   внутри `try/catch`) вызывается `updateService.notifyAppReady()` (ровно один
@@ -294,7 +294,7 @@ reason» (для `invalid-manifest` — «Манифест обновления 
   `{kind, percent, version, changelog, reason, support, listStatus, bundles,
   actionMessage}`), `check()`.
 - `state().updateSlot` по-прежнему возвращает `{present, visible, buttonText,
-  status, version}` видимого слота (теперь `Версия 1.0.0`).
+  status, version}` видимого слота (теперь `Версия 1.0.1`).
 
 ## 8. Оффлайн и ошибки
 
@@ -342,12 +342,19 @@ reason» (для `invalid-manifest` — «Манифест обновления 
   dist-тесты не пропускаются), формирование `manifest.json` (с `url`) и
   `dist.zip` (`cd dist && zip -r ../dist.zip .`), деплой на GitHub Pages
   (`upload-pages-artifact@v3` + `deploy-pages@v4`), облачная сборка
-  `app-debug.apk` на `ubuntu-latest` (JDK 21 Temurin + Android SDK),
-  артефакт всегда и GitHub Release на теге `v*`.
-- `scripts/verify-workflow.mjs` — 74 проверки, включая новый порядок
-  `typecheck → build → test:run → verify:dist`; `scripts/verify-dist.mjs`
-  дополнительно проверяет `android/app/src/main/assets/public` (если каталог
-  существует) на отсутствие `emblem-source`/`art-source`/`release`.
-- Пуш в `lbb4000-dotcom/snake-arena`, реальный запуск GitHub Actions/Pages,
-  публикация APK и Release вживую не проверялись (нет авторизации); см.
-  `docs/release.md` и `docs/ci-cd.md`.
+  `app-debug.apk` на `ubuntu-latest` (JDK 21 Temurin + предустановленный
+  Android SDK, шаг проверки `ANDROID_HOME`/`ANDROID_SDK_ROOT` без
+  `setup-android`/`sdkmanager tools`), артефакт всегда и GitHub Release на
+  теге `v*`.
+- `scripts/verify-workflow.mjs` — 78 проверок, включая новый порядок
+  `typecheck → build → test:run → verify:dist`, наличие SDK-шага с
+  `ANDROID_HOME` и отсутствие `setup-android`/`sdkmanager tools`;
+  `scripts/verify-dist.mjs` дополнительно проверяет
+  `android/app/src/main/assets/public` (если каталог существует) на отсутствие
+  `emblem-source`/`art-source`/`release`.
+- Первый облачный запуск `v1.0.0` (run 49672062678): `web` — успех, `deploy`
+  — блокировка Pages environment (исправлено настройками репозитория:
+  tag-политика `v*`), `android` — падение `setup-android@v3` на
+  `sdkmanager tools` (исправлено в `1.0.1`). Публикация APK и Release на
+  `v1.0.1` до пуша в облаке не проверялись; см. `docs/release.md` и
+  `docs/ci-cd.md`.

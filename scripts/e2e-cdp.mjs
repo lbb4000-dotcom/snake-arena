@@ -1027,9 +1027,9 @@ async function scenarioCreator(r, t) {
     creatorState.updateSlot.present === true &&
       creatorState.updateSlot.buttonText === 'Проверить обновления' &&
       creatorState.updateSlot.status === 'Нет сети — обновления недоступны' &&
-      creatorState.updateSlot.version === 'Версия 1.0.0',
+      creatorState.updateSlot.version === 'Версия 1.0.1',
     creatorState.updateSlot,
-    { present: true, buttonText: 'Проверить обновления', status: 'Нет сети — обновления недоступны', version: 'Версия 1.0.0' },
+    { present: true, buttonText: 'Проверить обновления', status: 'Нет сети — обновления недоступны', version: 'Версия 1.0.1' },
   );
 
   const creatorShot = await r.screenshot('creator-portrait.png', VIEWPORT_PORTRAIT.width, VIEWPORT_PORTRAIT.height);
@@ -2884,13 +2884,13 @@ async function scenarioUpdates(r, t) {
       `(() => { const el = document.querySelector('.menu-version'); return el ? el.textContent.trim() : null; })()`,
     );
     t.check(
-      '09: слот в меню виден, показывает версию 1.0.0 (и футер тоже)',
+      '09: слот в меню виден, показывает версию 1.0.1 (и футер тоже)',
       menuSlot !== null &&
         menuSlot.slotVisible === true &&
-        menuSlot.version === 'Версия 1.0.0' &&
-        menuFooterVersion === 'Версия 1.0.0',
+        menuSlot.version === 'Версия 1.0.1' &&
+        menuFooterVersion === 'Версия 1.0.1',
       { slot: menuSlot, footer: menuFooterVersion },
-      { visible: true, version: 'Версия 1.0.0', footer: 'Версия 1.0.0' },
+      { visible: true, version: 'Версия 1.0.1', footer: 'Версия 1.0.1' },
     );
     t.check(
       '09: меню после старта — тихий offline-статус и кнопка «Проверить обновления»',
@@ -3154,13 +3154,13 @@ async function scenarioUpdates(r, t) {
       'Обновления / Версия',
     );
     t.check(
-      '09: в настройках видны версия 1.0.0 и кнопка «Проверить обновления»',
-      settingsInfo.version === 'Версия 1.0.0' &&
+      '09: в настройках видны версия 1.0.1 и кнопка «Проверить обновления»',
+      settingsInfo.version === 'Версия 1.0.1' &&
         settingsInfo.check !== null &&
         settingsInfo.check.text === 'Проверить обновления' &&
         settingsInfo.check.disabled === false,
       { version: settingsInfo.version, check: settingsInfo.check },
-      { version: 'Версия 1.0.0', check: 'Проверить обновления' },
+      { version: 'Версия 1.0.1', check: 'Проверить обновления' },
     );
     t.check(
       '09: в браузере показана пометка «Доступно в приложении»',

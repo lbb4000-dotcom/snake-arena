@@ -1,9 +1,9 @@
 # CI/CD этапа 6В — `.github/workflows/release.yml`
 
-Документ описывает GitHub Actions workflow релиза Snake Arena 1.0.0: триггеры,
+Документ описывает GitHub Actions workflow релиза Snake Arena 1.0.1: триггеры,
 права, jobs, артефакты, секреты, ручной запуск и действия при отсутствии
 локальной авторизации. Сам workflow лежит в `.github/workflows/release.yml`
-и проверяется статически командой `npm run verify:workflow` (74 проверки) и
+и проверяется статически командой `npm run verify:workflow` (78 проверок) и
 тестом `tests/release/workflow.test.ts`.
 
 ## 1. Триггеры, права и concurrency
@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 ```
 
-- `push` тега вида `v*` (например `v1.0.0`) запускает полный релиз, включая
+- `push` тега вида `v*` (например `v1.0.1`) запускает полный релиз, включая
   создание GitHub Release с APK.
 - `workflow_dispatch` запускает тот же workflow вручную (без Release, так как
   `github.ref` не тег) — например, для публикации Pages/проверки сборки.
@@ -73,7 +73,16 @@ concurrency:
 1. `actions/checkout@v4`.
 2. `actions/setup-node@v4`: Node 22, `cache: npm`.
 3. `actions/setup-java@v4`: `distribution: temurin`, `java-version: '21'`.
-4. `android-actions/setup-android@v3` — Android command-line tools и лицензии.
+4. `Android SDK (предустановлен на раннере)` — шаг `run` без
+   `android-actions/setup-android`/`sdkmanager tools`: выбирает
+   `SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"`,
+   проверяет `test -d "$SDK"`, `platforms/android-35` и `build-tools` (при
+   отсутствии — понятная ошибка и exit 1), экспортирует `ANDROID_HOME` и
+   `ANDROID_SDK_ROOT` через `$GITHUB_ENV` и печатает списки `platforms`/
+   `build-tools`. Причина замены: в первом облачном запуске `v1.0.0`
+   `setup-android@v3` вызывал `sdkmanager tools` и падал с
+   `Failed to find package 'tools'`, из-за чего APK и GitHub Release не
+   создавались.
 5. `npm ci`.
 6. `npm run build`.
 7. `npx cap sync android` — копирует `dist/` и плагины в Android-проект.
@@ -122,32 +131,39 @@ npx vitest run tests/release
 `verify-workflow.mjs` парсит YAML библиотекой `yaml`, проверяет триггеры,
 permissions, concurrency, jobs, шаги сборки/zip/Python-независимый `unzip -l`,
 Pages, APK, Release, отсутствие захардкоженных секретов, то, что workflow не
-игнорируется `.gitignore`, и порядок `typecheck → build → test:run →
-verify:dist` (74 проверки). При нарушении — `[FAIL]` и exit 1. В тестах
-дополнительно проверяются негативные случаи (права, триггеры, Release,
-`if: always()`, токен, битый YAML, перепутанный порядок build/test:run).
+игнорируется `.gitignore`, порядок `typecheck → build → test:run →
+verify:dist`, наличие SDK-шага с `ANDROID_HOME`/`ANDROID_SDK_ROOT` до сборки
+APK и отсутствие `setup-android`/`sdkmanager tools` (78 проверок). При
+нарушении — `[FAIL]` и exit 1. В тестах дополнительно проверяются негативные
+случаи (права, триггеры, Release, `if: always()`, запрещённые
+`setup-android`/`sdkmanager tools`, отсутствие SDK-шага, токен, битый YAML,
+перепутанный порядок build/test:run).
 
-## 6. Если авторизации нет
+## 6. Первый облачный запуск и патч 1.0.1
 
-На машине исполнителя `gh` отсутствует, `ssh -T git@github.com` возвращает
-`Permission denied (publickey)`, HTTPS-пуш без авторизации невозможен. В этом
-случае:
-
-- не чинить и не обходить авторизацию, не запрашивать пароли/токены в чате;
-- оставить чистый локальный коммит на ветке `main`, remote `origin` =
-  `https://github.com/lbb4000-dotcom/snake-arena.git`, аннотированный тег
-  `v1.0.0`;
-- владелец после авторизации (`gh auth login` или SSH-ключ + смена URL)
-  выполняет:
+- Запуск `v1.0.0` (run 49672062678): `web` — успех; `deploy` — блокировка
+  Pages environment (разрешён только `main`), исправлено настройками
+  репозитория через API: добавлена tag-политика `v*`, код не менялся;
+  `android` — падение на шаге `android-actions/setup-android@v3`
+  (`sdkmanager tools` → `Warning: Failed to find package 'tools'`, exit 1),
+  поэтому APK не собрался и GitHub Release не создался.
+- В `1.0.1` шаг заменён на проверку предустановленного Android SDK раннера
+  (`/usr/local/lib/android/sdk`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`); прочие
+  шаги `android` (Node 22, JDK 21 Temurin, `npm ci`, `build`, `cap sync`,
+  `./gradlew assembleDebug --no-daemon`, `upload-artifact` с `if: always()`,
+  GitHub Release на тег `v*` с APK) сохранены.
+- Патч-релиз `v1.0.1` готовится локальным коммитом на ветке `main`; тег
+  `v1.0.1` и пуш выполняет владелец/руководитель после ревью:
 
 ```bash
 git remote -v
 git push -u origin main
-git push origin v1.0.0
+git push origin v1.0.1
 ```
 
-После пуша тега `v1.0.0` workflow запустится автоматически: `web` → `deploy`,
+После пуша тега `v1.0.1` workflow запустится автоматически: `web` → `deploy`,
 параллельно `android` → артефакт APK и GitHub Release. Результаты смотреть в
 Actions, артефактах и на
 `https://lbb4000-dotcom.github.io/snake-arena/manifest.json` /
-`https://lbb4000-dotcom.github.io/snake-arena/dist.zip`.
+`https://lbb4000-dotcom.github.io/snake-arena/dist.zip`. До пуша облачная
+сборка 1.0.1 не проверена.

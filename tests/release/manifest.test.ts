@@ -129,6 +129,7 @@ describe('generate-manifest.mjs', () => {
     expect(result.status, result.stderr).toBe(0);
     const manifest = parseUpdateManifest(readFileSync(out, 'utf8'));
     expect(manifest?.url).toBe(EXPECTED_URL);
+    expect(manifest?.minNativeVersion).toBe('1.0.1');
     expect(manifest?.changelog.length).toBeGreaterThan(0);
     expect(Number.isFinite(Date.parse(manifest?.date ?? ''))).toBe(true);
     expect(manifest?.date ?? '').toMatch(/^\d{4}-\d{2}-\d{2}T/);

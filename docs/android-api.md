@@ -65,8 +65,8 @@ export default config;
 Создан `npx cap add android` (Capacitor 7.6.11):
 
 - `android/app/build.gradle`: `namespace "com.kuzmin.snakearena"`,
-  `applicationId "com.kuzmin.snakearena"`, `versionCode 1`,
-  `versionName "1.0.0"`.
+  `applicationId "com.kuzmin.snakearena"`, `versionCode 2`,
+  `versionName "1.0.1"`.
 - `android/app/src/main/AndroidManifest.xml`: `android:label="@string/app_name"`,
   `android:icon="@mipmap/ic_launcher"`,
   `android:roundIcon="@mipmap/ic_launcher_round"`, активность
@@ -203,7 +203,10 @@ round и foreground существуют, имеют PNG-сигнатуру и �
   проверена через `curl` (HTTP 200), часть кэша Gradle (~42 МБ) заполнена.
 - Вывод: `.apk` собирается в облаке (этап 6В реализован:
   `.github/workflows/release.yml`, job `android` на `ubuntu-latest` с JDK 21
-  Temurin и Android SDK: `npm ci`, `npm run build`, `npx cap sync android`,
+  Temurin и предустановленным Android SDK: шаг проверяет
+  `ANDROID_HOME`/`ANDROID_SDK_ROOT`, fallback `/usr/local/lib/android/sdk`,
+  `platforms/android-35` и `build-tools`, без `setup-android`/`sdkmanager tools`;
+  далее `npm ci`, `npm run build`, `npx cap sync android`,
   `./gradlew assembleDebug --no-daemon`, артефакт `snake-arena-debug-apk` и
   GitHub Release на теге `v*`; см. `docs/ci-cd.md`) и/или на машине с JDK 17+
   и Android SDK.
@@ -236,8 +239,9 @@ cd android && ./gradlew assembleDebug   # нужны JDK 17 + Android SDK
   `android/app/src/main/assets/public` он также проверяется на утечку
   исходников. В изолированном клоне каталога `assets/public` нет (создаётся
   `npx cap sync android`), поэтому эта ветка пропущена.
-- `npm run verify:workflow` — exit 0, 74 проверки (включая порядок
-  `typecheck → build → test:run → verify:dist`).
+- `npm run verify:workflow` — exit 0, 78 проверок (включая порядок
+  `typecheck → build → test:run → verify:dist`, наличие SDK-шага с
+  `ANDROID_HOME` и отсутствие `setup-android`/`sdkmanager tools`).
 - `npm run e2e` — 9/9 сценариев, 164/164 проверок; `npm run e2e:stress` —
   20/20 проверок.
 - Локальная сборка APK в этом прогоне не выполнялась: нужны JDK 17+ и

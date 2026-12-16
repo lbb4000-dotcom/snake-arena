@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.1 — 2026-12-16
+
+Патч-релиз: исправлена облачная сборка Android APK и подготовлен выпуск
+`v1.0.1`.
+
+### CI/CD
+- `.github/workflows/release.yml`: шаг `android-actions/setup-android@v3`
+  заменён на проверку предустановленного Android SDK раннера
+  (`ANDROID_HOME`/`ANDROID_SDK_ROOT`, fallback `/usr/local/lib/android/sdk`,
+  проверка каталогов `platforms/android-35` и `build-tools`). Причина: первый
+  облачный запуск `v1.0.0` (run 49672062678) падал на `sdkmanager tools`
+  (`Failed to find package 'tools'`), из-за чего APK и GitHub Release не
+  создавались. JDK 21 Temurin, Node 22, `npm ci`, сборка, `cap sync`,
+  `./gradlew assembleDebug --no-daemon`, артефакт `if: always()` и GitHub
+  Release с APK на тег `v*` сохранены.
+- `scripts/verify-workflow.mjs` и `tests/release/workflow.test.ts`: проверки
+  переведены с `setup-android@v3` на наличие SDK-шага с `ANDROID_HOME` и
+  отсутствие `setup-android`/`sdkmanager tools`; 78 проверок вместо 74.
+- Первый облачный запуск `v1.0.0`: job `web` — успех; `deploy` — блокировка
+  Pages environment (исправлено настройками репозитория: добавлена
+  tag-политика `v*`, код не менялся); `android` — исправлено в этом патче.
+
+### Версии и OTA
+- Версия приложения `1.0.1`: `package.json`/`package-lock.json`,
+  `src/version.ts` (`APP_VERSION`), Android `versionName "1.0.1"`,
+  `versionCode 2`; ожидания версии в `scripts/e2e-cdp.mjs` обновлены на
+  `1.0.1`.
+- `scripts/generate-manifest.mjs`: `minNativeVersion` по умолчанию `1.0.1`
+  (первый рабочий APK; переопределяется `--min-native`/`MANIFEST_MIN_NATIVE`).
+- Обновлены README и docs (`ci-cd.md`, `release.md`, `updater-api.md`,
+  `android-api.md`, `e2e-api.md`) под версию 1.0.1 и новый Android SDK-шаг.
+
 ## 1.0.0 — 2026-12-15
 
 Первый релиз SNAKE ARENA: HYPER EVOLUTION.
